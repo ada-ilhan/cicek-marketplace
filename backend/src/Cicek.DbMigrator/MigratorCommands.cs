@@ -1,5 +1,7 @@
+using Cicek.Application.Abstractions.Persistence;
 using Cicek.Application.Auth;
 using Cicek.Application.Authorization;
+using Cicek.Domain.Auditing;
 using Cicek.Infrastructure.Identity;
 using Cicek.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -16,9 +18,15 @@ internal sealed class MigratorCommands(
     UserManager<AppUser> userManager,
     IOptions<DatabaseOptions> databaseOptions,
     IOptions<MigratorOptions> migratorOptions,
+    IDatabaseErrorClassifier errorClassifier,
     TimeProvider timeProvider,
     ILogger<MigratorCommands> logger)
 {
+    /// <summary>Exit code when the address already belongs to an account that create-admin must not touch.</summary>
+    public const int ExistingAccountExitCode = 3;
+
+    public const string AdminProvisionedAction = "admin.provisioned";
+
     public async Task<int> MigrateAsync(CancellationToken cancellationToken)
     {
         if (!EnsureOwnerConnection())
@@ -69,6 +77,10 @@ internal sealed class MigratorCommands(
         return 0;
     }
 
+    /// <summary>
+    /// Creates a NEW administrator account. It never changes an existing account: no role is granted and no password is
+    /// set on one. Re-running it for an account that is already an administrator succeeds without changing anything.
+    /// </summary>
     public async Task<int> CreateAdminAsync(string? email, string? password, CancellationToken cancellationToken)
     {
         if (!EnsureOwnerConnection())
@@ -82,27 +94,65 @@ internal sealed class MigratorCommands(
             return 2;
         }
 
-        var existing = await userManager.FindByEmailAsync(email);
-        if (existing is null)
+        var address = email.Trim();
+        var existing = await userManager.FindByEmailAsync(address) ?? await userManager.FindByNameAsync(address);
+        if (existing is not null)
         {
-            if (string.IsNullOrEmpty(password) || password.Length < AuthLimits.PasswordMinLength)
+            if (await userManager.IsInRoleAsync(existing, Roles.Administrator))
             {
-                logger.LogError("Set CICEK_ADMIN_PASSWORD (min {Length} characters). Passwords are not accepted as arguments.", AuthLimits.PasswordMinLength);
-                return 2;
+                logger.LogInformation("{Email} is already an administrator. Nothing was changed; the password was not updated.", address);
+                return 0;
             }
 
-            existing = new AppUser { UserName = email.Trim(), Email = email.Trim(), CreatedAt = timeProvider.GetUtcNow() };
-            EnsureSucceeded(await userManager.CreateAsync(existing, password), "create administrator");
-            logger.LogInformation("Created user {Email}.", email);
+            return RefuseExistingAccount(address);
         }
 
-        if (!await userManager.IsInRoleAsync(existing, Roles.Administrator))
+        if (string.IsNullOrEmpty(password) || password.Length < AuthLimits.PasswordMinLength)
         {
-            EnsureSucceeded(await userManager.AddToRoleAsync(existing, Roles.Administrator), "assign Administrator role");
+            logger.LogError("Set CICEK_ADMIN_PASSWORD (min {Length} characters). Passwords are not accepted as arguments.", AuthLimits.PasswordMinLength);
+            return 2;
         }
 
-        logger.LogInformation("{Email} is an administrator.", email);
+        try
+        {
+            return await CreateAdministratorAccountAsync(address, password, cancellationToken);
+        }
+        catch (DbUpdateException ex) when (errorClassifier.Classify(ex)?.Kind == DatabaseFailureKind.UniqueViolation)
+        {
+            // Somebody else created the account between the lookup and the insert; the transaction was rolled back.
+            return RefuseExistingAccount(address);
+        }
+    }
+
+    /// <summary>User, role membership and audit entry are written in one transaction: all of them or none.</summary>
+    private async Task<int> CreateAdministratorAccountAsync(string address, string password, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        var user = new AppUser { UserName = address, Email = address, CreatedAt = now };
+
+        var created = await userManager.CreateAsync(user, password);
+        if (created.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.DuplicateUserName) or nameof(IdentityErrorDescriber.DuplicateEmail)))
+        {
+            return RefuseExistingAccount(address);
+        }
+
+        EnsureSucceeded(created, "create administrator");
+        EnsureSucceeded(await userManager.AddToRoleAsync(user, Roles.Administrator), "assign Administrator role");
+        db.AuditEntries.Add(new AuditEntry(null, AdminProvisionedAction, "User", user.Id.ToString(), "Created by DbMigrator create-admin.", now));
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        logger.LogInformation("{Email} was created as an administrator.", address);
         return 0;
+    }
+
+    private int RefuseExistingAccount(string address)
+    {
+        logger.LogError(
+            "An account for {Email} already exists. Nothing was changed. create-admin only creates new accounts; use a new, dedicated address.",
+            address);
+        return ExistingAccountExitCode;
     }
 
     private bool EnsureOwnerConnection()

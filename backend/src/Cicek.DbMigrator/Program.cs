@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 // Explicit database deployment tool (ADR-0009). Runs as the schema OWNER, never as the runtime user.
 //   migrate               apply pending EF Core migrations, sync runtime grants, seed roles
 //   Usage: Cicek.DbMigrator <migrate|status|create-admin --email <address>|seed-demo>                list applied and pending migrations (read-only)
-//   create-admin --email  create or promote an administrator; password from CICEK_ADMIN_PASSWORD
+//   create-admin --email  create a NEW administrator (never changes an existing account); password from CICEK_ADMIN_PASSWORD
 //   seed-demo             DEV ONLY: sample florists/products/customer (needs CICEK_ALLOW_DEMO_SEED=true, CICEK_DEMO_PASSWORD)
 var command = args.FirstOrDefault()?.ToLowerInvariant();
 if (command is not ("migrate" or "status" or "create-admin" or "seed-demo"))
