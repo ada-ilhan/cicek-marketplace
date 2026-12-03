@@ -26,3 +26,34 @@ test("register, view account, sign out", async ({ page, context }) => {
   await page.goto("/account");
   await expect(page).toHaveURL(/\/login/);
 });
+
+test("after signing in, only destinations inside the application are followed", async ({ page, baseURL }) => {
+  const email = `e2e.redirect.${Date.now()}@example.com`;
+  const appOrigin = new URL(baseURL!).origin;
+
+  async function submit(path: string, button: string) {
+    await page.goto(path);
+    await page.getByLabel(/^Email/).fill(email);
+    await page.getByLabel(/^Password/).fill("correct-horse-battery");
+    await page.getByRole("button", { name: button }).click();
+  }
+
+  async function signOut() {
+    await page.goto("/account");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/$/);
+  }
+
+  // A destination that a browser would resolve to another host is replaced by the account page.
+  await submit(`/register?next=${encodeURIComponent("/\t/elsewhere.invalid/")}`, "Create account");
+  await expect(page).toHaveURL(`${appOrigin}/account`);
+  await signOut();
+
+  // A legitimate internal destination, including its query, is still followed.
+  await submit(`/login?next=${encodeURIComponent("/account/orders?ref=signin")}`, "Sign in");
+  await expect(page).toHaveURL(`${appOrigin}/account/orders?ref=signin`);
+  await signOut();
+
+  await submit(`/login?next=${encodeURIComponent("//elsewhere.invalid/")}`, "Sign in");
+  await expect(page).toHaveURL(`${appOrigin}/account`);
+});

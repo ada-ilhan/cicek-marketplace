@@ -28,10 +28,34 @@ export function toUpstreamApiPath(segments: readonly string[]): string | null {
   return `/api/${segments.join("/")}`;
 }
 
-/** Accepts only same-site relative paths for post-login redirects (prevents open redirects). */
+// Control characters (URL parsers silently drop tabs and line breaks) and backslashes (treated as "/").
+const AMBIGUOUS_CHARACTERS = /[\p{Cc}\\]/u;
+// Percent-encoded separators and control characters have no place in an application path.
+const AMBIGUOUS_ENCODED_PATH = /%(?:2f|5c|7f|[01][0-9a-f])/i;
+// Only used to see how a URL parser resolves a candidate; ".invalid" can never be a real origin.
+const PARSE_BASE = "https://redirect-check.invalid";
+
+/**
+ * The destination to use after signing in. Only a path inside this application is accepted: the candidate is parsed
+ * the way a browser parses it and must stay on the same origin; the normalised result (what was checked is what is
+ * returned) must not start with "//". Anything else yields the fallback.
+ */
 export function safeRedirectPath(candidate: string | null | undefined, fallback = "/account"): string {
-  if (!candidate || !candidate.startsWith("/") || candidate.startsWith("//") || candidate.startsWith("/\\")) {
+  if (!candidate || !candidate.startsWith("/") || AMBIGUOUS_CHARACTERS.test(candidate)) return fallback;
+
+  let url: URL;
+  try {
+    url = new URL(candidate, PARSE_BASE);
+  } catch {
     return fallback;
   }
-  return candidate;
+
+  if (
+    url.origin !== PARSE_BASE ||
+    url.pathname.startsWith("//") ||
+    AMBIGUOUS_ENCODED_PATH.test(url.pathname)
+  ) {
+    return fallback;
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
 }
