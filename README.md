@@ -86,7 +86,8 @@ Market settings live in the `Marketplace` section of `backend/src/Cicek.Api/apps
 # 0. Once: database accounts and secrets (sections 1-2 above), then migrate
 cd backend && dotnet run --project src/Cicek.DbMigrator -- migrate
 
-# 1. Development administrator (password from an environment variable, never an argument)
+# 1. Development administrator (password from an environment variable, never an argument). Creates a new account only:
+#    an address that already has a non-administrator account is refused (exit code 3) and nothing is changed.
 CICEK_ADMIN_PASSWORD='<min 10 chars>' dotnet run --project src/Cicek.DbMigrator -- create-admin --email admin@example.com
 
 # 2. Optional, DEVELOPMENT ONLY: sample florists, products and a customer (refused in Production)

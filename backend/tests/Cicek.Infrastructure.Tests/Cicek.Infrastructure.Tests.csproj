@@ -3,6 +3,7 @@
     <UserSecretsId>cicek-tests-dev</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Cicek.DbMigrator\Cicek.DbMigrator.csproj" />
     <ProjectReference Include="..\..\src\Cicek.Infrastructure\Cicek.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
