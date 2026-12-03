@@ -45,13 +45,77 @@ describe("toUpstreamApiPath", () => {
 
 describe("safeRedirectPath", () => {
   it.each([
-    ["/account", "/account"],
-    ["/account?tab=orders", "/account?tab=orders"],
-    ["//evil.example", "/account"],
-    ["/\\evil.example", "/account"],
-    ["https://evil.example", "/account"],
-    [null, "/account"],
-  ])("%s → %s", (input, expected) => {
-    expect(safeRedirectPath(input)).toBe(expected);
+    "/account",
+    "/account?tab=orders",
+    "/account/orders/CS261014-ABC123",
+    "/products/0f8fad5b-d9cb-469f-a165-70867728950e",
+    "/seller/shops/42/orders?status=Paid#top",
+    "/products?q=g%C3%BCl&back=%2Fshops",
+    "/",
+  ])("keeps the internal destination %j", (input) => {
+    expect(safeRedirectPath(input)).toBe(input);
+  });
+
+  it.each([
+    [null],
+    [undefined],
+    [""],
+    ["account"],
+    ["https://evil.example"],
+    ["javascript:alert(1)"],
+    ["//evil.example"],
+    ["/\\evil.example"],
+    [" //evil.example"],
+    ["/account\\..\\x"],
+    // The URL parser drops tabs and line breaks, so these are protocol-relative after parsing.
+    ["/\t/evil.example"],
+    ["/\n/evil.example"],
+    ["/\r/evil.example"],
+    ["\t//evil.example"],
+    ["/a\u0000b"],
+    ["/a\u007fb"],
+    // Dot segments that normalise into a path starting with two slashes.
+    ["/..//evil.example"],
+    ["/.//evil.example"],
+    ["/%2e%2e//evil.example"],
+    // Encoded separators and control characters in the path are ambiguous.
+    ["/%2F%2Fevil.example"],
+    ["/%5Cevil.example"],
+    ["/%09/evil.example"],
+  ])("falls back for %j", (input) => {
+    expect(safeRedirectPath(input)).toBe("/account");
+  });
+
+  it("only ever returns a destination on the application origin, however the input is assembled", () => {
+    const pieces = [
+      "/",
+      "\\",
+      "\t",
+      "\n",
+      "\r",
+      " ",
+      ".",
+      "..",
+      "%2f",
+      "%2e",
+      "@",
+      ":",
+      "?",
+      "#",
+      "evil.example",
+    ];
+    for (const first of pieces) {
+      for (const second of pieces) {
+        for (const third of pieces) {
+          const result = safeRedirectPath(`/${first}${second}${third}evil.example`);
+          expect(new URL(result, origin).origin).toBe(origin);
+          expect(result.startsWith("//")).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("uses the supplied fallback", () => {
+    expect(safeRedirectPath("//evil.example", "/seller")).toBe("/seller");
   });
 });
