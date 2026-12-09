@@ -20,6 +20,7 @@ COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 DB_PORT="${ORACLE_HOST_PORT:-1622}"
 API_PORT="${API_HOST_PORT:-5180}"
 WEB_PORT="${STOREFRONT_HOST_PORT:-3100}"
+WEB2_PORT="${SECOND_STOREFRONT_HOST_PORT:-3101}"
 ENV_FILE="${E2E_ENV_FILE:-}"
 
 if [[ -z "$ENV_FILE" ]]; then
@@ -45,6 +46,7 @@ AUTH_RATE_LIMIT=1000
 ORACLE_HOST_PORT=$DB_PORT
 API_HOST_PORT=$API_PORT
 STOREFRONT_HOST_PORT=$WEB_PORT
+SECOND_STOREFRONT_HOST_PORT=$WEB2_PORT
 APP_ORIGIN=http://localhost:$WEB_PORT
 EOF
   [[ -n "${ORACLE_PDB:-}" ]] && echo "ORACLE_PDB=$ORACLE_PDB" >> "$ENV_FILE"
@@ -55,7 +57,8 @@ else
   done < "$ENV_FILE"
 fi
 
-compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"; }
+# The e2e file only adds a second storefront process (see its header).
+compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" -f "$ROOT/deploy/docker-compose.e2e.yml" --env-file "$ENV_FILE" "$@"; }
 setting() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2-; }
 
 dump_logs() {
@@ -76,6 +79,7 @@ compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrato
 
 cd "$ROOT/frontend/apps/storefront"
 export E2E_BASE_URL="http://localhost:$WEB_PORT"
+export E2E_SECOND_BASE_URL="http://localhost:$WEB2_PORT"
 export E2E_FULL_STACK=1
 export E2E_ADMIN_EMAIL=e2e-admin@example.com
 E2E_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)"
