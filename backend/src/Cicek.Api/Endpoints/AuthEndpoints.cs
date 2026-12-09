@@ -54,7 +54,8 @@ internal static class AuthEndpoints
             .WithName("RefreshTokens")
             .WithSummary("Rotate a refresh token and issue a new access token.")
             .Produces<AuthSessionDto>()
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         auth.MapPost("/logout", async (LogoutCommand command, LogoutHandler handler, CancellationToken ct) =>
             {

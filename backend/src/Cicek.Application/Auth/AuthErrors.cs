@@ -12,6 +12,10 @@ public static class AuthErrors
         "auth.invalid_refresh_token",
         "The session has expired. Please sign in again.");
 
+    public static readonly Error RefreshSuperseded = Error.Conflict(
+        "auth.refresh_superseded",
+        "The session was renewed by another request.");
+
     public static readonly Error EmailAlreadyRegistered = Error.Conflict(
         "auth.email_taken",
         "An account with this email address already exists.");

@@ -6,7 +6,9 @@ import { clearSessionCookies, readSessionTokens, setSessionCookies } from "@/lib
 import {
   bffProblem,
   newCorrelationId,
+  REFRESH_SUPERSEDED,
   refreshSession,
+  refreshSupersededProblem,
   unavailableProblem,
   upstreamHeaders,
 } from "@/lib/upstream";
@@ -18,7 +20,8 @@ const FORWARDED_RESPONSE_HEADERS = ["content-type", "retry-after", "x-correlatio
 /**
  * Backend-for-frontend proxy: the browser calls /api/bff/v1/..., this handler attaches the access token
  * from the HttpOnly cookie and forwards to the API. Expired access tokens are refreshed transparently
- * (once per request); a rejected refresh clears the session cookies.
+ * (once per request). Only an unusable refresh token clears the session cookies; a request that lost a rotation
+ * race, or whose refresh got no answer about the token, leaves them as they are.
  */
 async function proxy(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const config = serverConfig();
@@ -38,7 +41,9 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 
   try {
     if (!tokens.accessToken && tokens.refreshToken) {
-      refreshed = await refreshSession(tokens.refreshToken, request, correlationId);
+      const outcome = await refreshSession(tokens.refreshToken, request, correlationId);
+      if (outcome === REFRESH_SUPERSEDED) return refreshSupersededProblem();
+      refreshed = outcome;
     }
 
     let upstream = await forward(
@@ -51,7 +56,9 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 
     // 401 means the request was not processed, so retrying once with a fresh token is safe for any method.
     if (upstream.status === 401 && tokens.refreshToken && refreshed === undefined) {
-      refreshed = await refreshSession(tokens.refreshToken, request, correlationId);
+      const outcome = await refreshSession(tokens.refreshToken, request, correlationId);
+      if (outcome === REFRESH_SUPERSEDED) return refreshSupersededProblem();
+      refreshed = outcome;
       if (refreshed) {
         upstream = await forward(request, upstreamPath, body, refreshed.accessToken, correlationId);
       }
