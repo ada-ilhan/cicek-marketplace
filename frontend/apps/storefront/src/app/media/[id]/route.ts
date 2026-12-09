@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { clientAddressHeaders } from "@/lib/client-address";
 import { serverConfig } from "@/lib/server-config";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -9,7 +10,7 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * GUID form is forwarded, the upstream content type and caching headers are passed through.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   const { id } = await context.params;
@@ -18,7 +19,7 @@ export async function GET(
   let upstream: Response;
   try {
     upstream = await fetch(new URL(`/api/v1/media/${id.toLowerCase()}`, serverConfig().apiBaseUrl), {
-      headers: { Accept: "image/*" },
+      headers: { Accept: "image/*", ...clientAddressHeaders(request.headers) },
       cache: "no-store",
     });
   } catch {

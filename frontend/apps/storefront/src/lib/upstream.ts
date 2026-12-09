@@ -1,14 +1,12 @@
 import "server-only";
 import { createApiClient, type AuthSession } from "@cicek/api-client";
 import { NextResponse } from "next/server";
+import { clientAddressHeaders } from "./client-address";
 import { serverConfig } from "./server-config";
 
-/** Headers forwarded to the API: client IP (for rate limiting) and a correlation id for tracing. */
+/** Headers forwarded to the API: client address (for rate limiting) and a correlation id for tracing. */
 export function upstreamHeaders(request: Request, correlationId: string): Record<string, string> {
-  const headers: Record<string, string> = { "X-Correlation-Id": correlationId };
-  const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor;
-  return headers;
+  return { "X-Correlation-Id": correlationId, ...clientAddressHeaders(request.headers) };
 }
 
 export function newCorrelationId(): string {

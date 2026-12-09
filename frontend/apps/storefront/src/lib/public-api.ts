@@ -1,12 +1,23 @@
 import "server-only";
 import { createApiClient } from "@cicek/api-client";
+import { headers } from "next/headers";
+import { clientAddressHeaders } from "./client-address";
 import { serverConfig } from "./server-config";
 
 export type Loaded<T> = { ok: true; data: T } | { ok: false; status: number; traceId?: string | undefined };
 
+/** Server rendering fetches on behalf of a visitor, so the API must count the request against that visitor. */
+const fetchForVisitor: typeof globalThis.fetch = async (input, init) => {
+  const request = new Request(input, init);
+  for (const [name, value] of Object.entries(clientAddressHeaders(await headers()))) {
+    request.headers.set(name, value);
+  }
+  return fetch(request);
+};
+
 /** API client for anonymous, public catalogue reads from server components (no session involved). */
 export function publicApi() {
-  return createApiClient({ baseUrl: serverConfig().apiBaseUrl });
+  return createApiClient({ baseUrl: serverConfig().apiBaseUrl, fetch: fetchForVisitor });
 }
 
 /** Runs a public API call and converts failures (including network errors) into a renderable result. */

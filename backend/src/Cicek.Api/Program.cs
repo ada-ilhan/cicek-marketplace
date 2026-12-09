@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Cicek.Api.Auth;
@@ -17,7 +16,6 @@ using Cicek.Infrastructure;
 using Cicek.SharedKernel.Monetary;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -127,15 +125,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     }
 }));
 
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = 1;
-    foreach (var proxy in builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
-    {
-        options.KnownProxies.Add(IPAddress.Parse(proxy));
-    }
-});
+builder.Services.AddTrustedProxies(builder.Configuration);
 
 var app = builder.Build();
 
