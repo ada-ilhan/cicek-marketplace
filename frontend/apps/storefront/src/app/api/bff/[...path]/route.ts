@@ -1,17 +1,9 @@
-import type { AuthSession } from "@cicek/api-client";
 import { NextResponse, type NextRequest } from "next/server";
 import { isSameOriginRequest, toUpstreamApiPath } from "@/lib/security";
 import { serverConfig } from "@/lib/server-config";
-import { clearSessionCookies, readSessionTokens, setSessionCookies } from "@/lib/session";
-import {
-  bffProblem,
-  newCorrelationId,
-  REFRESH_SUPERSEDED,
-  refreshSession,
-  refreshSupersededProblem,
-  unavailableProblem,
-  upstreamHeaders,
-} from "@/lib/upstream";
+import { readSessionTokens } from "@/lib/session";
+import { SESSION_REFRESH_REQUIRED } from "@/lib/session-contract";
+import { bffProblem, newCorrelationId, unavailableProblem, upstreamHeaders } from "@/lib/upstream";
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 
@@ -19,9 +11,9 @@ const FORWARDED_RESPONSE_HEADERS = ["content-type", "retry-after", "x-correlatio
 
 /**
  * Backend-for-frontend proxy: the browser calls /api/bff/v1/..., this handler attaches the access token
- * from the HttpOnly cookie and forwards to the API. Expired access tokens are refreshed transparently
- * (once per request). Only an unusable refresh token clears the session cookies; a request that lost a rotation
- * race, or whose refresh got no answer about the token, leaves them as they are.
+ * from the HttpOnly cookie and forwards to the API. It never exchanges the refresh token and never changes cookies:
+ * when the API refuses the request for lack of a current access token, the browser is told to renew the session
+ * (once, under its lock) and send the request again. A refusal happens before anything is executed.
  */
 async function proxy(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const config = serverConfig();
@@ -37,31 +29,11 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
   const correlationId = newCorrelationId();
   const tokens = readSessionTokens(request.cookies, config.cookieSecure);
   const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
-  let refreshed: AuthSession | null | undefined;
 
   try {
-    if (!tokens.accessToken && tokens.refreshToken) {
-      const outcome = await refreshSession(tokens.refreshToken, request, correlationId);
-      if (outcome === REFRESH_SUPERSEDED) return refreshSupersededProblem();
-      refreshed = outcome;
-    }
-
-    let upstream = await forward(
-      request,
-      upstreamPath,
-      body,
-      refreshed?.accessToken ?? tokens.accessToken,
-      correlationId,
-    );
-
-    // 401 means the request was not processed, so retrying once with a fresh token is safe for any method.
-    if (upstream.status === 401 && tokens.refreshToken && refreshed === undefined) {
-      const outcome = await refreshSession(tokens.refreshToken, request, correlationId);
-      if (outcome === REFRESH_SUPERSEDED) return refreshSupersededProblem();
-      refreshed = outcome;
-      if (refreshed) {
-        upstream = await forward(request, upstreamPath, body, refreshed.accessToken, correlationId);
-      }
+    const upstream = await forward(request, upstreamPath, body, tokens.accessToken, correlationId);
+    if (upstream.status === 401 && tokens.refreshToken) {
+      return bffProblem(401, "The session needs to be renewed.", SESSION_REFRESH_REQUIRED);
     }
 
     const response = new NextResponse(upstream.status === 204 ? null : upstream.body, {
@@ -72,19 +44,11 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
       if (value) response.headers.set(name, value);
     }
     response.headers.set("Cache-Control", "no-store");
-
-    if (refreshed) {
-      setSessionCookies(response, refreshed, config.cookieSecure);
-    } else if (refreshed === null) {
-      clearSessionCookies(response, config.cookieSecure);
-    }
-
     return response;
   } catch {
     return unavailableProblem();
   }
 }
-
 function forward(
   request: NextRequest,
   path: string,

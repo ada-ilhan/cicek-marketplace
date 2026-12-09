@@ -1,0 +1,233 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+// Full stack: browser → BFF → ASP.NET Core API → Oracle. What happens when the access token runs out.
+test.skip(!process.env.E2E_FULL_STACK, "Requires the API and Oracle (set E2E_FULL_STACK=1).");
+
+const PASSWORD = "correct-horse-battery";
+const REFRESH = "/api/auth/refresh";
+
+let registrations = 0;
+
+async function register(page: Page): Promise<string> {
+  const email = `session.${Date.now()}.${registrations++}@example.com`;
+  await page.goto("/register");
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/^Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByText(email)).toBeVisible();
+  return email;
+}
+
+/** What the browser does when the access token's lifetime is over: the cookie is simply gone. */
+const expireAccessToken = (context: BrowserContext) => context.clearCookies({ name: "cicek_at" });
+
+const sessionCookie = async (context: BrowserContext, name: "cicek_at" | "cicek_rt") =>
+  (await context.cookies()).find((cookie) => cookie.name === name);
+
+/** Counts renewal calls, and those that really rotated the tokens (only a rotation sets cookies). */
+function watchRenewals(context: BrowserContext) {
+  const seen = { calls: 0, rotations: 0 };
+  context.on("response", async (response) => {
+    if (new URL(response.url()).pathname !== REFRESH) return;
+    seen.calls++;
+    if (response.status() === 204 && (await response.headerValue("set-cookie"))) seen.rotations++;
+  });
+  return seen;
+}
+
+/** The seller page loads the visitor's shops and the signed-in user: two independent requests that need a session. */
+const sellerData = (page: Page) =>
+  Promise.all(
+    ["/api/bff/v1/my/shops", "/api/bff/v1/me"].map((path) =>
+      page.waitForResponse((r) => new URL(r.url()).pathname === path && r.status() === 200),
+    ),
+  );
+
+async function reloadSeller(page: Page) {
+  const data = sellerData(page);
+  await page.reload();
+  await data;
+}
+
+test("the requests of one page share one renewal and the user stays signed in", async ({ page, context }) => {
+  await register(page);
+  await page.goto("/seller");
+  const renewals = watchRenewals(context);
+
+  await expireAccessToken(context);
+  await reloadSeller(page);
+
+  await expect.poll(() => renewals.rotations).toBe(1);
+  expect(await sessionCookie(context, "cicek_rt")).toBeDefined();
+  await expect(page).toHaveURL(/\/seller$/);
+});
+
+test("several tabs renew only once, and can do so again later", async ({ page, context }) => {
+  const email = await register(page);
+  const tabs = [page, await context.newPage(), await context.newPage()];
+  for (const tab of tabs) await tab.goto("/seller");
+  const renewals = watchRenewals(context);
+
+  await expireAccessToken(context);
+  await Promise.all(tabs.map(reloadSeller));
+  await expect.poll(() => renewals.rotations).toBe(1);
+
+  await expireAccessToken(context);
+  await Promise.all(tabs.map(reloadSeller));
+  await expect.poll(() => renewals.rotations).toBe(2);
+
+  await page.goto("/account");
+  await expect(page.getByText(email)).toBeVisible();
+});
+
+test("an answer that arrives after the session was already renewed does not rotate again", async ({
+  page,
+  context,
+}) => {
+  await register(page);
+  await page.goto("/seller");
+  const renewals = watchRenewals(context);
+  await expireAccessToken(context);
+
+  // Hold back the refusal of one request until the other one has renewed the session and succeeded.
+  const otherSucceeded = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/bff/v1/me" && r.status() === 200,
+  );
+  let held = false;
+  await page.route("**/api/bff/v1/my/shops", async (route) => {
+    if (held) return route.continue();
+    held = true;
+    const refusal = await route.fetch();
+    await otherSucceeded;
+    await route.fulfill({ response: refusal });
+  });
+  await reloadSeller(page);
+
+  await expect.poll(() => renewals.calls).toBe(2);
+  expect(renewals.rotations).toBe(1);
+});
+
+test("opening a protected deep link with an expired access token works", async ({ page, context }) => {
+  await register(page);
+  await expireAccessToken(context);
+
+  const orders = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/bff/v1/me/orders" && r.status() === 200,
+  );
+  await page.goto("/account/orders");
+  await orders;
+
+  await expect(page).toHaveURL(/\/account\/orders$/);
+});
+
+test("one browser's renewal does not touch another browser's session", async ({ page, context, browser }) => {
+  await register(page);
+  const otherContext = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const other = await otherContext.newPage();
+  await other.context().addCookies((await context.cookies()).filter((c) => c.name === "cicek_locale"));
+  const otherEmail = await register(other);
+  const before = (await sessionCookie(otherContext, "cicek_rt"))!.value;
+
+  await expireAccessToken(context);
+  await page.goto("/seller");
+  await sellerData(page).catch(() => undefined);
+  await page.goto("/account");
+
+  expect((await sessionCookie(otherContext, "cicek_rt"))!.value).toBe(before);
+  await other.goto("/account");
+  await expect(other.getByText(otherEmail)).toBeVisible();
+  await otherContext.close();
+});
+
+test("replaying a consumed refresh token ends that whole session", async ({ page, context }) => {
+  const email = await register(page);
+  const consumed = (await sessionCookie(context, "cicek_rt"))!;
+  await expireAccessToken(context);
+  await page.goto("/account");
+  await expect(page.getByText(email)).toBeVisible();
+  const current = (await sessionCookie(context, "cicek_rt"))!;
+  expect(current.value).not.toBe(consumed.value);
+
+  await context.addCookies([consumed]);
+  await expireAccessToken(context);
+  await page.goto("/account");
+  await expect(page).toHaveURL(/\/login/);
+
+  // The successor was revoked with the family.
+  await context.addCookies([current]);
+  await page.goto("/account");
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("signing out while another tab is renewing leaves the browser signed out", async ({ page, context }) => {
+  await register(page);
+  const other = await context.newPage();
+  const order: string[] = [];
+  context.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/auth/logout") order.push("sign-out sent");
+  });
+  context.on("response", (response) => {
+    if (new URL(response.url()).pathname === REFRESH) order.push("renewal answered");
+  });
+  await context.route(`**${REFRESH}`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500)); // a slow renewal
+    await route.continue();
+  });
+
+  await expireAccessToken(context);
+  const renewing = other.waitForRequest((r) => new URL(r.url()).pathname === REFRESH);
+  await other.goto("/seller");
+  await renewing;
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  expect(order).toEqual(["renewal answered", "sign-out sent"]);
+  expect(await sessionCookie(context, "cicek_rt")).toBeUndefined();
+  expect(await sessionCookie(context, "cicek_at")).toBeUndefined();
+  await other.goto("/account");
+  await expect(other).toHaveURL(/\/login/);
+});
+
+test("where tabs cannot be coordinated, the user signs in again instead of risking a replay", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+  await register(page);
+  const renewals = watchRenewals(context);
+
+  await expireAccessToken(context);
+  await page.goto("/account");
+
+  await expect(page).toHaveURL(/\/login/);
+  expect(renewals.calls).toBe(0);
+});
+
+test("one browser served by two storefront processes stays signed in", async ({ page, context }) => {
+  const second = process.env.E2E_SECOND_BASE_URL;
+  test.skip(!second, "Requires a second storefront process (E2E_SECOND_BASE_URL).");
+  const secondPort = new URL(second!).port;
+  const email = await register(page);
+  const renewals = watchRenewals(context);
+  const servedBy = new Set<string>();
+  let turn = 0;
+  await context.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    // Renewals go to the second process; data requests alternate between the two.
+    if (url.pathname === REFRESH || turn++ % 2 === 1) url.port = secondPort;
+    servedBy.add(url.port);
+    await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
+  });
+
+  await page.goto("/seller");
+  for (let round = 1; round <= 2; round++) {
+    await expireAccessToken(context);
+    await reloadSeller(page);
+    await expect.poll(() => renewals.rotations).toBe(round);
+  }
+
+  expect(servedBy.size).toBe(2);
+  await page.goto("/account");
+  await expect(page.getByText(email)).toBeVisible();
+});

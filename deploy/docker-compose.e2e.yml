@@ -1,0 +1,24 @@
+# Test-only addition used by deploy/scripts/e2e-stack.sh, never by a deployment: a second storefront process from the
+# same build, so the suite can send the requests of one browser to two processes and show that session handling does not
+# depend on anything held in one process.
+services:
+  storefront-b:
+    build:
+      context: ../frontend
+      dockerfile: ../deploy/docker/storefront.Dockerfile
+    environment:
+      API_BASE_URL: http://api:8080
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      COOKIE_SECURE: "false"
+      NEXT_PUBLIC_DEFAULT_LOCALE: az
+    ports:
+      - "${SECOND_STOREFRONT_HOST_PORT:-3101}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/login || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s

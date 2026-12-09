@@ -1,0 +1,77 @@
+// @vitest-environment node
+import { NextRequest } from "next/server";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+let upstreamStatus = 200;
+let calls: string[] = [];
+
+async function fakeApi(target: Request | URL | string, init?: RequestInit): Promise<Response> {
+  const request = target instanceof Request ? target : new Request(target, init);
+  calls.push(new URL(request.url).pathname);
+  return Response.json({}, { status: upstreamStatus });
+}
+
+async function call(method: "GET" | "POST", cookie: string) {
+  const handlers = await import("@/app/api/bff/[...path]/route");
+  const request = new NextRequest("http://localhost:3000/api/bff/v1/checkout", {
+    method,
+    headers: { cookie, origin: "http://localhost:3000" },
+  });
+  return handlers[method](request, { params: Promise.resolve({ path: ["v1", "checkout"] }) });
+}
+
+beforeAll(() => {
+  Object.assign(process.env, {
+    API_BASE_URL: "http://api.invalid",
+    APP_ORIGIN: "http://localhost:3000",
+    COOKIE_SECURE: "false",
+  });
+  vi.stubGlobal("fetch", fakeApi);
+});
+
+beforeEach(() => {
+  upstreamStatus = 200;
+  calls = [];
+});
+
+describe("the data proxy and the session", () => {
+  it.each([
+    ["GET", "cicek_rt=current"],
+    ["GET", "cicek_at=stale; cicek_rt=current"],
+    ["POST", "cicek_rt=current"],
+  ] as const)(
+    "asks the browser to renew and never exchanges the refresh token (%s %s)",
+    async (method, cookie) => {
+      upstreamStatus = 401;
+
+      const response = await call(method, cookie);
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: "session.refresh_required" });
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(calls).toEqual(["/api/v1/checkout"]);
+    },
+  );
+
+  it("passes a refusal through when there is nothing to renew with", async () => {
+    upstreamStatus = 401;
+
+    const response = await call("GET", "");
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).not.toMatchObject({ code: "session.refresh_required" });
+  });
+
+  it.each([200, 403, 409, 429, 500])(
+    "passes an upstream %i through without touching cookies",
+    async (status) => {
+      upstreamStatus = status;
+
+      const response = await call("POST", "cicek_at=current; cicek_rt=current");
+
+      expect(response.status).toBe(status);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(calls).toEqual(["/api/v1/checkout"]);
+    },
+  );
+});

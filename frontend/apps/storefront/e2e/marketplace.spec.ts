@@ -146,13 +146,20 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await customer.getByLabel(label("District")).fill("Yasamal");
   await customer.getByLabel(label("City"), { exact: true }).fill("Baku");
   await customer.getByLabel(label("Delivery date")).fill(tomorrow());
+  // The access token runs out just before ordering: the order is sent again after the renewal, and placed once.
+  await customer.context().clearCookies({ name: "cicek_at" });
+  const renewed = customer.waitForResponse(
+    (r) => r.url().endsWith("/api/auth/refresh") && r.status() === 204,
+  );
   await customer.getByRole("button", { name: "Place order" }).click();
+  await renewed;
   await expect(customer.getByText("Order received")).toBeVisible();
   const orderLink = customer.getByRole("link", { name: /^CS\d{6}-/ });
   const orderNumber = (await orderLink.textContent())!.trim();
 
   await customer.goto("/account/orders");
   await expect(customer.getByRole("link", { name: orderNumber })).toBeVisible();
+  await expect(customer.getByRole("link", { name: /^CS\d{6}-/ })).toHaveCount(1);
   await customer.goto(`/account/orders/${orderNumber}`);
   await expect(customer.getByText("Payment not received yet")).toBeVisible();
   await expect(customer.getByText("Online payment is not enabled yet", { exact: false })).toBeVisible();
