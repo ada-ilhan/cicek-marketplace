@@ -209,22 +209,32 @@ test("one browser served by two storefront processes stays signed in", async ({ 
   test.skip(!second, "Requires a second storefront process (E2E_SECOND_BASE_URL).");
   const secondPort = new URL(second!).port;
   const email = await register(page);
-  const renewals = watchRenewals(context);
+  await page.goto("/seller");
   const servedBy = new Set<string>();
+  // Counted from what the process really answered: a re-routed response does not expose its cookies to page events.
+  let rotations = 0;
   let turn = 0;
   await context.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     // Renewals go to the second process; data requests alternate between the two.
     if (url.pathname === REFRESH || turn++ % 2 === 1) url.port = secondPort;
     servedBy.add(url.port);
-    await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
+    const response = await route.fetch({ url: url.toString() });
+    if (
+      url.pathname === REFRESH &&
+      response.headersArray().some((h) => h.name.toLowerCase() === "set-cookie")
+    ) {
+      rotations++;
+    }
+    await route.fulfill({ response });
   });
 
-  await page.goto("/seller");
   for (let round = 1; round <= 2; round++) {
+    const before = (await sessionCookie(context, "cicek_rt"))!.value;
     await expireAccessToken(context);
     await reloadSeller(page);
-    await expect.poll(() => renewals.rotations).toBe(round);
+    expect(rotations).toBe(round);
+    expect((await sessionCookie(context, "cicek_rt"))!.value).not.toBe(before);
   }
 
   expect(servedBy.size).toBe(2);
