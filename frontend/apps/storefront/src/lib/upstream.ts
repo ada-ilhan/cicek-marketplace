@@ -1,14 +1,12 @@
 import "server-only";
 import { createApiClient, type AuthSession } from "@cicek/api-client";
 import { NextResponse } from "next/server";
+import { clientAddressHeaders } from "./client-address";
 import { serverConfig } from "./server-config";
 
-/** Headers forwarded to the API: client IP (for rate limiting) and a correlation id for tracing. */
+/** Headers forwarded to the API: client address (for rate limiting) and a correlation id for tracing. */
 export function upstreamHeaders(request: Request, correlationId: string): Record<string, string> {
-  const headers: Record<string, string> = { "X-Correlation-Id": correlationId };
-  const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor;
-  return headers;
+  return { "X-Correlation-Id": correlationId, ...clientAddressHeaders(request.headers) };
 }
 
 export function newCorrelationId(): string {
@@ -36,15 +34,35 @@ export function unavailableProblem(): NextResponse {
   return bffProblem(503, "The service is temporarily unavailable.", "service.unavailable");
 }
 
-/** Exchanges a refresh token for a new session. Returns null when the API rejects it. Throws on network failure. */
+/** Another request rotated the same token first: this one failed, but the session it belongs to lives on. */
+export const REFRESH_SUPERSEDED = "superseded";
+
+/** The BFF's answer for a superseded refresh. It deliberately leaves the cookies alone and is not retried. */
+export function refreshSupersededProblem(): NextResponse {
+  return bffProblem(409, "Your session was just renewed. Please try again.", "session.refresh_superseded");
+}
+
+/**
+ * Exchanges a refresh token for a new session. Returns null only when the API says the token is unusable (so the
+ * session is over). Throws when no answer about the token was obtained (network, rate limit, server error), because
+ * that must not sign the user out.
+ */
 export async function refreshSession(
   refreshToken: string,
   request: Request,
   correlationId: string,
-): Promise<AuthSession | null> {
-  const { data, response } = await apiClient().POST("/api/v1/auth/refresh", {
+): Promise<AuthSession | typeof REFRESH_SUPERSEDED | null> {
+  const { data, error, response } = await apiClient().POST("/api/v1/auth/refresh", {
     body: { refreshToken },
     headers: upstreamHeaders(request, correlationId),
   });
-  return response.ok && data ? data : null;
+  if (response.ok && data) return data;
+  if (response.status === 400 || response.status === 401) return null;
+  if (
+    response.status === 409 &&
+    (error as { code?: unknown } | undefined)?.code === "auth.refresh_superseded"
+  ) {
+    return REFRESH_SUPERSEDED;
+  }
+  throw new Error(`The refresh request failed with status ${response.status}.`);
 }
