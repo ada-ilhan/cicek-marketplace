@@ -50,9 +50,16 @@ async function reloadSeller(page: Page) {
   await data;
 }
 
+/** Opens the seller page and waits for its data, so that no request of it is still on the way afterwards. */
+async function openSeller(page: Page) {
+  const data = sellerData(page);
+  await page.goto("/seller");
+  await data;
+}
+
 test("the requests of one page share one renewal and the user stays signed in", async ({ page, context }) => {
   await register(page);
-  await page.goto("/seller");
+  await openSeller(page);
   const renewals = watchRenewals(context);
 
   await expireAccessToken(context);
@@ -66,7 +73,7 @@ test("the requests of one page share one renewal and the user stays signed in", 
 test("several tabs renew only once, and can do so again later", async ({ page, context }) => {
   const email = await register(page);
   const tabs = [page, await context.newPage(), await context.newPage()];
-  for (const tab of tabs) await tab.goto("/seller");
+  for (const tab of tabs) await openSeller(tab);
   const renewals = watchRenewals(context);
 
   await expireAccessToken(context);
@@ -86,7 +93,7 @@ test("an answer that arrives after the session was already renewed does not rota
   context,
 }) => {
   await register(page);
-  await page.goto("/seller");
+  await openSeller(page);
   const renewals = watchRenewals(context);
   await expireAccessToken(context);
 
@@ -130,8 +137,7 @@ test("one browser's renewal does not touch another browser's session", async ({ 
   const before = (await sessionCookie(otherContext, "cicek_rt"))!.value;
 
   await expireAccessToken(context);
-  await page.goto("/seller");
-  await sellerData(page).catch(() => undefined);
+  await openSeller(page);
   await page.goto("/account");
 
   expect((await sessionCookie(otherContext, "cicek_rt"))!.value).toBe(before);
@@ -189,6 +195,22 @@ test("signing out while another tab is renewing leaves the browser signed out", 
   await expect(other).toHaveURL(/\/login/);
 });
 
+test("reloading the page while it is renewing does not sign the user out", async ({ page, context }) => {
+  const email = await register(page);
+  await openSeller(page);
+
+  for (let round = 0; round < 3; round++) {
+    await expireAccessToken(context);
+    const renewing = page.waitForRequest((r) => new URL(r.url()).pathname === REFRESH);
+    await page.reload();
+    await renewing;
+    await reloadSeller(page); // interrupts whatever the previous load still had under way
+  }
+
+  await page.goto("/account");
+  await expect(page.getByText(email)).toBeVisible();
+});
+
 test("where tabs cannot be coordinated, the user signs in again instead of risking a replay", async ({
   page,
   context,
@@ -209,7 +231,7 @@ test("one browser served by two storefront processes stays signed in", async ({ 
   test.skip(!second, "Requires a second storefront process (E2E_SECOND_BASE_URL).");
   const secondPort = new URL(second!).port;
   const email = await register(page);
-  await page.goto("/seller");
+  await openSeller(page);
   const servedBy = new Set<string>();
   // Counted from what the process really answered: a re-routed response does not expose its cookies to page events.
   let rotations = 0;

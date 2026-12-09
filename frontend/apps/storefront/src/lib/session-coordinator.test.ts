@@ -15,6 +15,7 @@ function lockManager() {
 
 // What the server and the shared cookie jar look like to every tab of one browser.
 let accessTokenCurrent = false;
+const store = new Map<string, string>();
 let rotations = 0;
 let requests: { path: string; method: string; body: unknown; headers: Headers }[] = [];
 let respond: (path: string) => Response;
@@ -49,6 +50,12 @@ beforeEach(() => {
   requests = [];
   respond = server;
   useLocks(lockManager());
+  store.clear();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  });
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
     requests.push({
       path,
@@ -184,6 +191,43 @@ describe("renewing the session in the browser", () => {
 
     expect(order).toEqual(["renewal answered", "signing out"]);
   });
+  it("sends the renewal so that it completes even if its page goes away", async () => {
+    const sent: RequestInit[] = [];
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+      sent.push(init);
+      return new Response(null, { status: 204 });
+    });
+    const { renewSession } = await tab();
+
+    await renewSession();
+
+    expect(sent[0]).toMatchObject({ method: "POST", keepalive: true });
+    expect(store.size).toBe(0);
+  });
+
+  it("waits for the answer of a renewal whose tab went away before changing the session", async () => {
+    vi.useFakeTimers();
+    store.set("cicek-session-renewal-started", String(Date.now() - 1_000)); // started by a tab that is gone
+    const { renewSession } = await tab();
+
+    const renewal = renewSession();
+    await vi.advanceTimersByTimeAsync(3_900);
+    expect(refreshCalls()).toBe(0);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(await renewal).toBe("ready");
+    expect(refreshCalls()).toBe(1);
+    expect(store.size).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it("does not wait for a marker that is older than any answer could be", async () => {
+    store.set("cicek-session-renewal-started", String(Date.now() - 60_000));
+    const { renewSession } = await tab();
+
+    expect(await renewSession()).toBe("ready");
+  });
+
   it("does not renew at all where tabs cannot be coordinated", async () => {
     useLocks(undefined);
     const { bffFetch } = await tab();
