@@ -94,8 +94,29 @@ public sealed class RefreshTokensHandlerTests
 
         var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
 
-        Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
+        Assert.False(result.IsSuccess);
+        Assert.Equal(AuthErrors.RefreshSuperseded, result.Error);
         Assert.DoesNotContain(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.ReuseDetected);
+    }
+
+    [Fact]
+    public async Task A_conflict_caused_by_revocation_is_reported_as_an_invalid_session()
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer));
+        var original = Assert.Single(_store.Sessions);
+        _store.BeforeNextConflict = () =>
+        {
+            // What the database would show: the session was revoked (not rotated) by someone else.
+            var revoked = RefreshSession.StartFamily(original.UserId, original.TokenHash, _time.GetUtcNow(), TimeSpan.FromDays(1), TimeSpan.FromDays(2));
+            revoked.Revoke(RefreshSessionRevocationReason.LoggedOut, _time.GetUtcNow());
+            _store.Sessions.Clear();
+            _store.Sessions.Add(revoked);
+        };
+        _store.FailNextSaveWithConcurrencyConflict = true;
+
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
     }
 
     [Fact]
@@ -107,6 +128,25 @@ public sealed class RefreshTokensHandlerTests
         await new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand(rotated.Value.RefreshToken), CancellationToken.None);
 
         Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+    }
+
+    [Fact]
+    public async Task Logout_that_collides_with_a_rotation_still_revokes_the_successor()
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer));
+        var original = Assert.Single(_store.Sessions);
+        _store.AfterNextList = () =>
+        {
+            // Another request rotates the token between logout reading the family and writing it.
+            _store.Sessions.Add(original.Rotate(RefreshTokenSecrets.Generate().Hash, _time.GetUtcNow(), _options.Value.TokenLifetime));
+            _store.FailNextSaveWithConcurrencyConflict = true;
+        };
+
+        await new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand(token), CancellationToken.None);
+
+        Assert.Equal(2, _store.Sessions.Count);
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+        Assert.Contains(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.LoggedOut);
     }
 
     private sealed class FakeTokenIssuer : IAccessTokenIssuer
@@ -145,11 +185,21 @@ public sealed class RefreshTokensHandlerTests
 
         public bool FailNextSaveWithConcurrencyConflict { get; set; }
 
+        public Action? AfterNextList { get; set; }
+
+        public Action? BeforeNextConflict { get; set; }
+
         public Task<RefreshSession?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken) =>
             Task.FromResult(Sessions.SingleOrDefault(s => s.TokenHash == tokenHash));
 
-        public Task<IReadOnlyList<RefreshSession>> ListUnrevokedInFamilyAsync(Guid familyId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<RefreshSession>>(Sessions.Where(s => s.FamilyId == familyId && s.RevokedAt is null).ToList());
+        public Task<IReadOnlyList<RefreshSession>> ListUnrevokedInFamilyAsync(Guid familyId, CancellationToken cancellationToken)
+        {
+            var snapshot = Sessions.Where(s => s.FamilyId == familyId && s.RevokedAt is null).ToList();
+            var hook = AfterNextList;
+            AfterNextList = null;
+            hook?.Invoke();
+            return Task.FromResult<IReadOnlyList<RefreshSession>>(snapshot);
+        }
 
         public void Add(RefreshSession session) => _pending.Add(session);
 
@@ -159,6 +209,8 @@ public sealed class RefreshTokensHandlerTests
             {
                 FailNextSaveWithConcurrencyConflict = false;
                 _pending.Clear();
+                BeforeNextConflict?.Invoke();
+                BeforeNextConflict = null;
                 throw new ConcurrencyConflictException("simulated");
             }
 

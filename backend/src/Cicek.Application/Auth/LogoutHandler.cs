@@ -17,12 +17,6 @@ public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider ti
             return;
         }
 
-        var now = timeProvider.GetUtcNow();
-        foreach (var member in await sessions.ListUnrevokedInFamilyAsync(session.FamilyId, cancellationToken))
-        {
-            member.Revoke(RefreshSessionRevocationReason.LoggedOut, now);
-        }
-
-        await sessions.SaveChangesAsync(cancellationToken);
+        await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.LoggedOut, timeProvider.GetUtcNow(), cancellationToken);
     }
 }

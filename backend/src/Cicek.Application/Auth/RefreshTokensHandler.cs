@@ -23,7 +23,8 @@ public sealed class RefreshTokensHandler(
     public async Task<Result<AuthSessionDto>> HandleAsync(RefreshTokensCommand command, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var session = await sessions.FindByTokenHashAsync(RefreshTokenSecrets.Hash(command.RefreshToken), cancellationToken);
+        var presentedHash = RefreshTokenSecrets.Hash(command.RefreshToken);
+        var session = await sessions.FindByTokenHashAsync(presentedHash, cancellationToken);
         if (session is null)
         {
             return AuthErrors.InvalidRefreshToken;
@@ -36,7 +37,7 @@ public sealed class RefreshTokensHandler(
                     "Refresh token reuse detected for user {UserId}, family {FamilyId}; revoking family.",
                     session.UserId,
                     session.FamilyId);
-                await RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.ReuseDetected, now, cancellationToken);
+                await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.ReuseDetected, now, cancellationToken);
                 return AuthErrors.InvalidRefreshToken;
             case RefreshSessionState.Expired:
             case RefreshSessionState.Revoked:
@@ -50,7 +51,7 @@ public sealed class RefreshTokensHandler(
         var account = await accounts.FindByIdAsync(session.UserId, cancellationToken);
         if (account is null || account.IsLockedOut)
         {
-            await RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.AdministrativeAction, now, cancellationToken);
+            await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.AdministrativeAction, now, cancellationToken);
             return AuthErrors.InvalidRefreshToken;
         }
 
@@ -64,34 +65,15 @@ public sealed class RefreshTokensHandler(
         }
         catch (ConcurrencyConflictException)
         {
-            logger.LogInformation("Concurrent refresh of the same token for user {UserId}; rejecting the losing request.", session.UserId);
-            return AuthErrors.InvalidRefreshToken;
+            // Nothing of ours was written. Only when the stored session shows that another request rotated it is the
+            // caller told it lost that race (so it keeps its cookies); a revoked session stays simply invalid.
+            var current = await sessions.FindByTokenHashAsync(presentedHash, cancellationToken);
+            logger.LogInformation("Concurrent change of a refresh session for user {UserId}; rejecting the losing request.", session.UserId);
+            return current?.GetState(now) == RefreshSessionState.AlreadyRotated
+                ? AuthErrors.RefreshSuperseded
+                : AuthErrors.InvalidRefreshToken;
         }
 
         return sessionIssuer.Build(account, token, successor);
-    }
-
-    private async Task RevokeFamilyAsync(Guid familyId, RefreshSessionRevocationReason reason, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        foreach (var member in await sessions.ListUnrevokedInFamilyAsync(familyId, cancellationToken))
-        {
-            member.Revoke(reason, now);
-        }
-
-        try
-        {
-            await sessions.SaveChangesAsync(cancellationToken);
-        }
-        catch (ConcurrencyConflictException)
-        {
-            // Another request changed a family member at the same moment. Re-read and retry once;
-            // revocation is idempotent, so repeating it is safe.
-            foreach (var member in await sessions.ListUnrevokedInFamilyAsync(familyId, cancellationToken))
-            {
-                member.Revoke(reason, now);
-            }
-
-            await sessions.SaveChangesAsync(cancellationToken);
-        }
     }
 }
