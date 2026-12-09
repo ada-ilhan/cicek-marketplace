@@ -5,12 +5,18 @@ const schema = z.object({
   API_BASE_URL: z.url(),
   APP_ORIGIN: z.url(),
   COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  // Number of reverse proxies in front of this app that append to X-Forwarded-For (0: none, the header is ignored).
+  TRUSTED_PROXY_HOPS: z
+    .string()
+    .regex(/^[0-5]$/)
+    .optional(),
 });
 
 export interface ServerConfig {
   apiBaseUrl: string;
   appOrigin: string;
   cookieSecure: boolean;
+  trustedProxyHops: number;
 }
 
 let cached: ServerConfig | undefined;
@@ -30,6 +36,7 @@ export function serverConfig(): ServerConfig {
     cookieSecure: parsed.data.COOKIE_SECURE
       ? parsed.data.COOKIE_SECURE === "true"
       : process.env.NODE_ENV === "production",
+    trustedProxyHops: Number(parsed.data.TRUSTED_PROXY_HOPS ?? "0"),
   };
   return cached;
 }

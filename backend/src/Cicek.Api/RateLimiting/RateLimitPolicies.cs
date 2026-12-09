@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Cicek.Api.RateLimiting;
 
 /// <summary>
-/// Per-client-IP limits. The client IP is taken from X-Forwarded-For only when the immediate peer is a
-/// trusted proxy (the BFF), see <c>ReverseProxy:KnownProxies</c>. Account-level brute force is additionally
+/// Per-client-IP limits (see <see cref="ClientPartition"/>). The client IP is taken from X-Forwarded-For only when the
+/// immediate peer is a trusted proxy (the BFF), see <c>TrustedProxies</c>. Account-level brute force is additionally
 /// limited by Identity lockout.
 /// </summary>
 internal static class RateLimitPolicies
@@ -67,5 +67,5 @@ internal static class RateLimitPolicies
         return services;
     }
 
-    private static string ClientKey(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    private static string ClientKey(HttpContext http) => ClientPartition.KeyFor(http.Connection.RemoteIpAddress);
 }
