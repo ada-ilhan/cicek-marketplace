@@ -30,7 +30,8 @@ public sealed class OrderTransitionRunner(IAppDbContext db, IProductStock stock)
         transition(order);
         if (order.ReleasesStock)
         {
-            foreach (var item in order.Items)
+            // Same stable lock order as checkout (product id): a release never deadlocks with a reservation.
+            foreach (var item in order.Items.OrderBy(i => i.ProductId))
             {
                 await stock.ReleaseAsync(item.ProductId, item.Quantity, ct);
             }

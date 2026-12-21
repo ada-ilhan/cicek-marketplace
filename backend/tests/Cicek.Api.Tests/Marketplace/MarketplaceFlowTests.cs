@@ -217,6 +217,70 @@ public sealed class MarketplaceFlowTests(ApiTestHost host)
     }
 
     [Fact]
+    public async Task Concurrent_checkouts_sharing_products_in_opposite_cart_order_all_succeed_without_deadlock()
+    {
+        host.SkipIfUnavailable();
+        const int buyersPerOrder = 6;
+        const int stock = buyersPerOrder * 2 * 2; // every buyer takes 2 of each product
+        using var owner = await _driver.CustomerAsync();
+        var shop = await _driver.ActiveShopAsync(owner, $"Opposite {Guid.NewGuid():N}");
+        var first = await CreateProductAsync(owner, shop.Id, "Bir", 10m, stock);
+        var second = await CreateProductAsync(owner, shop.Id, "İki", 20m, stock);
+
+        var customers = new List<HttpClient>();
+        for (var i = 0; i < buyersPerOrder * 2; i++)
+        {
+            var c = await _driver.CustomerAsync();
+            var (a, b) = i % 2 == 0 ? (first, second) : (second, first);
+            Assert.Equal(HttpStatusCode.OK, (await SetCartItemAsync(c, a.Id, 2)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await SetCartItemAsync(c, b.Id, 2)).StatusCode);
+            customers.Add(c);
+        }
+
+        // Rows are locked in one stable order, so no request is chosen as a deadlock victim (PostgreSQL 40P01 -> 503 service.busy).
+        var responses = await Task.WhenAll(customers.Select(c => CheckoutAsync(c)));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        foreach (var product in new[] { first, second })
+        {
+            var after = await ReadAsync<ShopProductDto>(await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/products/{product.Id}", Ct));
+            Assert.Equal(0, after.StockQuantity);
+        }
+
+        customers.ForEach(c => c.Dispose());
+    }
+
+    [Fact]
+    public async Task Parallel_checkouts_with_one_idempotency_key_create_exactly_one_order()
+    {
+        host.SkipIfUnavailable();
+        using var owner = await _driver.CustomerAsync();
+        using var customer = await _driver.CustomerAsync();
+        var shop = await _driver.ActiveShopAsync(owner, $"Twin {Guid.NewGuid():N}");
+        var product = await CreateProductAsync(owner, shop.Id, "İkiz Buket", 90m, 10);
+        Assert.Equal(HttpStatusCode.OK, (await SetCartItemAsync(customer, product.Id, 1)).StatusCode);
+        var key = Guid.NewGuid().ToString();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => CheckoutAsync(customer, key)));
+
+        // A request that arrives after the winner has emptied the cart may be told so (409); nothing else is acceptable.
+        Assert.All(responses, r => Assert.True(r.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict, $"Unexpected {r.StatusCode}"));
+        var successes = new List<CheckoutResultDto>();
+        foreach (var ok in responses.Where(r => r.StatusCode == HttpStatusCode.OK))
+        {
+            successes.Add(await ReadAsync<CheckoutResultDto>(ok));
+        }
+
+        Assert.NotEmpty(successes);
+        Assert.Single(successes.Select(s => s.CheckoutId).Distinct());
+        Assert.Equal(1, successes.Count(s => !s.Replayed));
+        var mine = await ReadAsync<PagedResult<OrderSummaryDto>>(await customer.GetAsync("/api/v1/me/orders", Ct));
+        Assert.Equal(1, mine.TotalCount);
+        var after = await ReadAsync<ShopProductDto>(await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/products/{product.Id}", Ct));
+        Assert.Equal(9, after.StockQuantity);
+    }
+
+    [Fact]
     public async Task Cancellation_releases_stock_and_paid_cancellation_records_refund_due()
     {
         host.SkipIfUnavailable();
