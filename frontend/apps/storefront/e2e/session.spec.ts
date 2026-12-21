@@ -173,11 +173,15 @@ test("signing out while another tab is renewing leaves the browser signed out", 
   context.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/auth/logout") order.push("sign-out sent");
   });
+  let renewalAnswered = false;
   context.on("response", (response) => {
-    if (new URL(response.url()).pathname === REFRESH) order.push("renewal answered");
+    if (new URL(response.url()).pathname === REFRESH) renewalAnswered = true;
   });
+  // Events of two pages reach the test in no guaranteed order, so the order is recorded where it is decided: the
+  // renewal is held here (a slow renewal) and noted just before it is let through, which the sign-out can only follow.
   await context.route(`**${REFRESH}`, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1_500)); // a slow renewal
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    order.push("renewal released");
     await route.continue();
   });
 
@@ -188,7 +192,8 @@ test("signing out while another tab is renewing leaves the browser signed out", 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/$/);
 
-  expect(order).toEqual(["renewal answered", "sign-out sent"]);
+  expect(order).toEqual(["renewal released", "sign-out sent"]);
+  await expect.poll(() => renewalAnswered).toBe(true);
   expect(await sessionCookie(context, "cicek_rt")).toBeUndefined();
   expect(await sessionCookie(context, "cicek_at")).toBeUndefined();
   await other.goto("/account");
