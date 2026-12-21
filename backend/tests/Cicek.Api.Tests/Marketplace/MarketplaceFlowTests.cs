@@ -211,6 +211,10 @@ public sealed class MarketplaceFlowTests(ApiTestHost host)
 
         Assert.Equal(stock, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
         Assert.Equal(buyers - stock, responses.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+        foreach (var rejected in responses.Where(r => r.StatusCode == HttpStatusCode.Conflict))
+        {
+            Assert.Equal("checkout.insufficient_stock", await ProblemCodeAsync(rejected));
+        }
         var after = await ReadAsync<ShopProductDto>(await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/products/{product.Id}", Ct));
         Assert.Equal(0, after.StockQuantity);
         customers.ForEach(c => c.Dispose());

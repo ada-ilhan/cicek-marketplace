@@ -206,9 +206,9 @@ public sealed partial class SchemaPrivilegeSynchronizer(AppDbContext db)
 
     private static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
-    [GeneratedRegex("^[a-z_][a-z0-9_]{0,62}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[a-z_][a-z0-9_]{0,62}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex RoleName();
 
-    [GeneratedRegex("^[A-Z]+$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[A-Z]+\\z", RegexOptions.CultureInvariant)]
     private static partial Regex PrivilegeName();
 }

@@ -174,7 +174,16 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.Users.Add(new AppUser { UserName = $"{Guid.NewGuid():N}", Email = "offset@example.com", CreatedAt = Now.ToOffset(TimeSpan.FromHours(4)) });
 
-        await Assert.ThrowsAnyAsync<Exception>(() => db.SaveChangesAsync(Ct));
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => db.SaveChangesAsync(Ct));
+
+        // The provider refuses the value by itself (before any statement runs): the cause names the unsupported offset.
+        var chain = new List<Exception>();
+        for (var e = failure; e is not null; e = e.InnerException)
+        {
+            chain.Add(e);
+        }
+
+        Assert.Contains(chain, e => e is InvalidCastException && e.Message.Contains("offset", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -225,7 +234,7 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
 
         var ordered = await db.Users.AsNoTracking().Where(u => u.UserName!.StartsWith(marker)).OrderBy(u => u.UserName).Select(u => u.UserName).ToListAsync(Ct);
 
-        // Code point order: upper-case before lower-case ("B" < "a" < "b"), exactly as under the Oracle binary default.
+        // Code point order: upper-case before lower-case ("B" < "a" < "b"), the same ordering the application has always relied on (binary, locale-independent).
         Assert.Equal([$"{marker}-B", $"{marker}-a", $"{marker}-b"], ordered);
         Assert.Equal(1, await db.Users.CountAsync(u => u.UserName == $"{marker}-b", Ct));
     }

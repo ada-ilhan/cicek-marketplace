@@ -58,7 +58,7 @@ Configuration section `Database` (environment variables use `__`, e.g. `Database
 | `Username` | `cicek_app` | `cicek_migrator` | |
 | `Password` | secret | secret | user-secrets (dev), environment or secret manager (prod). **Never in appsettings.** |
 | `Role` | *(empty)* | `cicek_owner` | Role assumed after login. Lower-case identifier only. |
-| `SslMode` | `Prefer` | same | `Disable`, `Allow`, `Prefer`, `Require`, `VerifyCA`, `VerifyFull`. Production should use `VerifyFull` (or at least `Require`). |
+| `SslMode` | `Require` | same | `Disable`, `Allow`, `Prefer`, `Require`, `VerifyCA`, `VerifyFull`. Defaults to `Require`; production should use `VerifyFull`. Local development against a server without TLS must set `Database__SslMode=Disable` explicitly (as the Compose stack and the tests do). |
 | `MinPoolSize` / `MaxPoolSize` | 0 / 50 | | Npgsql pool per process |
 | `ConnectionTimeoutSeconds` | 15 | | |
 | `CommandTimeoutSeconds` | 30 | | |

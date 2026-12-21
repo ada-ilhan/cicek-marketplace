@@ -3,7 +3,7 @@
 | Stage | State |
 |---|---|
 | 1. Architecture | Documented ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)); business questions in §7 still open |
-| 2. Foundation (PostgreSQL; Oracle until Stage 8.1c) | **Implemented** |
+| 2. Foundation (PostgreSQL 18) | **Implemented** |
 | 3. Core marketplace | **Implemented**: shops, catalogue, cart, checkout, orders, commission (no payment/courier integration) |
 | MVP: customer, florist and administrator panels | **Implemented** (Azerbaijani/AZN defaults; admin at `/admin`) — see [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) |
 | 4+. Payment provider, courier, notifications | Not started (intentionally out of MVP scope) |
@@ -35,7 +35,12 @@ docs/       Architecture, PostgreSQL guide, ADRs
 Create the least-privilege roles and the schema as a PostgreSQL administrator (the passwords are psql variables, never part of the script):
 
 ```bash
-createdb cicek\npsql -v ON_ERROR_STOP=1 -d cicek <<'SQL'\n\set migrator_password '<migrator password>'\n\set app_password '<runtime password>'\n\i db/bootstrap/postgresql/provision.sql\nSQL
+createdb cicek
+psql -v ON_ERROR_STOP=1 -d cicek <<'SQL'
+\set migrator_password '<migrator password>'
+\set app_password '<runtime password>'
+\i db/bootstrap/postgresql/provision.sql
+SQL
 ```
 
 Store the passwords as user-secrets (development) or environment variables (`Database__Password`):
@@ -130,7 +135,7 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env ps   # wait u
 
 | Service | Port | Health |
 |---|---|---|
-| postgres | host 5433 → 5432 | `pg_isready` **and** the migrator role exists (so the migrator cannot race the bootstrap) |
+| postgres | host 5433 → 5432 | TCP `pg_isready` **and** the runtime login exists (so the migrator cannot race the bootstrap) |
 | migrator | none (one-shot) | `service_completed_successfully` gates the API |
 | api | 5080 → 8080 | `/health/ready` (database reachable) |
 | storefront | 3000 | HTTP 200 on `/login`; starts after the API is healthy |
@@ -166,7 +171,7 @@ psql -v ON_ERROR_STOP=1 -d cicek_test <<'SQL'
 SQL
 dotnet user-secrets set TestDatabase:MigratorPassword <pwd> --id cicek-tests-dev
 dotnet user-secrets set TestDatabase:AppPassword   <pwd> --id cicek-tests-dev
-```n
+```
 Without these settings, the PostgreSQL tests are reported as **skipped**.
 
 ```bash

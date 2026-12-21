@@ -32,6 +32,8 @@ public sealed class PostgresConnectionStringTests
     [InlineData("Role", "cicek_owner x")]
     [InlineData("Role", "x -c search_path=public")]
     [InlineData("Role", "Cicek_Owner")]
+    [InlineData("Role", "cicek_owner\n")]
+    [InlineData("SslMode", "Require\n")]
     [InlineData("Role", "role;DROP")]
     [InlineData("SslMode", "bogus")]
     [InlineData("SslMode", "")]

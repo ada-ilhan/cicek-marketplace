@@ -32,13 +32,13 @@ public sealed class DatabaseOptions
     /// Role assumed after connecting (<c>SET ROLE</c> through the startup options). The DbMigrator sets it to the schema
     /// owner role so that every object it creates is owned by that role; the runtime connection leaves it empty.
     /// </summary>
-    [RegularExpression("^[a-z_][a-z0-9_]{0,62}$", ErrorMessage = "Role must be a plain lower-case PostgreSQL identifier.")]
+    [RegularExpression("^[a-z_][a-z0-9_]{0,62}\\z", ErrorMessage = "Role must be a plain lower-case PostgreSQL identifier.")]
     public string? Role { get; set; }
 
     /// <summary>Npgsql SSL mode. Production uses Require, VerifyCA or VerifyFull; local development stacks may use Disable.</summary>
     [Required(AllowEmptyStrings = false)]
-    [RegularExpression("^(Disable|Allow|Prefer|Require|VerifyCA|VerifyFull)$", ErrorMessage = "SslMode must be one of Disable, Allow, Prefer, Require, VerifyCA, VerifyFull.")]
-    public string SslMode { get; set; } = "Prefer";
+    [RegularExpression("^(Disable|Allow|Prefer|Require|VerifyCA|VerifyFull)\\z", ErrorMessage = "SslMode must be one of Disable, Allow, Prefer, Require, VerifyCA, VerifyFull.")]
+    public string SslMode { get; set; } = "Require";
 
     [Range(0, 200)]
     public int MinPoolSize { get; set; }

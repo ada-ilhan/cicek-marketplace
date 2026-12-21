@@ -22,10 +22,10 @@ services:
       - ../db/bootstrap/postgresql:/opt/cicek/bootstrap:ro
     healthcheck:
       # Healthy = the server accepts connections AND the provisioning script has created the application login, so the
-      # migrator can never race the initialization (the entrypoint only opens the final server after the init scripts).
+      # migrator can never race the initialization (the probe uses TCP: during the first start the entrypoint runs the init scripts on a temporary socket-only server, and TCP opens only on the final server).
       test:
         - CMD-SHELL
-        - "pg_isready -U postgres -d cicek -q && psql -U postgres -d cicek -tAc \"SELECT 1 FROM pg_roles WHERE rolname = 'cicek_app'\" | grep -q 1"
+        - "pg_isready -h 127.0.0.1 -U postgres -d cicek -q && psql -h 127.0.0.1 -U postgres -d cicek -tAc \"SELECT 1 FROM pg_roles WHERE rolname = 'cicek_app'\" | grep -q 1"
       interval: 5s
       timeout: 5s
       retries: 30
