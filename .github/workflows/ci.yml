@@ -38,7 +38,8 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
       TestDatabase__Host: localhost
       TestDatabase__Port: "5432"
-      TestDatabase__Database: cicek_test    defaults:
+      TestDatabase__Database: cicek_test
+    defaults:
       run:
         working-directory: backend
     steps:
@@ -75,7 +76,8 @@ jobs:
           \set migrator_password '$TestDatabase__MigratorPassword'
           \set app_password '$TestDatabase__AppPassword'
           \i /tmp/bootstrap/provision.sql
-          SQL      - name: Test (unit, architecture, PostgreSQL integration, API)
+          SQL
+      - name: Test (unit, architecture, PostgreSQL integration, API)
         run: dotnet test --solution Cicek.slnx --no-build -c Release
       - name: OpenAPI document is up to date
         run: |
