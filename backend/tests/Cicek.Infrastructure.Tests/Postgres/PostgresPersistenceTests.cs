@@ -183,7 +183,7 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
             chain.Add(e);
         }
 
-        Assert.Contains(chain, e => e is InvalidCastException && e.Message.Contains("offset", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(chain, e => e is ArgumentException && e.Message.Contains("only offset 0 (UTC) is supported", StringComparison.Ordinal));
     }
 
     [Fact]
