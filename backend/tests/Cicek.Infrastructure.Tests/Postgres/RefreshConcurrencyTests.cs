@@ -9,14 +9,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
-namespace Cicek.Infrastructure.Tests.Oracle;
+namespace Cicek.Infrastructure.Tests.Postgres;
 
 /// <summary>
 /// Refresh and logout interleaved on a real database. The order of reads and writes is forced (not left to timing):
 /// one request pauses at a chosen point while another one commits on its own connection.
 /// </summary>
-[Collection(OracleCollection.Name)]
-public sealed class RefreshConcurrencyTests(OracleTestDatabase database)
+[Collection(PostgresCollection.Name)]
+public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
 {
     private static readonly IOptions<RefreshTokenOptions> TokenOptions = Options.Create(new RefreshTokenOptions());
 
@@ -86,7 +86,7 @@ public sealed class RefreshConcurrencyTests(OracleTestDatabase database)
         Assert.Equal(AuthErrors.InvalidRefreshToken, (await RefreshAsync(services, refresh.Value.RefreshToken)).Error);
     }
 
-    private ServiceProvider Services() => OracleTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration());
+    private ServiceProvider Services() => PostgresTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration());
 
     private static async Task<UserAccount> CustomerAsync(ServiceProvider services)
     {

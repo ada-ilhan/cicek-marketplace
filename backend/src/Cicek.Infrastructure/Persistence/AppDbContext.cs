@@ -15,18 +15,23 @@ namespace Cicek.Infrastructure.Persistence;
 
 /// <summary>
 /// Single EF Core context for the modular monolith (ADR-0001). Module tables are distinguished by
-/// table-name prefix (IDN_ = Identity, …) inside one Oracle schema owner (ADR-0009).
+/// table-name prefix (idn_ = Identity, …) inside the single "cicek" schema, owned by the cicek_owner role (ADR-0022).
 /// </summary>
 public sealed class AppDbContext : IdentityDbContext<AppUser, AppRole, Guid>, IAppDbContext
 {
     /// <summary>Name of the shadow optimistic-concurrency property added to versioned entities.</summary>
     public const string RowVersionProperty = "RowVersion";
 
-    public AppDbContext(DbContextOptions<AppDbContext> options, DatabaseSchema schema)
-        : base(options) => Schema = schema.Name;
+    /// <summary>Collation of every text column.</summary>
+    public const string TextCollation = "C";
 
-    /// <summary>Owner schema used to qualify objects, or null when connected as the owner.</summary>
-    public string? Schema { get; }
+    /// <summary>The one schema that holds every application object. Fixed, so it never depends on connection settings.</summary>
+    public const string SchemaName = "cicek";
+
+    public AppDbContext(DbContextOptions<AppDbContext> options)
+        : base(options)
+    {
+    }
 
     public DbSet<RefreshSession> RefreshSessions => Set<RefreshSession>();
 
@@ -79,26 +84,42 @@ public sealed class AppDbContext : IdentityDbContext<AppUser, AppRole, Guid>, IA
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
-        // Money and other decimals: NUMBER(19,4) unless configured otherwise (provider default is NUMBER(18,2)).
+        // Money and other decimals: numeric(19,4) unless configured otherwise (provider default is numeric without scale).
         configurationBuilder.Properties<decimal>().HavePrecision(19, 4);
+
+
     }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
 
-        if (Schema is not null)
-        {
-            builder.HasDefaultSchema(Schema);
-        }
-
+        builder.HasDefaultSchema(SchemaName);
         builder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
-        OracleNamingConvention.Apply(builder);
+        SnakeCaseNamingConvention.Apply(builder);
+        ApplyBinaryCollation(builder);
     }
 
     /// <summary>
-    /// Oracle has no automatically maintained row version (unlike SQL Server rowversion or PostgreSQL xmin),
-    /// so versioned entities carry a NUMBER(19) shadow column incremented on every update. EF Core includes
+    /// Binary ("C") collation on every text column, including enum-valued columns stored as strings, independent of the
+    /// server's locale: comparisons and ordering stay deterministic and identical to the behaviour the application was built
+    /// and tested with. Azerbaijani-aware ordering (ICU) is a separate decision (ADR-0022).
+    /// </summary>
+    private static void ApplyBinaryCollation(ModelBuilder builder)
+    {
+        foreach (var property in builder.Model.GetEntityTypes().SelectMany(e => e.GetProperties()))
+        {
+            var storeType = property.GetValueConverter()?.ProviderClrType ?? property.GetProviderClrType() ?? property.ClrType;
+            if (storeType == typeof(string) && property.GetCollation() is null)
+            {
+                property.SetCollation(TextCollation);
+            }
+        }
+    }
+
+    /// <summary>
+    /// PostgreSQL's xmin is not a stable, portable version (it changes on any rewrite, including vacuum freezing), so
+    /// versioned entities carry a bigint shadow column incremented on every update. EF Core includes
     /// the original value in the UPDATE's WHERE clause and raises DbUpdateConcurrencyException on mismatch.
     /// </summary>
     private void IncrementRowVersions()
@@ -114,10 +135,4 @@ public sealed class AppDbContext : IdentityDbContext<AppUser, AppRole, Guid>, IA
             property.CurrentValue = (long)property.OriginalValue! + 1;
         }
     }
-}
-
-/// <summary>DI-provided owner schema for <see cref="AppDbContext"/>.</summary>
-public sealed record DatabaseSchema(string? Name)
-{
-    public static readonly DatabaseSchema Owner = new((string?)null);
 }

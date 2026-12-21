@@ -8,11 +8,11 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Cicek.Infrastructure.Tests.Oracle;
+namespace Cicek.Infrastructure.Tests.Postgres;
 
-/// <summary>Administrator provisioning (DbMigrator create-admin) against a real Oracle database.</summary>
-[Collection(OracleCollection.Name)]
-public sealed class AdminProvisioningTests(OracleTestDatabase database)
+/// <summary>Administrator provisioning (DbMigrator create-admin) against a real PostgreSQL database.</summary>
+[Collection(PostgresCollection.Name)]
+public sealed class AdminProvisioningTests(PostgresTestDatabase database)
 {
     private const string Password = "operator-chosen-password";
     private const string OtherPassword = "customer-chosen-password";
@@ -123,7 +123,7 @@ public sealed class AdminProvisioningTests(OracleTestDatabase database)
     }
 
     private ServiceProvider Services(Action<IServiceCollection>? configure = null) =>
-        OracleTestDatabase.CreateServices(database.RequiredSettings.OwnerConfiguration(), services =>
+        PostgresTestDatabase.CreateServices(database.RequiredSettings.OwnerConfiguration(), services =>
         {
             configure?.Invoke(services);
             services.AddOptions<MigratorOptions>();

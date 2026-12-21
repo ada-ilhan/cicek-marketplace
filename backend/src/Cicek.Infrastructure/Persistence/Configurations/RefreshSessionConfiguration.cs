@@ -9,12 +9,10 @@ internal sealed class RefreshSessionConfiguration : IEntityTypeConfiguration<Ref
 {
     public void Configure(EntityTypeBuilder<RefreshSession> builder)
     {
-        // Oracle EF Core wraps CREATE TABLE in EXECUTE IMMEDIATE '...' without escaping, so string literals in
-        // check constraints must be written with doubled quotes (verified against Oracle 21c; see ADR-0009).
-        builder.ToTable("IDN_REFRESH_SESSIONS", table =>
+        builder.ToTable("idn_refresh_sessions", table =>
             table.HasCheckConstraint(
-                "CK_IDN_REFRESH_SESSIONS_REASON",
-                OracleCheckConstraints.InList("REVOCATION_REASON", Enum.GetNames<RefreshSessionRevocationReason>(), allowNull: true)));
+                "ck_idn_refresh_sessions_reason",
+                CheckConstraints.InList("REVOCATION_REASON", Enum.GetNames<RefreshSessionRevocationReason>(), allowNull: true)));
 
         builder.HasKey(s => s.Id);
         builder.Property(s => s.Id).ValueGeneratedNever();

@@ -13,12 +13,12 @@ using Microsoft.Extensions.Hosting;
 namespace Cicek.Api.Tests;
 
 /// <summary>
-/// Problem Details, safe error responses, correlation ids and security headers. Independent of Oracle:
+/// Problem Details, safe error responses, correlation ids and security headers. Independent of PostgreSQL:
 /// database failures are simulated through a fake <see cref="IDatabaseErrorClassifier"/>.
 /// </summary>
 public sealed class ErrorHandlingTests : IClassFixture<ErrorHandlingTests.Factory>
 {
-    private const string SecretDetail = "ORA-12541 Data Source=prod-db:1521/SECRET;Password=hunter2";
+    private const string SecretDetail = "08006 connection failure Host=prod-db;Port=5432;Password=hunter2;SECRET";
     private readonly Factory _factory;
 
     public ErrorHandlingTests(Factory factory) => _factory = factory;
@@ -43,7 +43,7 @@ public sealed class ErrorHandlingTests : IClassFixture<ErrorHandlingTests.Factor
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(code, json.RootElement.GetProperty("code").GetString());
         Assert.True(json.RootElement.TryGetProperty("traceId", out _));
-        Assert.DoesNotContain("ORA-", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("08006", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Password", body, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET", body, StringComparison.Ordinal);
         Assert.DoesNotContain("at Cicek", body, StringComparison.Ordinal);
@@ -129,10 +129,10 @@ public sealed class ErrorHandlingTests : IClassFixture<ErrorHandlingTests.Factor
         public DatabaseFailure? Classify(Exception exception) => exception is SimulatedDatabaseException simulated
             ? simulated.Kind switch
             {
-                "unavailable" => new DatabaseFailure(DatabaseFailureKind.Unavailable, 12541),
-                "contention" => new DatabaseFailure(DatabaseFailureKind.TransientContention, 60),
-                "duplicate" => new DatabaseFailure(DatabaseFailureKind.UniqueViolation, 1),
-                "rule" => new DatabaseFailure(DatabaseFailureKind.ApplicationRule, 20002, "schema_access.grantee_not_found"),
+                "unavailable" => new DatabaseFailure(DatabaseFailureKind.Unavailable, "08006"),
+                "contention" => new DatabaseFailure(DatabaseFailureKind.TransientContention, "40P01"),
+                "duplicate" => new DatabaseFailure(DatabaseFailureKind.UniqueViolation, "23505"),
+                "rule" => new DatabaseFailure(DatabaseFailureKind.ApplicationRule, "P0001", "schema_access.grantee_not_found"),
                 _ => null,
             }
             : null;

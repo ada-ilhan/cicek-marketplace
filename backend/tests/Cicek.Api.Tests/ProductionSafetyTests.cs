@@ -11,7 +11,7 @@ namespace Cicek.Api.Tests;
 
 /// <summary>
 /// Misconfiguration must stop the API at startup instead of running with development conveniences or without a signing
-/// key. None of these tests need Oracle: the host is expected to fail before it serves anything.
+/// key. None of these tests need PostgreSQL: the host is expected to fail before it serves anything.
 /// </summary>
 public sealed class ProductionSafetyTests
 {

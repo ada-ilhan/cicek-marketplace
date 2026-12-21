@@ -11,11 +11,11 @@ internal sealed class ShopConfiguration : IEntityTypeConfiguration<Shop>
 {
     public void Configure(EntityTypeBuilder<Shop> builder)
     {
-        builder.ToTable("SHP_SHOPS", table =>
+        builder.ToTable("shp_shops", table =>
         {
-            table.HasCheckConstraint("CK_SHP_SHOPS_STATUS", OracleCheckConstraints.InList("STATUS", Enum.GetNames<ShopStatus>(), allowNull: false));
+            table.HasCheckConstraint("ck_shp_shops_status", CheckConstraints.InList("STATUS", Enum.GetNames<ShopStatus>(), allowNull: false));
             table.HasCheckConstraint(
-                "CK_SHP_SHOPS_COMMISSION",
+                "ck_shp_shops_commission",
                 $"COMMISSION_RATE_BPS IS NULL OR COMMISSION_RATE_BPS BETWEEN 0 AND {CommissionRate.MaxBasisPoints}");
         });
 
@@ -49,8 +49,8 @@ internal sealed class ShopMemberConfiguration : IEntityTypeConfiguration<ShopMem
 {
     public void Configure(EntityTypeBuilder<ShopMember> builder)
     {
-        builder.ToTable("SHP_SHOP_MEMBERS", table =>
-            table.HasCheckConstraint("CK_SHP_SHOP_MEMBERS_ROLE", OracleCheckConstraints.InList("ROLE", Enum.GetNames<ShopMemberRole>(), allowNull: false)));
+        builder.ToTable("shp_shop_members", table =>
+            table.HasCheckConstraint("ck_shp_shop_members_role", CheckConstraints.InList("ROLE", Enum.GetNames<ShopMemberRole>(), allowNull: false)));
 
         builder.HasKey(m => new { m.ShopId, m.UserId });
         builder.Property(m => m.Role).HasConversion<string>().HasMaxLength(16).IsUnicode(false);

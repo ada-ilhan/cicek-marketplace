@@ -13,13 +13,13 @@ using Cicek.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
-using Oracle.ManagedDataAccess.Client;
+using Npgsql;
 
-namespace Cicek.Infrastructure.Tests.Oracle;
+namespace Cicek.Infrastructure.Tests.Postgres;
 
-/// <summary>Stock concurrency, append-only tables, financial constraints and order expiry on real Oracle.</summary>
-[Collection(OracleCollection.Name)]
-public sealed class OracleMarketplaceTests(OracleTestDatabase database)
+/// <summary>Stock concurrency, append-only tables, financial constraints and order expiry on real PostgreSQL.</summary>
+[Collection(PostgresCollection.Name)]
+public sealed class PostgresMarketplaceTests(PostgresTestDatabase database)
 {
     private static readonly Guid RosesCategory = new("0199d6a0-0000-7000-8000-000000000011");
     private static readonly Currency Azn = Currency.FromCode("AZN");
@@ -27,7 +27,7 @@ public sealed class OracleMarketplaceTests(OracleTestDatabase database)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private ServiceProvider AppServices(TimeProvider? clock = null) =>
-        OracleTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration(), services =>
+        PostgresTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration(), services =>
         {
             if (clock is not null)
             {
@@ -46,7 +46,7 @@ public sealed class OracleMarketplaceTests(OracleTestDatabase database)
         var owner = new AppUser { UserName = $"owner.{Guid.NewGuid():N}", Email = "o@example.com", CreatedAt = now };
         var customer = new AppUser { UserName = $"customer.{Guid.NewGuid():N}", Email = "c@example.com", CreatedAt = now };
         db.Users.AddRange(owner, customer);
-        var shop = Shop.Apply(owner.Id, $"oracle-{Guid.NewGuid():N}"[..30], new ShopProfile("Oracle Shop", "", "s@example.com", "+905551112233", "Cad. 1", "Kadıköy", "İstanbul", ""), now);
+        var shop = Shop.Apply(owner.Id, $"postgres-{Guid.NewGuid():N}"[..30], new ShopProfile("PostgreSQL Shop", "", "s@example.com", "+905551112233", "Cad. 1", "Kadıköy", "İstanbul", ""), now);
         shop.Approve(now);
         db.Shops.Add(shop);
         var category = await db.Categories.SingleAsync(c => c.Id == RosesCategory, Ct);
@@ -220,55 +220,40 @@ public sealed class OracleMarketplaceTests(OracleTestDatabase database)
     }
 
     [Theory]
-    [InlineData("UPDATE {0}.AUD_AUDIT_ENTRIES SET ACTION = 'tampered'", "UPDATE", "AUD_AUDIT_ENTRIES")]
-    [InlineData("DELETE FROM {0}.AUD_AUDIT_ENTRIES", "DELETE", "AUD_AUDIT_ENTRIES")]
-    [InlineData("UPDATE {0}.ORD_ORDER_STATUS_HISTORY SET REASON = 'tampered'", "UPDATE", "ORD_ORDER_STATUS_HISTORY")]
-    [InlineData("DELETE FROM {0}.ORD_ORDER_STATUS_HISTORY", "DELETE", "ORD_ORDER_STATUS_HISTORY")]
-    public async Task Audit_and_order_history_are_append_only_for_the_runtime_user(string sql, string privilege, string table)
+    [InlineData("UPDATE cicek.aud_audit_entries SET action = 'tampered'")]
+    [InlineData("DELETE FROM cicek.aud_audit_entries")]
+    [InlineData("TRUNCATE cicek.aud_audit_entries")]
+    [InlineData("UPDATE cicek.ord_order_status_history SET reason = 'tampered'")]
+    [InlineData("DELETE FROM cicek.ord_order_status_history")]
+    [InlineData("TRUNCATE cicek.ord_order_status_history")]
+    public async Task Audit_and_order_history_are_append_only_for_the_runtime_user(string sql)
     {
         database.SkipIfUnavailable();
-        await using var app = new OracleConnection(database.RequiredSettings.AppConnectionString());
+        await using var app = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());
         await app.OpenAsync(Ct);
         await using var command = app.CreateCommand();
-        command.CommandText = string.Format(System.Globalization.CultureInfo.InvariantCulture, sql, database.RequiredSettings.OwnerUser);
+        command.CommandText = sql;
 
-        var error = await Assert.ThrowsAsync<OracleException>(() => command.ExecuteNonQueryAsync(Ct));
-        AssertObjectPrivilegeDenied(error, privilege, table);
-    }
-
-    /// <summary>
-    /// The runtime user must be refused. Oracle 21c and earlier report ORA-01031 (insufficient privileges); Oracle 23ai/26ai report
-    /// ORA-41900 ("missing privilege &lt;privilege&gt; on &lt;owner&gt;.&lt;object&gt;"). ORA-41900 is accepted only when its message names the
-    /// attempted privilege and the protected table, so it proves the same denial; any other error number fails the test.
-    /// </summary>
-    private static void AssertObjectPrivilegeDenied(OracleException error, string privilege, string table)
-    {
-        if (error.Number == 1031)
-        {
-            return;
-        }
-
-        Assert.True(error.Number == 41900, $"Expected ORA-01031 or ORA-41900 but got ORA-{error.Number:D5}.");
-        Assert.Contains(privilege, error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(table, error.Message, StringComparison.OrdinalIgnoreCase);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
     }
 
     [Theory]
-    [InlineData("UPDATE {0}.CAT_PRODUCTS SET STOCK_QUANTITY = -1 WHERE ID = :id")]
-    [InlineData("UPDATE {0}.CAT_PRODUCTS SET PRICE_AMOUNT = 0 WHERE ID = :id")]
+    [InlineData("UPDATE cicek.cat_products SET stock_quantity = -1 WHERE id = @id")]
+    [InlineData("UPDATE cicek.cat_products SET price_amount = 0 WHERE id = @id")]
     public async Task Database_constraints_reject_invalid_product_values_from_any_access_path(string sql)
     {
         database.SkipIfUnavailable();
         await using var services = AppServices();
         var (_, productId, _) = await SeedAsync(services, stock: 1, DateTimeOffset.UtcNow);
-        await using var app = new OracleConnection(database.RequiredSettings.AppConnectionString());
+        await using var app = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());
         await app.OpenAsync(Ct);
         await using var command = app.CreateCommand();
-        command.CommandText = string.Format(System.Globalization.CultureInfo.InvariantCulture, sql, database.RequiredSettings.OwnerUser);
-        command.Parameters.Add(new OracleParameter("id", OracleDbType.Raw, productId.ToByteArray(), System.Data.ParameterDirection.Input));
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("id", productId);
 
-        var error = await Assert.ThrowsAsync<OracleException>(() => command.ExecuteNonQueryAsync(Ct));
-        Assert.Equal(2290, error.Number); // ORA-02290: check constraint violated
+        var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
     }
 
     [Fact]
@@ -278,23 +263,22 @@ public sealed class OracleMarketplaceTests(OracleTestDatabase database)
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var services = AppServices(clock);
         var orderNumber = await PlaceOrderAsync(services, clock, stock: 5, quantity: 1);
-        await using var app = new OracleConnection(database.RequiredSettings.AppConnectionString());
+        await using var app = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());
         await app.OpenAsync(Ct);
 
         foreach (var sql in new[]
                  {
-                     "UPDATE {0}.ORD_ORDERS SET TOTAL_AMOUNT = TOTAL_AMOUNT + 1 WHERE ORDER_NUMBER = :n",
-                     "UPDATE {0}.ORD_ORDERS SET COMMISSION_AMOUNT = COMMISSION_AMOUNT + 1 WHERE ORDER_NUMBER = :n",
+                     "UPDATE cicek.ord_orders SET total_amount = total_amount + 1 WHERE order_number = @n",
+                     "UPDATE cicek.ord_orders SET commission_amount = commission_amount + 1 WHERE order_number = @n",
                  })
         {
             await using var command = app.CreateCommand();
-            command.CommandText = string.Format(System.Globalization.CultureInfo.InvariantCulture, sql, database.RequiredSettings.OwnerUser);
-            command.Parameters.Add(new OracleParameter("n", orderNumber));
-            var error = await Assert.ThrowsAsync<OracleException>(() => command.ExecuteNonQueryAsync(Ct));
-            Assert.Equal(2290, error.Number);
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("n", orderNumber);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         }
     }
-
     [Fact]
     public async Task Unpaid_orders_expire_after_the_timeout_and_release_stock()
     {

@@ -5,187 +5,194 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using Oracle.EntityFrameworkCore.Metadata;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
 namespace Cicek.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261022085654_ProductAndShopImages")]
-    partial class ProductAndShopImages
+    [Migration("20261221115429_InitialCreate")]
+    partial class InitialCreate
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
-                .HasAnnotation("Relational:MaxIdentifierLength", 128);
+                .HasDefaultSchema("cicek")
+                .HasAnnotation("ProductVersion", "10.0.16")
+                .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
-            OracleModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Cicek.Domain.Auditing.AuditEntry", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<string>("Action")
                         .IsRequired()
                         .HasMaxLength(100)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(100)")
-                        .HasColumnName("ACTION");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("action")
+                        .UseCollation("C");
 
                     b.Property<Guid?>("ActorUserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ACTOR_USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
 
                     b.Property<string>("Details")
                         .HasMaxLength(1000)
-                        .HasColumnType("NVARCHAR2(1000)")
-                        .HasColumnName("DETAILS");
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("details")
+                        .UseCollation("C");
 
                     b.Property<string>("EntityId")
                         .IsRequired()
                         .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(64)")
-                        .HasColumnName("ENTITY_ID");
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("entity_id")
+                        .UseCollation("C");
 
                     b.Property<string>("EntityType")
                         .IsRequired()
                         .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(64)")
-                        .HasColumnName("ENTITY_TYPE");
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("entity_type")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("OCCURRED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
 
                     b.HasKey("Id")
-                        .HasName("PK_AUD_AUDIT_ENTRIES");
+                        .HasName("pk_aud_audit_entries");
 
                     b.HasIndex("OccurredAt")
-                        .HasDatabaseName("IX_AUD_AUDIT_ENTRIES_OCCURRED_AT");
+                        .HasDatabaseName("ix_aud_audit_entries_occurred_at");
 
                     b.HasIndex("EntityType", "EntityId")
-                        .HasDatabaseName("IX_AUD_AUDIT_ENTRIES_ENTITY_TYPE_ENTITY_ID");
+                        .HasDatabaseName("ix_aud_audit_entries_entity_type_entity_id");
 
-                    b.ToTable("AUD_AUDIT_ENTRIES", (string)null);
+                    b.ToTable("aud_audit_entries", "cicek");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Carts.Cart", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<Guid>("CustomerId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("CUSTOMER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
 
                     b.Property<long>("RowVersion")
                         .IsConcurrencyToken()
-                        .HasColumnType("NUMBER(19)")
-                        .HasColumnName("ROW_VERSION");
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("UPDATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
 
                     b.HasKey("Id")
-                        .HasName("PK_CRT_CARTS");
+                        .HasName("pk_crt_carts");
 
                     b.HasIndex("CustomerId")
                         .IsUnique()
-                        .HasDatabaseName("UX_CRT_CARTS_CUSTOMER_ID");
+                        .HasDatabaseName("ux_crt_carts_customer_id");
 
-                    b.ToTable("CRT_CARTS", (string)null);
+                    b.ToTable("crt_carts", "cicek");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Carts.CartItem", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<DateTimeOffset>("AddedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("ADDED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
 
                     b.Property<Guid>("CartId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("CART_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("cart_id");
 
                     b.Property<Guid>("ProductId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("PRODUCT_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
 
                     b.Property<int>("Quantity")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("QUANTITY");
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
 
                     b.HasKey("Id")
-                        .HasName("PK_CRT_CART_ITEMS");
+                        .HasName("pk_crt_cart_items");
 
                     b.HasIndex("ProductId")
-                        .HasDatabaseName("IX_CRT_CART_ITEMS_PRODUCT_ID");
+                        .HasDatabaseName("ix_crt_cart_items_product_id");
 
                     b.HasIndex("CartId", "ProductId")
                         .IsUnique()
-                        .HasDatabaseName("UX_CRT_CART_ITEMS_CART_ID_PRODUCT_ID");
+                        .HasDatabaseName("ux_crt_cart_items_cart_id_product_id");
 
-                    b.ToTable("CRT_CART_ITEMS", null, t =>
+                    b.ToTable("crt_cart_items", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_CRT_CART_ITEMS_QUANTITY", "QUANTITY BETWEEN 1 AND 20");
+                            t.HasCheckConstraint("ck_crt_cart_items_quantity", "QUANTITY BETWEEN 1 AND 20");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Catalog.Category", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<bool>("IsActive")
-                        .HasColumnType("NUMBER(1)")
-                        .HasColumnName("IS_ACTIVE");
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("NAME");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name")
+                        .UseCollation("C");
 
                     b.Property<Guid?>("ParentId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("PARENT_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
 
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasMaxLength(100)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(100)")
-                        .HasColumnName("SLUG");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("slug")
+                        .UseCollation("C");
 
                     b.Property<int>("SortOrder")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("SORT_ORDER");
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
 
                     b.HasKey("Id")
-                        .HasName("PK_CAT_CATEGORIES");
+                        .HasName("pk_cat_categories");
 
                     b.HasIndex("ParentId")
-                        .HasDatabaseName("IX_CAT_CATEGORIES_PARENT_ID");
+                        .HasDatabaseName("ix_cat_categories_parent_id");
 
                     b.HasIndex("Slug")
                         .IsUnique()
-                        .HasDatabaseName("UX_CAT_CATEGORIES_SLUG");
+                        .HasDatabaseName("ux_cat_categories_slug");
 
-                    b.ToTable("CAT_CATEGORIES", (string)null);
+                    b.ToTable("cat_categories", "cicek");
 
                     b.HasData(
                         new
@@ -272,767 +279,812 @@ namespace Cicek.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Cicek.Domain.Catalog.Product", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<Guid>("CategoryId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("CATEGORY_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("CREATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<string>("CurrencyCode")
                         .IsRequired()
                         .HasMaxLength(3)
                         .IsUnicode(false)
-                        .HasColumnType("CHAR(3)")
-                        .HasColumnName("CURRENCY_CODE")
-                        .IsFixedLength();
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency_code")
+                        .IsFixedLength()
+                        .UseCollation("C");
 
                     b.Property<string>("Description")
                         .HasMaxLength(2000)
-                        .HasColumnType("NVARCHAR2(2000)")
-                        .HasColumnName("DESCRIPTION");
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description")
+                        .UseCollation("C");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("NVARCHAR2(150)")
-                        .HasColumnName("NAME");
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name")
+                        .UseCollation("C");
 
                     b.Property<string>("NormalizedName")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("NVARCHAR2(150)")
-                        .HasColumnName("NORMALIZED_NAME");
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("normalized_name")
+                        .UseCollation("C");
 
                     b.Property<decimal>("PriceAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("PRICE_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("price_amount");
 
                     b.Property<long>("RowVersion")
                         .IsConcurrencyToken()
-                        .HasColumnType("NUMBER(19)")
-                        .HasColumnName("ROW_VERSION");
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
 
                     b.Property<Guid>("ShopId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("SHOP_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(16)")
-                        .HasColumnName("STATUS");
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status")
+                        .UseCollation("C");
 
                     b.Property<int>("StockQuantity")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("STOCK_QUANTITY");
+                        .HasColumnType("integer")
+                        .HasColumnName("stock_quantity");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("UPDATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
 
                     b.HasKey("Id")
-                        .HasName("PK_CAT_PRODUCTS");
+                        .HasName("pk_cat_products");
 
                     b.HasIndex("CategoryId")
-                        .HasDatabaseName("IX_CAT_PRODUCTS_CATEGORY_ID");
+                        .HasDatabaseName("ix_cat_products_category_id");
 
                     b.HasIndex("ShopId", "Status")
-                        .HasDatabaseName("IX_CAT_PRODUCTS_SHOP_ID_STATUS");
+                        .HasDatabaseName("ix_cat_products_shop_id_status");
 
                     b.HasIndex("Status", "CategoryId")
-                        .HasDatabaseName("IX_CAT_PRODUCTS_STATUS_CATEGORY_ID");
+                        .HasDatabaseName("ix_cat_products_status_category_id");
 
-                    b.ToTable("CAT_PRODUCTS", null, t =>
+                    b.ToTable("cat_products", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_CAT_PRODUCTS_CURRENCY", "CURRENCY_CODE IN (''TRY'', ''EUR'', ''USD'', ''GBP'', ''AZN'')");
+                            t.HasCheckConstraint("ck_cat_products_currency", "CURRENCY_CODE IN ('TRY', 'EUR', 'USD', 'GBP', 'AZN')");
 
-                            t.HasCheckConstraint("CK_CAT_PRODUCTS_PRICE", "PRICE_AMOUNT > 0");
+                            t.HasCheckConstraint("ck_cat_products_price", "PRICE_AMOUNT > 0");
 
-                            t.HasCheckConstraint("CK_CAT_PRODUCTS_STATUS", "STATUS IN (''Active'', ''Inactive'')");
+                            t.HasCheckConstraint("ck_cat_products_status", "STATUS IN ('Active', 'Inactive')");
 
-                            t.HasCheckConstraint("CK_CAT_PRODUCTS_STOCK", "STOCK_QUANTITY >= 0");
+                            t.HasCheckConstraint("ck_cat_products_stock", "STOCK_QUANTITY >= 0");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Catalog.ProductImage", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<string>("AltText")
                         .HasMaxLength(200)
-                        .HasColumnType("NVARCHAR2(200)")
-                        .HasColumnName("ALT_TEXT");
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("alt_text")
+                        .UseCollation("C");
 
                     b.Property<Guid>("ProductId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("PRODUCT_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
 
                     b.Property<int>("SortOrder")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("SORT_ORDER");
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
 
                     b.Property<string>("Url")
                         .IsRequired()
                         .HasMaxLength(1000)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(1000)")
-                        .HasColumnName("URL");
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("url")
+                        .UseCollation("C");
 
                     b.HasKey("Id")
-                        .HasName("PK_CAT_PRODUCT_IMAGES");
+                        .HasName("pk_cat_product_images");
 
                     b.HasIndex("ProductId")
-                        .HasDatabaseName("IX_CAT_PRODUCT_IMAGES_PRODUCT_ID");
+                        .HasDatabaseName("ix_cat_product_images_product_id");
 
-                    b.ToTable("CAT_PRODUCT_IMAGES", (string)null);
+                    b.ToTable("cat_product_images", "cicek");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Identity.RefreshSession", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("CREATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<DateTimeOffset>("ExpiresAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("EXPIRES_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
 
                     b.Property<DateTimeOffset>("FamilyExpiresAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("FAMILY_EXPIRES_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("family_expires_at");
 
                     b.Property<Guid>("FamilyId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("FAMILY_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("family_id");
 
                     b.Property<Guid?>("ReplacedBySessionId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("REPLACED_BY_SESSION_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaced_by_session_id");
 
                     b.Property<string>("RevocationReason")
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("REVOCATION_REASON");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("revocation_reason")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("REVOKED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
 
                     b.Property<long>("RowVersion")
                         .IsConcurrencyToken()
-                        .HasColumnType("NUMBER(19)")
-                        .HasColumnName("ROW_VERSION");
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("CHAR(64)")
-                        .HasColumnName("TOKEN_HASH")
-                        .IsFixedLength();
+                        .HasColumnType("character(64)")
+                        .HasColumnName("token_hash")
+                        .IsFixedLength()
+                        .UseCollation("C");
 
                     b.Property<Guid>("UserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
 
                     b.HasKey("Id")
-                        .HasName("PK_IDN_REFRESH_SESSIONS");
+                        .HasName("pk_idn_refresh_sessions");
 
                     b.HasIndex("FamilyId")
-                        .HasDatabaseName("IX_IDN_REFRESH_SESSIONS_FAMILY_ID");
+                        .HasDatabaseName("ix_idn_refresh_sessions_family_id");
 
                     b.HasIndex("TokenHash")
                         .IsUnique()
-                        .HasDatabaseName("UX_IDN_REFRESH_SESSIONS_TOKEN_HASH");
+                        .HasDatabaseName("ux_idn_refresh_sessions_token_hash");
 
                     b.HasIndex("UserId")
-                        .HasDatabaseName("IX_IDN_REFRESH_SESSIONS_USER_ID");
+                        .HasDatabaseName("ix_idn_refresh_sessions_user_id");
 
-                    b.ToTable("IDN_REFRESH_SESSIONS", null, t =>
+                    b.ToTable("idn_refresh_sessions", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_IDN_REFRESH_SESSIONS_REASON", "REVOCATION_REASON IS NULL OR REVOCATION_REASON IN (''Rotated'', ''LoggedOut'', ''ReuseDetected'', ''AdministrativeAction'')");
+                            t.HasCheckConstraint("ck_idn_refresh_sessions_reason", "REVOCATION_REASON IS NULL OR REVOCATION_REASON IN ('Rotated', 'LoggedOut', 'ReuseDetected', 'AdministrativeAction')");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Media.MediaImage", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<string>("ContentType")
                         .IsRequired()
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("CONTENT_TYPE");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("content_type")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("CREATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<Guid>("ShopId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("SHOP_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
 
                     b.Property<long>("SizeBytes")
-                        .HasColumnType("NUMBER(19)")
-                        .HasColumnName("SIZE_BYTES");
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
 
                     b.Property<string>("StorageKey")
                         .IsRequired()
                         .HasMaxLength(100)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(100)")
-                        .HasColumnName("STORAGE_KEY");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("storage_key")
+                        .UseCollation("C");
 
                     b.Property<Guid>("UploadedByUserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("UPLOADED_BY_USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("uploaded_by_user_id");
 
                     b.HasKey("Id")
-                        .HasName("PK_MED_IMAGES");
+                        .HasName("pk_med_images");
 
                     b.HasIndex("ShopId")
-                        .HasDatabaseName("IX_MED_IMAGES_SHOP_ID");
+                        .HasDatabaseName("ix_med_images_shop_id");
 
                     b.HasIndex("StorageKey")
                         .IsUnique()
-                        .HasDatabaseName("UX_MED_IMAGES_STORAGE_KEY");
+                        .HasDatabaseName("ux_med_images_storage_key");
 
-                    b.ToTable("MED_IMAGES", null, t =>
+                    b.ToTable("med_images", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_MED_IMAGES_SIZE", "SIZE_BYTES > 0");
+                            t.HasCheckConstraint("ck_med_images_size", "SIZE_BYTES > 0");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.Checkout", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("CREATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<string>("CurrencyCode")
                         .IsRequired()
                         .HasMaxLength(3)
                         .IsUnicode(false)
-                        .HasColumnType("CHAR(3)")
-                        .HasColumnName("CURRENCY_CODE")
-                        .IsFixedLength();
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency_code")
+                        .IsFixedLength()
+                        .UseCollation("C");
 
                     b.Property<Guid>("CustomerId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("CUSTOMER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
 
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
                         .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(64)")
-                        .HasColumnName("IDEMPOTENCY_KEY");
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("idempotency_key")
+                        .UseCollation("C");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("TOTAL_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("total_amount");
 
                     b.HasKey("Id")
-                        .HasName("PK_ORD_CHECKOUTS");
+                        .HasName("pk_ord_checkouts");
 
                     b.HasIndex("CustomerId", "IdempotencyKey")
                         .IsUnique()
-                        .HasDatabaseName("UX_ORD_CHECKOUTS_CUSTOMER_ID_IDEMPOTENCY_KEY");
+                        .HasDatabaseName("ux_ord_checkouts_customer_id_idempotency_key");
 
-                    b.ToTable("ORD_CHECKOUTS", null, t =>
+                    b.ToTable("ord_checkouts", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_ORD_CHECKOUTS_CURRENCY", "CURRENCY_CODE IN (''TRY'', ''EUR'', ''USD'', ''GBP'', ''AZN'')");
+                            t.HasCheckConstraint("ck_ord_checkouts_currency", "CURRENCY_CODE IN ('TRY', 'EUR', 'USD', 'GBP', 'AZN')");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.Order", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<string>("AddressLine")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("NVARCHAR2(200)")
-                        .HasColumnName("ADDRESS_LINE");
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("address_line")
+                        .UseCollation("C");
 
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
-                        .HasColumnType("NVARCHAR2(500)")
-                        .HasColumnName("CANCELLATION_REASON");
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancellation_reason")
+                        .UseCollation("C");
 
                     b.Property<Guid>("CheckoutId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("CHECKOUT_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("checkout_id");
 
                     b.Property<string>("City")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("CITY");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("city")
+                        .UseCollation("C");
 
                     b.Property<decimal>("CommissionAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("COMMISSION_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("commission_amount");
 
                     b.Property<decimal>("CommissionBaseAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("COMMISSION_BASE_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("commission_base_amount");
 
                     b.Property<int>("CommissionRateBps")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("COMMISSION_RATE_BPS");
+                        .HasColumnType("integer")
+                        .HasColumnName("commission_rate_bps");
 
                     b.Property<DateTimeOffset?>("CompletedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("COMPLETED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("CREATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<string>("CurrencyCode")
                         .IsRequired()
                         .HasMaxLength(3)
                         .IsUnicode(false)
-                        .HasColumnType("CHAR(3)")
-                        .HasColumnName("CURRENCY_CODE")
-                        .IsFixedLength();
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency_code")
+                        .IsFixedLength()
+                        .UseCollation("C");
 
                     b.Property<Guid>("CustomerId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("CUSTOMER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
 
-                    b.Property<DateTime>("DeliveryDate")
-                        .HasColumnType("DATE")
-                        .HasColumnName("DELIVERY_DATE");
+                    b.Property<DateOnly>("DeliveryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("delivery_date");
 
                     b.Property<decimal>("DeliveryFeeAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("DELIVERY_FEE_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("delivery_fee_amount");
 
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("DISCOUNT_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("discount_amount");
 
                     b.Property<string>("District")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("DISTRICT");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("district")
+                        .UseCollation("C");
 
                     b.Property<string>("GiftMessage")
                         .HasMaxLength(500)
-                        .HasColumnType("NVARCHAR2(500)")
-                        .HasColumnName("GIFT_MESSAGE");
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("gift_message")
+                        .UseCollation("C");
 
                     b.Property<string>("OrderNumber")
                         .IsRequired()
                         .HasMaxLength(15)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(15)")
-                        .HasColumnName("ORDER_NUMBER");
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("order_number")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset?>("PaidAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("PAID_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at");
 
                     b.Property<string>("PaymentReference")
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("PAYMENT_REFERENCE");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("payment_reference")
+                        .UseCollation("C");
 
                     b.Property<string>("PostalCode")
                         .HasMaxLength(16)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(16)")
-                        .HasColumnName("POSTAL_CODE");
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("postal_code")
+                        .UseCollation("C");
 
                     b.Property<string>("RecipientName")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("RECIPIENT_NAME");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("recipient_name")
+                        .UseCollation("C");
 
                     b.Property<string>("RecipientPhone")
                         .IsRequired()
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("RECIPIENT_PHONE");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("recipient_phone")
+                        .UseCollation("C");
 
                     b.Property<decimal>("RefundDueAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("REFUND_DUE_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("refund_due_amount");
 
                     b.Property<long>("RowVersion")
                         .IsConcurrencyToken()
-                        .HasColumnType("NUMBER(19)")
-                        .HasColumnName("ROW_VERSION");
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
 
                     b.Property<decimal>("ShopEarningsAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("SHOP_EARNINGS_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("shop_earnings_amount");
 
                     b.Property<Guid>("ShopId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("SHOP_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
 
                     b.Property<string>("ShopName")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("SHOP_NAME");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("shop_name")
+                        .UseCollation("C");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("STATUS");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status")
+                        .UseCollation("C");
 
                     b.Property<decimal>("SubtotalAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("SUBTOTAL_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("subtotal_amount");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("TOTAL_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("total_amount");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("UPDATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
 
                     b.HasKey("Id")
-                        .HasName("PK_ORD_ORDERS");
+                        .HasName("pk_ord_orders");
 
                     b.HasIndex("CheckoutId")
-                        .HasDatabaseName("IX_ORD_ORDERS_CHECKOUT_ID");
+                        .HasDatabaseName("ix_ord_orders_checkout_id");
 
                     b.HasIndex("OrderNumber")
                         .IsUnique()
-                        .HasDatabaseName("UX_ORD_ORDERS_ORDER_NUMBER");
+                        .HasDatabaseName("ux_ord_orders_order_number");
 
                     b.HasIndex("CustomerId", "CreatedAt")
-                        .HasDatabaseName("IX_ORD_ORDERS_CUSTOMER_ID_CREATED_AT");
+                        .HasDatabaseName("ix_ord_orders_customer_id_created_at");
 
                     b.HasIndex("Status", "CreatedAt")
-                        .HasDatabaseName("IX_ORD_ORDERS_STATUS_CREATED_AT");
+                        .HasDatabaseName("ix_ord_orders_status_created_at");
 
                     b.HasIndex("ShopId", "Status", "CreatedAt")
-                        .HasDatabaseName("IX_ORD_ORDERS_SHOP_ID_STATUS_CREATED_AT");
+                        .HasDatabaseName("ix_ord_orders_shop_id_status_created_at");
 
-                    b.ToTable("ORD_ORDERS", null, t =>
+                    b.ToTable("ord_orders", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_ORD_ORDERS_AMOUNTS", "SUBTOTAL_AMOUNT >= 0 AND DELIVERY_FEE_AMOUNT >= 0 AND DISCOUNT_AMOUNT >= 0 AND COMMISSION_AMOUNT >= 0 AND REFUND_DUE_AMOUNT BETWEEN 0 AND TOTAL_AMOUNT");
+                            t.HasCheckConstraint("ck_ord_orders_amounts", "SUBTOTAL_AMOUNT >= 0 AND DELIVERY_FEE_AMOUNT >= 0 AND DISCOUNT_AMOUNT >= 0 AND COMMISSION_AMOUNT >= 0 AND REFUND_DUE_AMOUNT BETWEEN 0 AND TOTAL_AMOUNT");
 
-                            t.HasCheckConstraint("CK_ORD_ORDERS_COMMISSION_RATE", "COMMISSION_RATE_BPS BETWEEN 0 AND 10000");
+                            t.HasCheckConstraint("ck_ord_orders_commission_rate", "COMMISSION_RATE_BPS BETWEEN 0 AND 10000");
 
-                            t.HasCheckConstraint("CK_ORD_ORDERS_COMMISSION_SPLIT", "COMMISSION_AMOUNT + SHOP_EARNINGS_AMOUNT = COMMISSION_BASE_AMOUNT");
+                            t.HasCheckConstraint("ck_ord_orders_commission_split", "COMMISSION_AMOUNT + SHOP_EARNINGS_AMOUNT = COMMISSION_BASE_AMOUNT");
 
-                            t.HasCheckConstraint("CK_ORD_ORDERS_CURRENCY", "CURRENCY_CODE IN (''TRY'', ''EUR'', ''USD'', ''GBP'', ''AZN'')");
+                            t.HasCheckConstraint("ck_ord_orders_currency", "CURRENCY_CODE IN ('TRY', 'EUR', 'USD', 'GBP', 'AZN')");
 
-                            t.HasCheckConstraint("CK_ORD_ORDERS_STATUS", "STATUS IN (''PendingPayment'', ''Paid'', ''Accepted'', ''Preparing'', ''ReadyForDelivery'', ''Delivered'', ''Cancelled'', ''Rejected'', ''Expired'')");
+                            t.HasCheckConstraint("ck_ord_orders_status", "STATUS IN ('PendingPayment', 'Paid', 'Accepted', 'Preparing', 'ReadyForDelivery', 'Delivered', 'Cancelled', 'Rejected', 'Expired')");
 
-                            t.HasCheckConstraint("CK_ORD_ORDERS_TOTAL", "TOTAL_AMOUNT = SUBTOTAL_AMOUNT + DELIVERY_FEE_AMOUNT - DISCOUNT_AMOUNT");
+                            t.HasCheckConstraint("ck_ord_orders_total", "TOTAL_AMOUNT = SUBTOTAL_AMOUNT + DELIVERY_FEE_AMOUNT - DISCOUNT_AMOUNT");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.OrderItem", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<decimal>("LineTotalAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("LINE_TOTAL_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("line_total_amount");
 
                     b.Property<Guid>("OrderId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ORDER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
 
                     b.Property<Guid>("ProductId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("PRODUCT_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
 
                     b.Property<string>("ProductName")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("NVARCHAR2(150)")
-                        .HasColumnName("PRODUCT_NAME");
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("product_name")
+                        .UseCollation("C");
 
                     b.Property<int>("Quantity")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("QUANTITY");
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
 
                     b.Property<decimal>("UnitPriceAmount")
                         .HasPrecision(19, 4)
-                        .HasColumnType("DECIMAL(19,4)")
-                        .HasColumnName("UNIT_PRICE_AMOUNT");
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("unit_price_amount");
 
                     b.HasKey("Id")
-                        .HasName("PK_ORD_ORDER_ITEMS");
+                        .HasName("pk_ord_order_items");
 
                     b.HasIndex("OrderId")
-                        .HasDatabaseName("IX_ORD_ORDER_ITEMS_ORDER_ID");
+                        .HasDatabaseName("ix_ord_order_items_order_id");
 
                     b.HasIndex("ProductId")
-                        .HasDatabaseName("IX_ORD_ORDER_ITEMS_PRODUCT_ID");
+                        .HasDatabaseName("ix_ord_order_items_product_id");
 
-                    b.ToTable("ORD_ORDER_ITEMS", null, t =>
+                    b.ToTable("ord_order_items", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_ORD_ORDER_ITEMS_LINE_TOTAL", "LINE_TOTAL_AMOUNT = UNIT_PRICE_AMOUNT * QUANTITY");
+                            t.HasCheckConstraint("ck_ord_order_items_line_total", "LINE_TOTAL_AMOUNT = UNIT_PRICE_AMOUNT * QUANTITY");
 
-                            t.HasCheckConstraint("CK_ORD_ORDER_ITEMS_QUANTITY", "QUANTITY > 0");
+                            t.HasCheckConstraint("ck_ord_order_items_quantity", "QUANTITY > 0");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.OrderStatusChange", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<string>("Actor")
                         .IsRequired()
                         .HasMaxLength(16)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(16)")
-                        .HasColumnName("ACTOR");
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("actor")
+                        .UseCollation("C");
 
                     b.Property<Guid?>("ActorUserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ACTOR_USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
 
                     b.Property<string>("FromStatus")
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("FROM_STATUS");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("from_status")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("OCCURRED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
 
                     b.Property<Guid>("OrderId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ORDER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
 
                     b.Property<string>("Reason")
                         .HasMaxLength(500)
-                        .HasColumnType("NVARCHAR2(500)")
-                        .HasColumnName("REASON");
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason")
+                        .UseCollation("C");
 
                     b.Property<string>("ToStatus")
                         .IsRequired()
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("TO_STATUS");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("to_status")
+                        .UseCollation("C");
 
                     b.HasKey("Id")
-                        .HasName("PK_ORD_ORDER_STATUS_HISTORY");
+                        .HasName("pk_ord_order_status_history");
 
                     b.HasIndex("OrderId")
-                        .HasDatabaseName("IX_ORD_ORDER_STATUS_HISTORY_ORDER_ID");
+                        .HasDatabaseName("ix_ord_order_status_history_order_id");
 
-                    b.ToTable("ORD_ORDER_STATUS_HISTORY", null, t =>
+                    b.ToTable("ord_order_status_history", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_ORD_ORDER_STATUS_HISTORY_ACTOR", "ACTOR IN (''Customer'', ''Shop'', ''Administrator'', ''System'')");
+                            t.HasCheckConstraint("ck_ord_order_status_history_actor", "ACTOR IN ('Customer', 'Shop', 'Administrator', 'System')");
 
-                            t.HasCheckConstraint("CK_ORD_ORDER_STATUS_HISTORY_FROM", "FROM_STATUS IS NULL OR FROM_STATUS IN (''PendingPayment'', ''Paid'', ''Accepted'', ''Preparing'', ''ReadyForDelivery'', ''Delivered'', ''Cancelled'', ''Rejected'', ''Expired'')");
+                            t.HasCheckConstraint("ck_ord_order_status_history_from", "FROM_STATUS IS NULL OR FROM_STATUS IN ('PendingPayment', 'Paid', 'Accepted', 'Preparing', 'ReadyForDelivery', 'Delivered', 'Cancelled', 'Rejected', 'Expired')");
 
-                            t.HasCheckConstraint("CK_ORD_ORDER_STATUS_HISTORY_TO", "TO_STATUS IN (''PendingPayment'', ''Paid'', ''Accepted'', ''Preparing'', ''ReadyForDelivery'', ''Delivered'', ''Cancelled'', ''Rejected'', ''Expired'')");
+                            t.HasCheckConstraint("ck_ord_order_status_history_to", "TO_STATUS IN ('PendingPayment', 'Paid', 'Accepted', 'Preparing', 'ReadyForDelivery', 'Delivered', 'Cancelled', 'Rejected', 'Expired')");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Shops.Shop", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<string>("AddressLine")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("NVARCHAR2(200)")
-                        .HasColumnName("ADDRESS_LINE");
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("address_line")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset?>("ApprovedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("APPROVED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
 
                     b.Property<string>("City")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("CITY");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("city")
+                        .UseCollation("C");
 
                     b.Property<int?>("CommissionRateBps")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("COMMISSION_RATE_BPS");
+                        .HasColumnType("integer")
+                        .HasColumnName("commission_rate_bps");
 
                     b.Property<string>("ContactEmail")
                         .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("CONTACT_EMAIL");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("contact_email")
+                        .UseCollation("C");
 
                     b.Property<string>("ContactPhone")
                         .IsRequired()
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("CONTACT_PHONE");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("contact_phone")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("CREATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<string>("Description")
                         .HasMaxLength(2000)
-                        .HasColumnType("NVARCHAR2(2000)")
-                        .HasColumnName("DESCRIPTION");
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description")
+                        .UseCollation("C");
 
                     b.Property<string>("District")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("DISTRICT");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("district")
+                        .UseCollation("C");
 
                     b.Property<string>("ImageUrl")
                         .HasMaxLength(1000)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(1000)")
-                        .HasColumnName("IMAGE_URL");
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("image_url")
+                        .UseCollation("C");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("NAME");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name")
+                        .UseCollation("C");
 
                     b.Property<string>("NormalizedName")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("NVARCHAR2(100)")
-                        .HasColumnName("NORMALIZED_NAME");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("normalized_name")
+                        .UseCollation("C");
 
                     b.Property<string>("PostalCode")
                         .HasMaxLength(16)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(16)")
-                        .HasColumnName("POSTAL_CODE");
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("postal_code")
+                        .UseCollation("C");
 
                     b.Property<long>("RowVersion")
                         .IsConcurrencyToken()
-                        .HasColumnType("NUMBER(19)")
-                        .HasColumnName("ROW_VERSION");
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
 
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasMaxLength(100)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(100)")
-                        .HasColumnName("SLUG");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("slug")
+                        .UseCollation("C");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("STATUS");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status")
+                        .UseCollation("C");
 
                     b.Property<string>("StatusReason")
                         .HasMaxLength(500)
-                        .HasColumnType("NVARCHAR2(500)")
-                        .HasColumnName("STATUS_REASON");
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("status_reason")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("UPDATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
 
                     b.HasKey("Id")
-                        .HasName("PK_SHP_SHOPS");
+                        .HasName("pk_shp_shops");
 
                     b.HasIndex("Slug")
                         .IsUnique()
-                        .HasDatabaseName("UX_SHP_SHOPS_SLUG");
+                        .HasDatabaseName("ux_shp_shops_slug");
 
                     b.HasIndex("Status")
-                        .HasDatabaseName("IX_SHP_SHOPS_STATUS");
+                        .HasDatabaseName("ix_shp_shops_status");
 
-                    b.ToTable("SHP_SHOPS", null, t =>
+                    b.ToTable("shp_shops", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_SHP_SHOPS_COMMISSION", "COMMISSION_RATE_BPS IS NULL OR COMMISSION_RATE_BPS BETWEEN 0 AND 10000");
+                            t.HasCheckConstraint("ck_shp_shops_commission", "COMMISSION_RATE_BPS IS NULL OR COMMISSION_RATE_BPS BETWEEN 0 AND 10000");
 
-                            t.HasCheckConstraint("CK_SHP_SHOPS_STATUS", "STATUS IN (''PendingApproval'', ''Active'', ''Inactive'', ''Suspended'', ''Rejected'')");
+                            t.HasCheckConstraint("ck_shp_shops_status", "STATUS IN ('PendingApproval', 'Active', 'Inactive', 'Suspended', 'Rejected')");
                         });
                 });
 
             modelBuilder.Entity("Cicek.Domain.Shops.ShopMember", b =>
                 {
                     b.Property<Guid>("ShopId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("SHOP_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
 
                     b.Property<Guid>("UserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
 
                     b.Property<DateTimeOffset>("AddedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("ADDED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
 
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(16)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(16)")
-                        .HasColumnName("ROLE");
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("role")
+                        .UseCollation("C");
 
                     b.HasKey("ShopId", "UserId")
-                        .HasName("PK_SHP_SHOP_MEMBERS");
+                        .HasName("pk_shp_shop_members");
 
                     b.HasIndex("UserId")
-                        .HasDatabaseName("IX_SHP_SHOP_MEMBERS_USER_ID");
+                        .HasDatabaseName("ix_shp_shop_members_user_id");
 
-                    b.ToTable("SHP_SHOP_MEMBERS", null, t =>
+                    b.ToTable("shp_shop_members", "cicek", t =>
                         {
-                            t.HasCheckConstraint("CK_SHP_SHOP_MEMBERS_ROLE", "ROLE IN (''Owner'', ''Staff'')");
+                            t.HasCheckConstraint("ck_shp_shop_members_role", "ROLE IN ('Owner', 'Staff')");
                         });
                 });
 
@@ -1040,267 +1092,288 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(64)")
-                        .HasColumnName("CONCURRENCY_STAMP");
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("concurrency_stamp")
+                        .UseCollation("C");
 
                     b.Property<string>("Name")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("NAME");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("name")
+                        .UseCollation("C");
 
                     b.Property<string>("NormalizedName")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("NORMALIZED_NAME");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("normalized_name")
+                        .UseCollation("C");
 
                     b.HasKey("Id")
-                        .HasName("PK_IDN_ROLES");
+                        .HasName("pk_idn_roles");
 
                     b.HasIndex("NormalizedName")
                         .IsUnique()
-                        .HasDatabaseName("UX_IDN_ROLES_NORMALIZED_NAME");
+                        .HasDatabaseName("ux_idn_roles_normalized_name");
 
-                    b.ToTable("IDN_ROLES", (string)null);
+                    b.ToTable("idn_roles", "cicek");
                 });
 
             modelBuilder.Entity("Cicek.Infrastructure.Identity.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<int>("AccessFailedCount")
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("ACCESS_FAILED_COUNT");
+                        .HasColumnType("integer")
+                        .HasColumnName("access_failed_count");
 
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(64)")
-                        .HasColumnName("CONCURRENCY_STAMP");
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("concurrency_stamp")
+                        .UseCollation("C");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("CREATED_AT");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<string>("Email")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("EMAIL");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("email")
+                        .UseCollation("C");
 
                     b.Property<bool>("EmailConfirmed")
-                        .HasColumnType("NUMBER(1)")
-                        .HasColumnName("EMAIL_CONFIRMED");
+                        .HasColumnType("boolean")
+                        .HasColumnName("email_confirmed");
 
                     b.Property<bool>("LockoutEnabled")
-                        .HasColumnType("NUMBER(1)")
-                        .HasColumnName("LOCKOUT_ENABLED");
+                        .HasColumnType("boolean")
+                        .HasColumnName("lockout_enabled");
 
                     b.Property<DateTimeOffset?>("LockoutEnd")
-                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE")
-                        .HasColumnName("LOCKOUT_END");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lockout_end");
 
                     b.Property<string>("NormalizedEmail")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("NORMALIZED_EMAIL");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("normalized_email")
+                        .UseCollation("C");
 
                     b.Property<string>("NormalizedUserName")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("NORMALIZED_USER_NAME");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("normalized_user_name")
+                        .UseCollation("C");
 
                     b.Property<string>("PasswordHash")
                         .HasMaxLength(512)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(512)")
-                        .HasColumnName("PASSWORD_HASH");
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("password_hash")
+                        .UseCollation("C");
 
                     b.Property<string>("PhoneNumber")
                         .HasMaxLength(32)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(32)")
-                        .HasColumnName("PHONE_NUMBER");
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("phone_number")
+                        .UseCollation("C");
 
                     b.Property<bool>("PhoneNumberConfirmed")
-                        .HasColumnType("NUMBER(1)")
-                        .HasColumnName("PHONE_NUMBER_CONFIRMED");
+                        .HasColumnType("boolean")
+                        .HasColumnName("phone_number_confirmed");
 
                     b.Property<string>("SecurityStamp")
                         .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("VARCHAR2(64)")
-                        .HasColumnName("SECURITY_STAMP");
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("security_stamp")
+                        .UseCollation("C");
 
                     b.Property<bool>("TwoFactorEnabled")
-                        .HasColumnType("NUMBER(1)")
-                        .HasColumnName("TWO_FACTOR_ENABLED");
+                        .HasColumnType("boolean")
+                        .HasColumnName("two_factor_enabled");
 
                     b.Property<string>("UserName")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("USER_NAME");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("user_name")
+                        .UseCollation("C");
 
                     b.HasKey("Id")
-                        .HasName("PK_IDN_USERS");
+                        .HasName("pk_idn_users");
 
                     b.HasIndex("NormalizedEmail")
-                        .HasDatabaseName("IX_IDN_USERS_NORMALIZED_EMAIL");
+                        .HasDatabaseName("ix_idn_users_normalized_email");
 
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
-                        .HasDatabaseName("UX_IDN_USERS_NORMALIZED_USER_NAME");
+                        .HasDatabaseName("ux_idn_users_normalized_user_name");
 
-                    b.ToTable("IDN_USERS", (string)null);
+                    b.ToTable("idn_users", "cicek");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("ID");
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
 
-                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<string>("ClaimType")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("CLAIM_TYPE");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("claim_type")
+                        .UseCollation("C");
 
                     b.Property<string>("ClaimValue")
                         .HasMaxLength(1024)
-                        .HasColumnType("NVARCHAR2(1024)")
-                        .HasColumnName("CLAIM_VALUE");
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("claim_value")
+                        .UseCollation("C");
 
                     b.Property<Guid>("RoleId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ROLE_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
 
                     b.HasKey("Id")
-                        .HasName("PK_IDN_ROLE_CLAIMS");
+                        .HasName("pk_idn_role_claims");
 
                     b.HasIndex("RoleId")
-                        .HasDatabaseName("IX_IDN_ROLE_CLAIMS_ROLE_ID");
+                        .HasDatabaseName("ix_idn_role_claims_role_id");
 
-                    b.ToTable("IDN_ROLE_CLAIMS", (string)null);
+                    b.ToTable("idn_role_claims", "cicek");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("NUMBER(10)")
-                        .HasColumnName("ID");
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
 
-                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<string>("ClaimType")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("CLAIM_TYPE");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("claim_type")
+                        .UseCollation("C");
 
                     b.Property<string>("ClaimValue")
                         .HasMaxLength(1024)
-                        .HasColumnType("NVARCHAR2(1024)")
-                        .HasColumnName("CLAIM_VALUE");
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("claim_value")
+                        .UseCollation("C");
 
                     b.Property<Guid>("UserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
 
                     b.HasKey("Id")
-                        .HasName("PK_IDN_USER_CLAIMS");
+                        .HasName("pk_idn_user_claims");
 
                     b.HasIndex("UserId")
-                        .HasDatabaseName("IX_IDN_USER_CLAIMS_USER_ID");
+                        .HasDatabaseName("ix_idn_user_claims_user_id");
 
-                    b.ToTable("IDN_USER_CLAIMS", (string)null);
+                    b.ToTable("idn_user_claims", "cicek");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
                 {
                     b.Property<string>("LoginProvider")
                         .HasMaxLength(128)
-                        .HasColumnType("NVARCHAR2(128)")
-                        .HasColumnName("LOGIN_PROVIDER");
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("login_provider")
+                        .UseCollation("C");
 
                     b.Property<string>("ProviderKey")
                         .HasMaxLength(128)
-                        .HasColumnType("NVARCHAR2(128)")
-                        .HasColumnName("PROVIDER_KEY");
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("provider_key")
+                        .UseCollation("C");
 
                     b.Property<string>("ProviderDisplayName")
                         .HasMaxLength(256)
-                        .HasColumnType("NVARCHAR2(256)")
-                        .HasColumnName("PROVIDER_DISPLAY_NAME");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("provider_display_name")
+                        .UseCollation("C");
 
                     b.Property<Guid>("UserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
 
                     b.HasKey("LoginProvider", "ProviderKey")
-                        .HasName("PK_IDN_USER_LOGINS");
+                        .HasName("pk_idn_user_logins");
 
                     b.HasIndex("UserId")
-                        .HasDatabaseName("IX_IDN_USER_LOGINS_USER_ID");
+                        .HasDatabaseName("ix_idn_user_logins_user_id");
 
-                    b.ToTable("IDN_USER_LOGINS", (string)null);
+                    b.ToTable("idn_user_logins", "cicek");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("UserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
 
                     b.Property<Guid>("RoleId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("ROLE_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
 
                     b.HasKey("UserId", "RoleId")
-                        .HasName("PK_IDN_USER_ROLES");
+                        .HasName("pk_idn_user_roles");
 
                     b.HasIndex("RoleId")
-                        .HasDatabaseName("IX_IDN_USER_ROLES_ROLE_ID");
+                        .HasDatabaseName("ix_idn_user_roles_role_id");
 
-                    b.ToTable("IDN_USER_ROLES", (string)null);
+                    b.ToTable("idn_user_roles", "cicek");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
                 {
                     b.Property<Guid>("UserId")
-                        .HasColumnType("RAW(16)")
-                        .HasColumnName("USER_ID");
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("LoginProvider")
                         .HasMaxLength(128)
-                        .HasColumnType("NVARCHAR2(128)")
-                        .HasColumnName("LOGIN_PROVIDER");
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("login_provider")
+                        .UseCollation("C");
 
                     b.Property<string>("Name")
                         .HasMaxLength(128)
-                        .HasColumnType("NVARCHAR2(128)")
-                        .HasColumnName("NAME");
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("name")
+                        .UseCollation("C");
 
                     b.Property<string>("Value")
                         .HasMaxLength(2000)
-                        .HasColumnType("NVARCHAR2(2000)")
-                        .HasColumnName("VALUE");
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("value")
+                        .UseCollation("C");
 
                     b.HasKey("UserId", "LoginProvider", "Name")
-                        .HasName("PK_IDN_USER_TOKENS");
+                        .HasName("pk_idn_user_tokens");
 
-                    b.ToTable("IDN_USER_TOKENS", (string)null);
+                    b.ToTable("idn_user_tokens", "cicek");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Carts.Cart", b =>
@@ -1310,7 +1383,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_CRT_CARTS_IDN_USERS_CUSTOMER_ID");
+                        .HasConstraintName("fk_crt_carts_idn_users_customer_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Carts.CartItem", b =>
@@ -1320,14 +1393,14 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CartId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_CRT_CART_ITEMS_CRT_CARTS_CART_ID");
+                        .HasConstraintName("fk_crt_cart_items_crt_carts_cart_id");
 
                     b.HasOne("Cicek.Domain.Catalog.Product", null)
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_CRT_CART_ITEMS_CAT_PRODUCTS_PRODUCT_ID");
+                        .HasConstraintName("fk_crt_cart_items_cat_products_product_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Catalog.Category", b =>
@@ -1336,7 +1409,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("FK_CAT_CATEGORIES_CAT_CATEGORIES_PARENT_ID");
+                        .HasConstraintName("fk_cat_categories_cat_categories_parent_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Catalog.Product", b =>
@@ -1346,14 +1419,14 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CategoryId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_CAT_PRODUCTS_CAT_CATEGORIES_CATEGORY_ID");
+                        .HasConstraintName("fk_cat_products_cat_categories_category_id");
 
                     b.HasOne("Cicek.Domain.Shops.Shop", null)
                         .WithMany()
                         .HasForeignKey("ShopId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_CAT_PRODUCTS_SHP_SHOPS_SHOP_ID");
+                        .HasConstraintName("fk_cat_products_shp_shops_shop_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Catalog.ProductImage", b =>
@@ -1363,7 +1436,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_CAT_PRODUCT_IMAGES_CAT_PRODUCTS_PRODUCT_ID");
+                        .HasConstraintName("fk_cat_product_images_cat_products_product_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Identity.RefreshSession", b =>
@@ -1373,7 +1446,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_IDN_REFRESH_SESSIONS_IDN_USERS_USER_ID");
+                        .HasConstraintName("fk_idn_refresh_sessions_idn_users_user_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Media.MediaImage", b =>
@@ -1383,7 +1456,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ShopId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_MED_IMAGES_SHP_SHOPS_SHOP_ID");
+                        .HasConstraintName("fk_med_images_shp_shops_shop_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.Checkout", b =>
@@ -1393,7 +1466,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_ORD_CHECKOUTS_IDN_USERS_CUSTOMER_ID");
+                        .HasConstraintName("fk_ord_checkouts_idn_users_customer_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.Order", b =>
@@ -1403,21 +1476,21 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CheckoutId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_ORD_ORDERS_ORD_CHECKOUTS_CHECKOUT_ID");
+                        .HasConstraintName("fk_ord_orders_ord_checkouts_checkout_id");
 
                     b.HasOne("Cicek.Infrastructure.Identity.AppUser", null)
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_ORD_ORDERS_IDN_USERS_CUSTOMER_ID");
+                        .HasConstraintName("fk_ord_orders_idn_users_customer_id");
 
                     b.HasOne("Cicek.Domain.Shops.Shop", null)
                         .WithMany()
                         .HasForeignKey("ShopId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_ORD_ORDERS_SHP_SHOPS_SHOP_ID");
+                        .HasConstraintName("fk_ord_orders_shp_shops_shop_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.OrderItem", b =>
@@ -1427,14 +1500,14 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_ORD_ORDER_ITEMS_ORD_ORDERS_ORDER_ID");
+                        .HasConstraintName("fk_ord_order_items_ord_orders_order_id");
 
                     b.HasOne("Cicek.Domain.Catalog.Product", null)
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_ORD_ORDER_ITEMS_CAT_PRODUCTS_PRODUCT_ID");
+                        .HasConstraintName("fk_ord_order_items_cat_products_product_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Ordering.OrderStatusChange", b =>
@@ -1444,7 +1517,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_ORD_ORDER_STATUS_HISTORY_ORD_ORDERS_ORDER_ID");
+                        .HasConstraintName("fk_ord_order_status_history_ord_orders_order_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Shops.ShopMember", b =>
@@ -1454,14 +1527,14 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ShopId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_SHP_SHOP_MEMBERS_SHP_SHOPS_SHOP_ID");
+                        .HasConstraintName("fk_shp_shop_members_shp_shops_shop_id");
 
                     b.HasOne("Cicek.Infrastructure.Identity.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("FK_SHP_SHOP_MEMBERS_IDN_USERS_USER_ID");
+                        .HasConstraintName("fk_shp_shop_members_idn_users_user_id");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -1471,7 +1544,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_IDN_ROLE_CLAIMS_IDN_ROLES_ROLE_ID");
+                        .HasConstraintName("fk_idn_role_claims_idn_roles_role_id");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
@@ -1481,7 +1554,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_IDN_USER_CLAIMS_IDN_USERS_USER_ID");
+                        .HasConstraintName("fk_idn_user_claims_idn_users_user_id");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
@@ -1491,7 +1564,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_IDN_USER_LOGINS_IDN_USERS_USER_ID");
+                        .HasConstraintName("fk_idn_user_logins_idn_users_user_id");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
@@ -1501,14 +1574,14 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_IDN_USER_ROLES_IDN_ROLES_ROLE_ID");
+                        .HasConstraintName("fk_idn_user_roles_idn_roles_role_id");
 
                     b.HasOne("Cicek.Infrastructure.Identity.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_IDN_USER_ROLES_IDN_USERS_USER_ID");
+                        .HasConstraintName("fk_idn_user_roles_idn_users_user_id");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
@@ -1518,7 +1591,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK_IDN_USER_TOKENS_IDN_USERS_USER_ID");
+                        .HasConstraintName("fk_idn_user_tokens_idn_users_user_id");
                 });
 
             modelBuilder.Entity("Cicek.Domain.Carts.Cart", b =>

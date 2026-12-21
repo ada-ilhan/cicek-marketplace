@@ -7,11 +7,11 @@ namespace Cicek.Infrastructure.Persistence;
 
 /// <summary>
 /// Conditional single-statement stock updates (ADR-0012). The reservation is
-/// <c>UPDATE CAT_PRODUCTS SET STOCK_QUANTITY = STOCK_QUANTITY - :q, ROW_VERSION = ROW_VERSION + 1
-/// WHERE ID = :id AND STATUS = 'Active' AND PRICE_AMOUNT = :price AND STOCK_QUANTITY &gt;= :q
+/// <c>UPDATE cat_products SET stock_quantity = stock_quantity - @q, row_version = row_version + 1
+/// WHERE id = @id AND status = 'Active' AND price_amount = @price AND stock_quantity &gt;= @q
 /// AND EXISTS (active shop)</c>.
-/// Oracle locks the row for the statement; a concurrent request re-evaluates the WHERE clause after the first
-/// commits, so stock can never go below zero (also guarded by CK_CAT_PRODUCTS_STOCK). Including the price and the
+/// PostgreSQL locks the row for the statement; under READ COMMITTED a concurrent request waits, then re-evaluates the WHERE
+/// clause against the committed row (EvalPlanQual), so stock can never go below zero (also guarded by ck_cat_products_stock). Including the price and the
 /// shop status closes the window between quoting the order and reserving stock: a price edit or a closed shop in
 /// that window makes the reservation fail instead of selling at a stale price. Runs inside the caller's transaction.
 /// </summary>

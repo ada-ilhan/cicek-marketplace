@@ -34,7 +34,7 @@ internal sealed class MigratorCommands(
             return 1;
         }
 
-        logger.LogInformation("Target {DataSource} as {User}.", databaseOptions.Value.DataSource, databaseOptions.Value.UserId);
+        logger.LogInformation("Target {Endpoint} as {User} (role {Role}).", databaseOptions.Value.Endpoint, databaseOptions.Value.Username, databaseOptions.Value.Role);
         var result = await deployment.DeployAsync(migratorOptions.Value.RuntimeRole, cancellationToken);
         logger.LogInformation(
             "Migration complete: {Migrations} migration(s) applied, {Grants} grant change(s), roles seeded: {Roles}.",
@@ -157,14 +157,15 @@ internal sealed class MigratorCommands(
 
     private bool EnsureOwnerConnection()
     {
-        if (databaseOptions.Value.NormalizedSchema is null)
+        if (string.Equals(databaseOptions.Value.Role, DatabaseDeployment.OwnerRole, StringComparison.Ordinal))
         {
             return true;
         }
 
         logger.LogError(
-            "Database:Schema is set ({Schema}), which indicates runtime-user configuration. The migrator must connect as the schema owner with Database:Schema empty.",
-            databaseOptions.Value.Schema);
+            "Database:Role is '{Role}'. The migrator must connect as the migrator login with Database:Role={Owner}, so that every object it creates belongs to the schema owner.",
+            databaseOptions.Value.Role,
+            DatabaseDeployment.OwnerRole);
         return false;
     }
 

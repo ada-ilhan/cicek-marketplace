@@ -18,7 +18,7 @@ public enum DatabaseFailureKind
     /// <summary>Database unreachable, connection lost, timeout or authentication failure at connect time.</summary>
     Unavailable,
 
-    /// <summary>A PL/SQL package raised a documented application error (ORA-20000..ORA-20999).</summary>
+    /// <summary>The database raised a documented application error (RAISE EXCEPTION, SQLSTATE P0001) following the "code: message" contract.</summary>
     ApplicationRule,
 
     /// <summary>Any other database error; treated as an internal server error.</summary>
@@ -26,12 +26,12 @@ public enum DatabaseFailureKind
 }
 
 /// <param name="Kind">Classification.</param>
-/// <param name="ProviderCode">Provider error number (e.g. Oracle ORA code) for logs only; never sent to clients.</param>
-/// <param name="ApplicationCode">For <see cref="DatabaseFailureKind.ApplicationRule"/>: the stable code from the PL/SQL error contract.</param>
-public sealed record DatabaseFailure(DatabaseFailureKind Kind, int? ProviderCode, string? ApplicationCode = null);
+/// <param name="ProviderCode">Provider error code (the PostgreSQL SQLSTATE, e.g. "23505") for logs only; never sent to clients.</param>
+/// <param name="ApplicationCode">For <see cref="DatabaseFailureKind.ApplicationRule"/>: the stable code from the database error contract.</param>
+public sealed record DatabaseFailure(DatabaseFailureKind Kind, string? ProviderCode, string? ApplicationCode = null);
 
 /// <summary>
-/// Translates provider exceptions into <see cref="DatabaseFailure"/>. Keeps Oracle types inside
+/// Translates provider exceptions into <see cref="DatabaseFailure"/>. Keeps PostgreSQL types inside
 /// Infrastructure while letting the API return safe Problem Details.
 /// </summary>
 public interface IDatabaseErrorClassifier

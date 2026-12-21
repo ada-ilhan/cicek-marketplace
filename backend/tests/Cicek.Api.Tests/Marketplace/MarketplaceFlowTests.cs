@@ -11,7 +11,7 @@ using static Cicek.Api.Tests.Marketplace.MarketplaceDriver;
 
 namespace Cicek.Api.Tests.Marketplace;
 
-/// <summary>End-to-end business behaviour through HTTP against Oracle (as the least-privilege runtime user).</summary>
+/// <summary>End-to-end business behaviour through HTTP against PostgreSQL (as the least-privilege runtime user).</summary>
 [Collection(ApiCollection.Name)]
 public sealed class MarketplaceFlowTests(ApiTestHost host)
 {
@@ -333,7 +333,7 @@ public sealed class MarketplaceFlowTests(ApiTestHost host)
     }
 
     [Fact]
-    public async Task Optional_text_can_be_left_empty_even_though_Oracle_stores_empty_strings_as_null()
+    public async Task Optional_text_can_be_left_empty_even_though_blank_input_is_normalized_to_null()
     {
         host.SkipIfUnavailable();
         using var owner = await _driver.CustomerAsync();

@@ -7,8 +7,8 @@ public sealed class MigratorOptions
 {
     public const string SectionName = "Migrator";
 
-    /// <summary>Role that receives runtime object privileges (created by db/bootstrap).</summary>
+    /// <summary>Role that receives runtime object privileges (created by db/bootstrap/postgresql).</summary>
     [Required]
-    [RegularExpression("^[A-Z][A-Z0-9_$#]{0,127}$")]
-    public string RuntimeRole { get; set; } = "CICEK_APP_ROLE";
+    [RegularExpression("^[a-z_][a-z0-9_]{0,62}$")]
+    public string RuntimeRole { get; set; } = "cicek_app_role";
 }

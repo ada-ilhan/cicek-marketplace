@@ -8,7 +8,6 @@ using Cicek.Infrastructure.Identity;
 using Cicek.SharedKernel.Monetary;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Cicek.Infrastructure.Persistence.Configurations;
 
@@ -16,7 +15,7 @@ internal sealed class CartConfiguration : IEntityTypeConfiguration<Cart>
 {
     public void Configure(EntityTypeBuilder<Cart> builder)
     {
-        builder.ToTable("CRT_CARTS");
+        builder.ToTable("crt_carts");
         builder.HasKey(c => c.Id);
         builder.Property(c => c.Id).ValueGeneratedNever();
         builder.HasIndex(c => c.CustomerId).IsUnique();
@@ -31,8 +30,8 @@ internal sealed class CartItemConfiguration : IEntityTypeConfiguration<CartItem>
 {
     public void Configure(EntityTypeBuilder<CartItem> builder)
     {
-        builder.ToTable("CRT_CART_ITEMS", table =>
-            table.HasCheckConstraint("CK_CRT_CART_ITEMS_QUANTITY", $"QUANTITY BETWEEN 1 AND {Cart.MaxQuantityPerItem}"));
+        builder.ToTable("crt_cart_items", table =>
+            table.HasCheckConstraint("ck_crt_cart_items_quantity", $"QUANTITY BETWEEN 1 AND {Cart.MaxQuantityPerItem}"));
         builder.HasKey(i => i.Id);
         builder.Property(i => i.Id).ValueGeneratedNever();
         builder.HasIndex(i => new { i.CartId, i.ProductId }).IsUnique();
@@ -44,8 +43,8 @@ internal sealed class CheckoutConfiguration : IEntityTypeConfiguration<Checkout>
 {
     public void Configure(EntityTypeBuilder<Checkout> builder)
     {
-        builder.ToTable("ORD_CHECKOUTS", table =>
-            table.HasCheckConstraint("CK_ORD_CHECKOUTS_CURRENCY", OracleCheckConstraints.InList("CURRENCY_CODE", Currency.SupportedCodes, allowNull: false)));
+        builder.ToTable("ord_checkouts", table =>
+            table.HasCheckConstraint("ck_ord_checkouts_currency", CheckConstraints.InList("CURRENCY_CODE", Currency.SupportedCodes, allowNull: false)));
         builder.HasKey(c => c.Id);
         builder.Property(c => c.Id).ValueGeneratedNever();
         builder.Property(c => c.IdempotencyKey).HasMaxLength(Checkout.IdempotencyKeyMaxLength).IsUnicode(false);
@@ -61,17 +60,17 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
 {
     public void Configure(EntityTypeBuilder<Order> builder)
     {
-        builder.ToTable("ORD_ORDERS", table =>
+        builder.ToTable("ord_orders", table =>
         {
-            table.HasCheckConstraint("CK_ORD_ORDERS_STATUS", OracleCheckConstraints.InList("STATUS", Enum.GetNames<OrderStatus>(), allowNull: false));
-            table.HasCheckConstraint("CK_ORD_ORDERS_CURRENCY", OracleCheckConstraints.InList("CURRENCY_CODE", Currency.SupportedCodes, allowNull: false));
-            table.HasCheckConstraint("CK_ORD_ORDERS_COMMISSION_RATE", $"COMMISSION_RATE_BPS BETWEEN 0 AND {CommissionRate.MaxBasisPoints}");
+            table.HasCheckConstraint("ck_ord_orders_status", CheckConstraints.InList("STATUS", Enum.GetNames<OrderStatus>(), allowNull: false));
+            table.HasCheckConstraint("ck_ord_orders_currency", CheckConstraints.InList("CURRENCY_CODE", Currency.SupportedCodes, allowNull: false));
+            table.HasCheckConstraint("ck_ord_orders_commission_rate", $"COMMISSION_RATE_BPS BETWEEN 0 AND {CommissionRate.MaxBasisPoints}");
 
             // Financial invariants enforced by the database for every access path.
-            table.HasCheckConstraint("CK_ORD_ORDERS_TOTAL", "TOTAL_AMOUNT = SUBTOTAL_AMOUNT + DELIVERY_FEE_AMOUNT - DISCOUNT_AMOUNT");
-            table.HasCheckConstraint("CK_ORD_ORDERS_COMMISSION_SPLIT", "COMMISSION_AMOUNT + SHOP_EARNINGS_AMOUNT = COMMISSION_BASE_AMOUNT");
+            table.HasCheckConstraint("ck_ord_orders_total", "TOTAL_AMOUNT = SUBTOTAL_AMOUNT + DELIVERY_FEE_AMOUNT - DISCOUNT_AMOUNT");
+            table.HasCheckConstraint("ck_ord_orders_commission_split", "COMMISSION_AMOUNT + SHOP_EARNINGS_AMOUNT = COMMISSION_BASE_AMOUNT");
             table.HasCheckConstraint(
-                "CK_ORD_ORDERS_AMOUNTS",
+                "ck_ord_orders_amounts",
                 "SUBTOTAL_AMOUNT >= 0 AND DELIVERY_FEE_AMOUNT >= 0 AND DISCOUNT_AMOUNT >= 0 AND COMMISSION_AMOUNT >= 0 AND REFUND_DUE_AMOUNT BETWEEN 0 AND TOTAL_AMOUNT");
         });
 
@@ -91,10 +90,8 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(o => o.PaymentReference).HasMaxLength(Order.PaymentReferenceMaxLength);
         builder.Property(o => o.CancellationReason).HasMaxLength(Order.ReasonMaxLength);
 
-        // The Oracle provider does not support DateOnly; store the calendar date as Oracle DATE (ADR-0005).
-        builder.Property(o => o.DeliveryDate)
-            .HasConversion(new ValueConverter<DateOnly, DateTime>(d => d.ToDateTime(TimeOnly.MinValue), dt => DateOnly.FromDateTime(dt)))
-            .HasColumnType("DATE");
+        // DateOnly maps natively to the PostgreSQL date type: a calendar date without a time zone (ADR-0005).
+        builder.Property(o => o.DeliveryDate).HasColumnType("date");
 
         builder.Ignore(o => o.Currency);
         builder.Ignore(o => o.Total);
@@ -122,10 +119,10 @@ internal sealed class OrderItemConfiguration : IEntityTypeConfiguration<OrderIte
 {
     public void Configure(EntityTypeBuilder<OrderItem> builder)
     {
-        builder.ToTable("ORD_ORDER_ITEMS", table =>
+        builder.ToTable("ord_order_items", table =>
         {
-            table.HasCheckConstraint("CK_ORD_ORDER_ITEMS_QUANTITY", "QUANTITY > 0");
-            table.HasCheckConstraint("CK_ORD_ORDER_ITEMS_LINE_TOTAL", "LINE_TOTAL_AMOUNT = UNIT_PRICE_AMOUNT * QUANTITY");
+            table.HasCheckConstraint("ck_ord_order_items_quantity", "QUANTITY > 0");
+            table.HasCheckConstraint("ck_ord_order_items_line_total", "LINE_TOTAL_AMOUNT = UNIT_PRICE_AMOUNT * QUANTITY");
         });
         builder.HasKey(i => i.Id);
         builder.Property(i => i.Id).ValueGeneratedNever();
@@ -140,11 +137,11 @@ internal sealed class OrderStatusChangeConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<OrderStatusChange> builder)
     {
-        builder.ToTable("ORD_ORDER_STATUS_HISTORY", table =>
+        builder.ToTable("ord_order_status_history", table =>
         {
-            table.HasCheckConstraint("CK_ORD_ORDER_STATUS_HISTORY_TO", OracleCheckConstraints.InList("TO_STATUS", Enum.GetNames<OrderStatus>(), allowNull: false));
-            table.HasCheckConstraint("CK_ORD_ORDER_STATUS_HISTORY_FROM", OracleCheckConstraints.InList("FROM_STATUS", Enum.GetNames<OrderStatus>(), allowNull: true));
-            table.HasCheckConstraint("CK_ORD_ORDER_STATUS_HISTORY_ACTOR", OracleCheckConstraints.InList("ACTOR", Enum.GetNames<OrderActor>(), allowNull: false));
+            table.HasCheckConstraint("ck_ord_order_status_history_to", CheckConstraints.InList("TO_STATUS", Enum.GetNames<OrderStatus>(), allowNull: false));
+            table.HasCheckConstraint("ck_ord_order_status_history_from", CheckConstraints.InList("FROM_STATUS", Enum.GetNames<OrderStatus>(), allowNull: true));
+            table.HasCheckConstraint("ck_ord_order_status_history_actor", CheckConstraints.InList("ACTOR", Enum.GetNames<OrderActor>(), allowNull: false));
         });
         builder.HasKey(h => h.Id);
         builder.Property(h => h.Id).ValueGeneratedNever();
@@ -160,7 +157,7 @@ internal sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEn
 {
     public void Configure(EntityTypeBuilder<AuditEntry> builder)
     {
-        builder.ToTable("AUD_AUDIT_ENTRIES");
+        builder.ToTable("aud_audit_entries");
         builder.HasKey(a => a.Id);
         builder.Property(a => a.Id).ValueGeneratedNever();
         builder.Property(a => a.Action).HasMaxLength(AuditEntry.ActionMaxLength).IsUnicode(false);

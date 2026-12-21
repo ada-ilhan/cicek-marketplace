@@ -6,7 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-// Explicit database deployment tool (ADR-0009). Runs as the schema OWNER, never as the runtime user.
+// Explicit database deployment tool (ADR-0022). Runs as the migrator login with the schema OWNER role assumed, never as the runtime user.
 //   migrate               apply pending EF Core migrations, sync runtime grants, seed roles
 //   Usage: Cicek.DbMigrator <migrate|status|create-admin --email <address>|seed-demo>                list applied and pending migrations (read-only)
 //   create-admin --email  create a NEW administrator (never changes an existing account); password from CICEK_ADMIN_PASSWORD
@@ -49,7 +49,7 @@ try
 catch (OptionsValidationException ex)
 {
     await Console.Error.WriteLineAsync($"Invalid configuration: {string.Join("; ", ex.Failures)}");
-    await Console.Error.WriteLineAsync("Set Database__DataSource, Database__UserId and Database__Password (schema owner), e.g. via environment variables or user-secrets.");
+    await Console.Error.WriteLineAsync("Set Database__Host, Database__Database, Database__Username, Database__Password and Database__Role (migrator login), e.g. via environment variables or user-secrets.");
     return 2;
 }
 #pragma warning disable CA1031 // Top-level boundary of a CLI tool: report and return a failure exit code.

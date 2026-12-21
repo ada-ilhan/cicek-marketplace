@@ -1,13 +1,13 @@
 using Cicek.Application.Abstractions.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Oracle.ManagedDataAccess.Client;
+using Npgsql;
 
 namespace Cicek.Infrastructure.Persistence;
 
 /// <summary>
-/// Read-only connectivity and migration status. Catches Oracle errors deliberately: the caller wants a
-/// status report, not an exception. Errors are logged with their ORA code (never the connection string).
+/// Read-only connectivity and migration status. Catches Npgsql errors deliberately: the caller wants a
+/// status report, not an exception. Errors are logged with their SQLSTATE (never the connection string).
 /// </summary>
 internal sealed class DatabaseStatusProbe(AppDbContext db, ILogger<DatabaseStatusProbe> logger) : IDatabaseStatusProbe
 {
@@ -18,9 +18,9 @@ internal sealed class DatabaseStatusProbe(AppDbContext db, ILogger<DatabaseStatu
             await PingAsync(cancellationToken);
             return true;
         }
-        catch (OracleException ex)
+        catch (NpgsqlException ex)
         {
-            logger.LogWarning("Oracle connectivity check failed with {OracleError}.", OracleDatabaseErrorClassifier.FormatCode(ex.Number));
+            logger.LogWarning("PostgreSQL connectivity check failed ({Failure}).", PostgresErrorClassifier.Describe(ex));
             return false;
         }
     }
@@ -34,10 +34,10 @@ internal sealed class DatabaseStatusProbe(AppDbContext db, ILogger<DatabaseStatu
             var pending = db.Database.GetMigrations().Except(applied, StringComparer.Ordinal).ToList();
             return new DatabaseStatus(true, applied.Count, pending, applied.LastOrDefault(), null);
         }
-        catch (OracleException ex)
+        catch (NpgsqlException ex)
         {
-            var code = OracleDatabaseErrorClassifier.FormatCode(ex.Number);
-            logger.LogWarning("Oracle status check failed with {OracleError}.", code);
+            var code = PostgresErrorClassifier.Describe(ex);
+            logger.LogWarning("PostgreSQL status check failed ({Failure}).", code);
             return new DatabaseStatus(false, null, [], null, code);
         }
     }
@@ -55,7 +55,7 @@ internal sealed class DatabaseStatusProbe(AppDbContext db, ILogger<DatabaseStatu
         try
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT 1 FROM DUAL";
+            command.CommandText = "SELECT 1";
             command.CommandTimeout = 5;
             await command.ExecuteScalarAsync(cancellationToken);
         }
