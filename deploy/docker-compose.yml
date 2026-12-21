@@ -1,38 +1,36 @@
-# Local development stack. Oracle runs from Oracle's official Database Free image (container-registry.oracle.com).
+# Local development stack. PostgreSQL runs from the official postgres image (ADR-0022; major version 18).
 # Usage: copy .env.example to .env, fill the passwords, then `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d`.
-# Host port 1522 avoids clashing with a natively installed Oracle listener on 1521.
+# Host port 5433 avoids clashing with a natively installed PostgreSQL on 5432.
 name: cicek
 
 services:
-  oracle:
-    image: ${ORACLE_IMAGE:-container-registry.oracle.com/database/free:${ORACLE_IMAGE_TAG:-latest}}
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18}
     environment:
-      ORACLE_PWD: ${ORACLE_ADMIN_PASSWORD:?set ORACLE_ADMIN_PASSWORD in deploy/.env}
-      CICEK_OWNER_PASSWORD: ${CICEK_OWNER_PASSWORD:?set CICEK_OWNER_PASSWORD in deploy/.env}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in deploy/.env}
+      POSTGRES_DB: cicek
+      CICEK_MIGRATOR_PASSWORD: ${CICEK_MIGRATOR_PASSWORD:?set CICEK_MIGRATOR_PASSWORD in deploy/.env}
       CICEK_APP_PASSWORD: ${CICEK_APP_PASSWORD:?set CICEK_APP_PASSWORD in deploy/.env}
-      # Pluggable database name: FREEPDB1 (Oracle Database Free, default) or XEPDB1 (Oracle Database XE 21c).
-      ORACLE_PDB: ${ORACLE_PDB:-FREEPDB1}
     ports:
-      - "${ORACLE_HOST_PORT:-1522}:1521"
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
-      - oracle-data:/opt/oracle/oradata
-      # Creates CICEK_OWNER / CICEK_APP / CICEK_APP_ROLE. Mounted as a *startup* script on purpose: recent Oracle Database Free
-      # images ship a pre-built database, so the image's "setup" hook (first creation only) never runs. The script is idempotent.
-      - ./oracle/setup:/opt/oracle/scripts/startup:ro
-      - ../db/bootstrap:/opt/cicek/bootstrap:ro
+      # PostgreSQL 18 images keep the data directory below /var/lib/postgresql (a version-specific subdirectory).
+      - postgres-data:/var/lib/postgresql
+      # Creates the roles and the schema on the FIRST start of an empty data directory (the image runs these scripts once).
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ../db/bootstrap/postgresql:/opt/cicek/bootstrap:ro
     healthcheck:
-      # Healthy = the database is open (image check) AND the application schema owner exists, so the migrator can never race
-      # the bootstrap script.
+      # Healthy = the server accepts connections AND the provisioning script has created the application login, so the
+      # migrator can never race the initialization (the entrypoint only opens the final server after the init scripts).
       test:
         - CMD-SHELL
-        - "/opt/oracle/checkDBStatus.sh >/dev/null && printf \"ALTER SESSION SET CONTAINER=$${ORACLE_PDB:-FREEPDB1};\nSET HEADING OFF FEEDBACK OFF\nSELECT 'SCHEMA_READY' FROM dba_users WHERE username = 'CICEK_OWNER';\n\" | sqlplus -S -L '/ as sysdba' | grep -q SCHEMA_READY"
-      interval: 15s
-      timeout: 20s
-      retries: 40
-      start_period: 60s
-    # Oracle needs well over Docker's default 10 s to shut down cleanly; a SIGKILL (exit 137) forces crash recovery on the next
-    # start. Observed when stopping the Free and XE containers during the Stage 7 tests.
-    stop_grace_period: 2m
+        - "pg_isready -U postgres -d cicek -q && psql -U postgres -d cicek -tAc \"SELECT 1 FROM pg_roles WHERE rolname = 'cicek_app'\" | grep -q 1"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    stop_grace_period: 1m
     restart: unless-stopped
 
   migrator:
@@ -41,25 +39,31 @@ services:
       dockerfile: ../deploy/docker/migrator.Dockerfile
     command: ["migrate"]
     environment:
-      Database__DataSource: oracle:1521/${ORACLE_PDB:-FREEPDB1}
-      Database__UserId: CICEK_OWNER
-      Database__Password: ${CICEK_OWNER_PASSWORD}
-      Migrator__RuntimeRole: CICEK_APP_ROLE
+      Database__Host: postgres
+      Database__Port: "5432"
+      Database__Database: cicek
+      Database__Username: cicek_migrator
+      Database__Password: ${CICEK_MIGRATOR_PASSWORD}
+      Database__Role: cicek_owner
+      # The database is only reachable on the private Compose network; production requires TLS (Require or VerifyFull).
+      Database__SslMode: Disable
+      Migrator__RuntimeRole: cicek_app_role
     depends_on:
-      oracle:
+      postgres:
         condition: service_healthy
     restart: "no"
-
   api:
     build:
       context: ../backend
       dockerfile: ../deploy/docker/api.Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
-      Database__DataSource: oracle:1521/${ORACLE_PDB:-FREEPDB1}
-      Database__UserId: CICEK_APP
+      Database__Host: postgres
+      Database__Port: "5432"
+      Database__Database: cicek
+      Database__Username: cicek_app
       Database__Password: ${CICEK_APP_PASSWORD}
-      Database__Schema: CICEK_OWNER
+      Database__SslMode: Disable
       Auth__Jwt__SigningKey: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in deploy/.env}
       # Image uploads: local disk inside the container, on a named volume. Development/test only: the API refuses
       # Media__Provider=Local (and Marketplace__AllowAnyExternalImageHost) when ASPNETCORE_ENVIRONMENT is not Development/Testing.
@@ -110,5 +114,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  oracle-data:
+  postgres-data:
   media-data:
