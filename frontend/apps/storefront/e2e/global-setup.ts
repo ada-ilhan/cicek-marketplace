@@ -7,7 +7,9 @@ const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const FULL_STACK = Boolean(process.env.E2E_FULL_STACK);
 const PROBES = [
   { path: "/login", expect: "storefront renders" },
-  ...(FULL_STACK ? [{ path: "/api/bff/v1/categories", expect: "storefront -> API -> PostgreSQL answers" }] : []),
+  ...(FULL_STACK
+    ? [{ path: "/api/bff/v1/categories", expect: "storefront -> API -> PostgreSQL answers" }]
+    : []),
 ];
 const REQUIRED_CONSECUTIVE = 5;
 const DEADLINE_MS = 180_000;
