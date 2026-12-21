@@ -18,7 +18,7 @@ export const authApi = {
     withSessionLock(() =>
       bffFetch<{ user: CurrentUser }>("/api/auth/register", { method: "POST", body: values }),
     ),
-  logout: () => bffFetch<void>("/api/auth/logout", { method: "POST" }),
+  logout: () => withSessionLock(() => bffFetch<void>("/api/auth/logout", { method: "POST" })),
   currentUser: () => bffFetch<CurrentUser>("/api/bff/v1/me"),
 };
 
