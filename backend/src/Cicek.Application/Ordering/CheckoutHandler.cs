@@ -123,6 +123,13 @@ public sealed class PlaceCheckoutHandler(
             {
                 // Rolls back stock already reserved for earlier lines of this checkout.
                 await transaction.RollbackAsync(ct);
+
+                // A concurrent request with the same key may already have placed this checkout (and taken the stock).
+                if (await FindExistingAsync(customerId, key, ct) is { } existing)
+                {
+                    return existing;
+                }
+
                 return reservation switch
                 {
                     StockReservation.PriceChanged => CheckoutErrors.PriceChanged(line.ProductName),

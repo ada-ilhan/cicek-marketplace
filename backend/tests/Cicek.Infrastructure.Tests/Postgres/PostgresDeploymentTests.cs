@@ -121,15 +121,15 @@ public sealed class PostgresDeploymentTests(PostgresTestDatabase database)
         database.SkipIfUnavailable();
 
         var attributes = await QueryOwnerAsync(
-            "SELECT rolname || ':' || rolsuper::text || ':' || rolcreatedb::text || ':' || rolcreaterole::text || ':' || rolreplication::text || ':' || rolbypassrls::text || ':' || rolcanlogin::text " +
+            "SELECT rolname || ':' || rolsuper::text || ':' || rolcreatedb::text || ':' || rolcreaterole::text || ':' || rolreplication::text || ':' || rolbypassrls::text || ':' || rolcanlogin::text || ':' || rolinherit::text " +
             "FROM pg_catalog.pg_roles WHERE rolname IN ('cicek_owner', 'cicek_migrator', 'cicek_app_role', 'cicek_app') ORDER BY rolname");
 
         Assert.Equal(
             [
-                "cicek_app:false:false:false:false:false:true",
-                "cicek_app_role:false:false:false:false:false:false",
-                "cicek_migrator:false:false:false:false:false:true",
-                "cicek_owner:false:false:false:false:false:false",
+                "cicek_app:false:false:false:false:false:true:true",
+                "cicek_app_role:false:false:false:false:false:false:true",
+                "cicek_migrator:false:false:false:false:false:true:false",
+                "cicek_owner:false:false:false:false:false:false:true",
             ],
             attributes);
     }

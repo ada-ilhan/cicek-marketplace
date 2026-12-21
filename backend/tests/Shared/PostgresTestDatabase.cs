@@ -118,6 +118,12 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
         Settings = PostgresTestSettings.TryLoad();
         if (Settings is null)
         {
+            if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
+            {
+                // Fail closed: a typo in the CI environment must never turn the privilege and concurrency tests into skips.
+                throw new InvalidOperationException("The PostgreSQL test database is not configured, but CI requires it (TestDatabase__MigratorPassword / TestDatabase__AppPassword).");
+            }
+
             UnavailableReason = "PostgreSQL test database not configured (set TestDatabase:MigratorPassword and TestDatabase:AppPassword; see README).";
             return;
         }

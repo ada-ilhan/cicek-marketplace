@@ -13,7 +13,7 @@ services:
       CICEK_MIGRATOR_PASSWORD: ${CICEK_MIGRATOR_PASSWORD:?set CICEK_MIGRATOR_PASSWORD in deploy/.env}
       CICEK_APP_PASSWORD: ${CICEK_APP_PASSWORD:?set CICEK_APP_PASSWORD in deploy/.env}
     ports:
-      - "${POSTGRES_HOST_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       # PostgreSQL 18 images keep the data directory below /var/lib/postgresql (a version-specific subdirectory).
       - postgres-data:/var/lib/postgresql

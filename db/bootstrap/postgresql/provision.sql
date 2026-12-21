@@ -28,11 +28,22 @@ SELECT 'CREATE ROLE cicek_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NORE
 SELECT 'CREATE ROLE cicek_app_role NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
  WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'cicek_app_role') \gexec
 
-SELECT 'CREATE ROLE cicek_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS IN ROLE cicek_owner'
+SELECT 'CREATE ROLE cicek_migrator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS IN ROLE cicek_owner'
  WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'cicek_migrator') \gexec
 
 SELECT 'CREATE ROLE cicek_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS IN ROLE cicek_app_role'
  WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'cicek_app') \gexec
+
+-- Re-assert attributes and memberships on every run (a role that pre-existed with wider rights is repaired, not trusted).
+ALTER ROLE cicek_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE cicek_app_role NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE cicek_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE cicek_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT cicek_owner TO cicek_migrator;
+GRANT cicek_app_role TO cicek_app;
+
+-- The migrator holds no owner rights until it explicitly assumes the owner role (Database:Role): NOINHERIT.
+ALTER ROLE cicek_migrator NOINHERIT;
 
 -- Passwords are stored as SCRAM-SHA-256 verifiers (password_encryption default since PostgreSQL 14).
 ALTER ROLE cicek_migrator PASSWORD :'migrator_password';
