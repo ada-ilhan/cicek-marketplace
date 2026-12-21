@@ -18,8 +18,8 @@ public static class Guard
     }
 
     /// <summary>
-    /// Optional text is stored as null when blank: Oracle treats an empty string as NULL, so "" can never be
-    /// round-tripped and would violate NOT NULL constraints.
+    /// Optional text is stored as null when blank, so that "absent" has exactly one representation (null) in every
+    /// layer and an empty string can never reach a column.
     /// </summary>
     public static string? OptionalText(string? value, int maxLength)
     {

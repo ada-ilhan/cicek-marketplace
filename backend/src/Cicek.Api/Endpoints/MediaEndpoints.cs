@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Cicek.Api.Endpoints;
 
-/// <summary>Image upload (shop members) and public image delivery. Bytes are stored outside Oracle (ADR-0014).</summary>
+/// <summary>Image upload (shop members) and public image delivery. Bytes are stored outside the database (ADR-0014).</summary>
 internal static class MediaEndpoints
 {
     /// <summary>Hard transport cap; the handler enforces the configured (smaller) MaxBytes while streaming.</summary>

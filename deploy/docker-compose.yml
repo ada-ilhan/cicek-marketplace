@@ -1,4 +1,4 @@
-# Local development stack. PostgreSQL runs from the official postgres image (ADR-0022; major version 18).
+# Local development stack. PostgreSQL runs from the official postgres image (docs/postgresql-database.md; major version 18).
 # Usage: copy .env.example to .env, fill the passwords, then `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d`.
 # Host port 5433 avoids clashing with a natively installed PostgreSQL on 5432.
 name: cicek

@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Cicek.Application.Abstractions.Persistence;
 
 /// <summary>
-/// Unit of work and query surface for use cases (ADR-0003). Exposes EF Core abstractions only; Oracle-specific
+/// Unit of work and query surface for use cases (ADR-0003). Exposes EF Core abstractions only; provider-specific
 /// behaviour stays in Infrastructure behind dedicated ports such as <see cref="IProductStock"/>.
 /// </summary>
 public interface IAppDbContext

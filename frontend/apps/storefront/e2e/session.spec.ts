@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-// Full stack: browser → BFF → ASP.NET Core API → Oracle. What happens when the access token runs out.
-test.skip(!process.env.E2E_FULL_STACK, "Requires the API and Oracle (set E2E_FULL_STACK=1).");
+// Full stack: browser → BFF → ASP.NET Core API → PostgreSQL. What happens when the access token runs out.
+test.skip(!process.env.E2E_FULL_STACK, "Requires the API and PostgreSQL (set E2E_FULL_STACK=1).");
 
 const PASSWORD = "correct-horse-battery";
 const REFRESH = "/api/auth/refresh";

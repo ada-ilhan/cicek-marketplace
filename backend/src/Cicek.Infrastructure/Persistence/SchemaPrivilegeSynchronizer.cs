@@ -13,7 +13,7 @@ public sealed class SchemaAccessException(string code, string message) : Invalid
 
 /// <summary>
 /// Brings the runtime role's privileges on the application schema to exactly the policy below, using plain GRANT and
-/// REVOKE statements (no stored code in the database, ADR-0022). Must run as the schema owner. Every statement of one
+/// REVOKE statements (no stored code in the database, docs/postgresql-database.md). Must run as the schema owner. Every statement of one
 /// synchronization runs in a single transaction, so the role never ends up half-configured, and a second run changes nothing.
 /// </summary>
 /// <remarks>

@@ -3,7 +3,7 @@ using Cicek.SharedKernel.Domain;
 namespace Cicek.Domain.Media;
 
 /// <summary>
-/// Metadata of an uploaded image. The bytes live in object/file storage (never in Oracle); <see cref="StorageKey"/> is a
+/// Metadata of an uploaded image. The bytes live in object/file storage (never in the database); <see cref="StorageKey"/> is a
 /// generated identifier, never derived from the uploaded file name.
 /// </summary>
 public sealed class MediaImage : Entity

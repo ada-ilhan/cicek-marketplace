@@ -6,7 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-// Explicit database deployment tool (ADR-0022). Runs as the migrator login with the schema OWNER role assumed, never as the runtime user.
+// Explicit database deployment tool (docs/postgresql-database.md). Runs as the migrator login with the schema OWNER role assumed, never as the runtime user.
 //   migrate               apply pending EF Core migrations, sync runtime grants, seed roles
 //   Usage: Cicek.DbMigrator <migrate|status|create-admin --email <address>|seed-demo>                list applied and pending migrations (read-only)
 //   create-admin --email  create a NEW administrator (never changes an existing account); password from CICEK_ADMIN_PASSWORD

@@ -15,7 +15,7 @@ namespace Cicek.Infrastructure.Persistence;
 
 /// <summary>
 /// Single EF Core context for the modular monolith (ADR-0001). Module tables are distinguished by
-/// table-name prefix (idn_ = Identity, …) inside the single "cicek" schema, owned by the cicek_owner role (ADR-0022).
+/// table-name prefix (idn_ = Identity, …) inside the single "cicek" schema, owned by the cicek_owner role (docs/postgresql-database.md).
 /// </summary>
 public sealed class AppDbContext : IdentityDbContext<AppUser, AppRole, Guid>, IAppDbContext
 {
@@ -103,7 +103,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser, AppRole, Guid>, IA
     /// <summary>
     /// Binary ("C") collation on every text column, including enum-valued columns stored as strings, independent of the
     /// server's locale: comparisons and ordering stay deterministic and identical to the behaviour the application was built
-    /// and tested with. Azerbaijani-aware ordering (ICU) is a separate decision (ADR-0022).
+    /// and tested with. Azerbaijani-aware ordering (ICU) is a separate decision (docs/postgresql-database.md).
     /// </summary>
     private static void ApplyBinaryCollation(ModelBuilder builder)
     {

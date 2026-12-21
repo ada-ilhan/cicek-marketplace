@@ -1,4 +1,4 @@
--- Provisions the PostgreSQL roles, the application schema and the database-level privileges (ADR-0022).
+-- Provisions the PostgreSQL roles, the application schema and the database-level privileges (docs/postgresql-database.md).
 --
 -- Run ONCE per database by a PostgreSQL administrator (a superuser, or a role with CREATEROLE that owns the database),
 -- connected to the target application database. Safe to run again: roles and the schema are kept, passwords and

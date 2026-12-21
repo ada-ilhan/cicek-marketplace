@@ -5,7 +5,7 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <!-- PostgreSQL (ADR-0022): Npgsql.EntityFrameworkCore.PostgreSQL 10.0.x targets net10.0 and requires EF Core 10.0.x (>= 10.0.15, < 11). -->
+    <!-- PostgreSQL (docs/postgresql-database.md): Npgsql.EntityFrameworkCore.PostgreSQL 10.0.x targets net10.0 and requires EF Core 10.0.x (>= 10.0.15, < 11). -->
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="Npgsql" Version="10.0.4" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />

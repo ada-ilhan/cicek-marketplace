@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        # PostgreSQL 18 (ADR-0022). The image's health command gates the job until the server accepts connections.
+        # PostgreSQL 18 (docs/postgresql-database.md). The image's health command gates the job until the server accepts connections.
         # POSTGRES_PASSWORD is derived from the run id: it protects an ephemeral container that only this job can reach.
         image: postgres:18
         env:

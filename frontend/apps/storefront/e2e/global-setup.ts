@@ -1,5 +1,5 @@
 // Readiness gate for every Playwright run. "Container healthy" only proves each service answers inside its own container; the
-// tests need the whole path to work through the PUBLISHED port: browser -> storefront -> BFF -> API -> Oracle. Probing it up
+// tests need the whole path to work through the PUBLISHED port: browser -> storefront -> BFF -> API -> PostgreSQL. Probing it up
 // front turns "the first tests failed because the stack was still settling" into one clear, bounded failure (or a pass).
 // It waits for consecutive successes rather than a single one, because a freshly started stack can answer once and then stall.
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
@@ -7,7 +7,7 @@ const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const FULL_STACK = Boolean(process.env.E2E_FULL_STACK);
 const PROBES = [
   { path: "/login", expect: "storefront renders" },
-  ...(FULL_STACK ? [{ path: "/api/bff/v1/categories", expect: "storefront -> API -> Oracle answers" }] : []),
+  ...(FULL_STACK ? [{ path: "/api/bff/v1/categories", expect: "storefront -> API -> PostgreSQL answers" }] : []),
 ];
 const REQUIRED_CONSECUTIVE = 5;
 const DEADLINE_MS = 180_000;
