@@ -43,7 +43,9 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
   const queryClient = useQueryClient();
   const path = `${shopPath(shopId)}/orders/${encodeURIComponent(orderNumber)}`;
   const queryKey = ["orders", "shop-detail", shopId, orderNumber];
-  const order = useQuery({ queryKey, queryFn: () => bffFetch<OrderDetail>(path) });
+  // gcTime 0: delivery details of an order are not kept in the client cache once the page is left, so a detail fetched
+  // while the shop could fulfil orders is never shown again from memory after its status changed.
+  const order = useQuery({ queryKey, queryFn: () => bffFetch<OrderDetail>(path), gcTime: 0 });
   const [confirming, setConfirming] = useState<ConfirmedAction | null>(null);
   const act = useMutation({
     mutationFn: ({ action, reason }: { action: ShopAction; reason?: string }) =>

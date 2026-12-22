@@ -172,6 +172,7 @@ export const marketAz: MarketMessages = {
     paymentNote:
       "Onlayn ödəniş hələ aktiv deyil. Ödəniş çiçəkçi işə başlamazdan əvvəl inzibatçı tərəfindən əl ilə təsdiqlənir.",
     deliveryNote: "Çatdırılma gedişatını çiçəkçi əl ilə bildirir; bu kuryer izləməsi deyil.",
+    deliveryHidden: "Mağaza hazırda sifarişləri emal edə bilmədiyi üçün çatdırılma məlumatları göstərilmir.",
     cancel: "Sifarişi ləğv et",
     cancelReason: "Ləğv səbəbi",
     cancelConfirm: "Ləğv et",

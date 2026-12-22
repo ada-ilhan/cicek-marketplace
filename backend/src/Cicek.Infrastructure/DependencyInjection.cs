@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<IProductStock, ProductStock>();
         services.AddScoped<IShopStatusLock, ShopStatusLock>();
+        services.AddScoped<IShopMediaQuotaLock, ShopMediaQuotaLock>();
 
         services.AddOptions<MediaOptions>()
             .BindConfiguration(MediaOptions.SectionName)

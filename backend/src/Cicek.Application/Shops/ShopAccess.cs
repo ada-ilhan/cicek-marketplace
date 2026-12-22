@@ -48,23 +48,6 @@ public sealed class ShopAccess(IAppDbContext db, IShopStatusLock statusLock)
     }
 
     /// <summary>
-    /// Membership check that also requires the status to allow <paramref name="operation"/>. Not locked: use it for work that
-    /// does not need to be ordered against a suspension (orders, which cannot exist for shops that were never approved) and
-    /// as the early refusal before expensive work; writes that must not interleave with a suspension use
-    /// <see cref="BeginOperationAsync"/>.
-    /// </summary>
-    public async Task<Result> RequireMembershipAsync(Guid shopId, Guid userId, ShopPermission permission, ShopOperation operation, CancellationToken cancellationToken)
-    {
-        var result = await RequireMembershipWithStatusAsync(shopId, userId, permission, cancellationToken);
-        if (!result.IsSuccess)
-        {
-            return result.Error;
-        }
-
-        return ShopOperationPolicy.Allows(result.Value, operation) ? Result.Success() : NotOperational;
-    }
-
-    /// <summary>
     /// Opens a transaction whose first statement locks the shop row <c>FOR SHARE</c> and re-checks the status under that lock,
     /// then returns the scope that owns the transaction. The caller does its writes, saves and commits the scope; a suspension
     /// that commits before the lock is seen (409), one that comes later waits for the commit. The shop row is never updated by
@@ -80,6 +63,7 @@ public sealed class ShopAccess(IAppDbContext db, IShopStatusLock statusLock)
             return allowed.Error;
         }
 
+        // The status lock verifies that this transaction is READ COMMITTED (it fails closed otherwise).
         var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
@@ -90,7 +74,7 @@ public sealed class ShopAccess(IAppDbContext db, IShopStatusLock statusLock)
                 return status is null ? NotFound : NotOperational;
             }
 
-            return new ShopOperationScope(transaction);
+            return new ShopOperationScope(transaction, status.Value);
         }
         catch
         {
@@ -99,7 +83,11 @@ public sealed class ShopAccess(IAppDbContext db, IShopStatusLock statusLock)
         }
     }
 
-    private async Task<Result<ShopStatus>> RequireMembershipWithStatusAsync(Guid shopId, Guid userId, ShopPermission permission, CancellationToken cancellationToken)
+    /// <summary>
+    /// Membership and permission check that returns the shop's current status, for reads whose content depends on it
+    /// (e.g. what an order view may disclose). Not locked: a read needs no ordering against a suspension.
+    /// </summary>
+    public async Task<Result<ShopStatus>> RequireMembershipWithStatusAsync(Guid shopId, Guid userId, ShopPermission permission, CancellationToken cancellationToken)
     {
         var membership = await (
                 from m in db.ShopMembers.AsNoTracking()
@@ -118,8 +106,11 @@ public sealed class ShopAccess(IAppDbContext db, IShopStatusLock statusLock)
 }
 
 /// <summary>A database transaction opened by <see cref="ShopAccess.BeginOperationAsync"/>; disposing without committing rolls it back.</summary>
-public sealed class ShopOperationScope(IDbContextTransaction transaction) : IAsyncDisposable
+public sealed class ShopOperationScope(IDbContextTransaction transaction, ShopStatus status) : IAsyncDisposable
 {
+    /// <summary>The shop's status as read under the shared lock: it cannot change until this scope ends.</summary>
+    public ShopStatus Status { get; } = status;
+
     public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
 
     public ValueTask DisposeAsync() => transaction.DisposeAsync();

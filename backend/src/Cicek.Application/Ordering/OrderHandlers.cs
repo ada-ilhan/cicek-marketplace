@@ -129,14 +129,15 @@ public sealed class GetShopOrderHandler(ShopAccess access, OrderReader reader)
 {
     public async Task<Result<OrderDetailDto>> HandleAsync(Guid shopId, Guid userId, string orderNumber, CancellationToken ct)
     {
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageOrders, ct);
-        if (!allowed.IsSuccess)
+        var membership = await access.RequireMembershipWithStatusAsync(shopId, userId, ShopPermission.ManageOrders, ct);
+        if (!membership.IsSuccess)
         {
-            return allowed.Error;
+            return membership.Error;
         }
 
+        // Owner and staff alike: what the response discloses follows the shop's status, decided here at the response boundary.
         var order = await reader.LoadAsync(orderNumber, ct);
-        return order is null || order.ShopId != shopId ? OrderErrors.NotFound : OrderReader.ToDetail(order, OrderViewer.Shop);
+        return order is null || order.ShopId != shopId ? OrderErrors.NotFound : OrderReader.ToDetail(order, OrderReader.ShopViewer(membership.Value));
     }
 }
 

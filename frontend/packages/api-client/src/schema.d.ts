@@ -1019,7 +1019,7 @@ export interface components {
             total: number;
             /** Format: double */
             refundDue: number;
-            delivery: components["schemas"]["DeliveryDto"];
+            delivery: null | components["schemas"]["DeliveryDto"];
             items: components["schemas"]["OrderItemDto"][];
             history: components["schemas"]["OrderStatusChangeDto"][];
             availableActions: string[];

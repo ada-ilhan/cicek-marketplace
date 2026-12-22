@@ -33,6 +33,7 @@ public static class MediaErrors
 public sealed class UploadShopImageHandler(
     ShopAccess access,
     IAppDbContext db,
+    IShopMediaQuotaLock quotaLock,
     IImageStorage storage,
     IOptions<MediaOptions> options,
     TimeProvider time)
@@ -44,11 +45,17 @@ public sealed class UploadShopImageHandler(
             return MediaErrors.NotConfigured;
         }
 
-        // Early refusal before any bytes are read; the authoritative, locked check follows once the file is buffered.
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageCatalog, ShopOperation.ManageMedia, ct);
-        if (!allowed.IsSuccess)
+        // Early refusal before this handler buffers the file (the HTTP layer has already read the form, up to its transport cap);
+        // the authoritative, locked check follows once the file is buffered.
+        var membership = await access.RequireMembershipWithStatusAsync(shopId, userId, ShopPermission.ManageCatalog, ct);
+        if (!membership.IsSuccess)
         {
-            return allowed.Error;
+            return membership.Error;
+        }
+
+        if (!ShopOperationPolicy.Allows(membership.Value, ShopOperation.ManageMedia))
+        {
+            return ShopAccess.NotOperational;
         }
 
         var max = options.Value.MaxBytes;
@@ -76,7 +83,8 @@ public sealed class UploadShopImageHandler(
             return MediaErrors.UnsupportedType;
         }
 
-        if (await db.MediaImages.CountAsync(m => m.ShopId == shopId, ct) >= options.Value.MaxImagesPerShop)
+        // Early refusal (no storage write for an obviously full shop); the authoritative count follows under the quota lock.
+        if (await db.MediaImages.CountAsync(m => m.ShopId == shopId, ct) >= options.Value.MaxImagesFor(membership.Value))
         {
             return MediaErrors.LimitReached;
         }
@@ -93,11 +101,22 @@ public sealed class UploadShopImageHandler(
             var operation = await access.BeginOperationAsync(shopId, userId, ShopPermission.ManageCatalog, ShopOperation.ManageMedia, ct);
             if (!operation.IsSuccess)
             {
-                await storage.DeleteAsync(image.StorageKey, CancellationToken.None);
+                await RemoveStoredObjectAsync(image.StorageKey);
                 return operation.Error;
             }
 
             scope = operation.Value;
+
+            // Concurrent uploads of one shop take turns here: each sees every earlier upload's committed row in its count.
+            // The quota is the one of the status read under the shop lock (it cannot change while this scope is open).
+            await quotaLock.LockAsync(shopId, ct);
+            if (await db.MediaImages.CountAsync(m => m.ShopId == shopId, ct) >= options.Value.MaxImagesFor(scope.Status))
+            {
+                await scope.DisposeAsync(); // rolls back and releases both locks
+                await RemoveStoredObjectAsync(image.StorageKey);
+                return MediaErrors.LimitReached;
+            }
+
             db.MediaImages.Add(image);
             await db.SaveChangesAsync(ct);
         }
@@ -108,7 +127,7 @@ public sealed class UploadShopImageHandler(
                 await scope.DisposeAsync(); // rolls back
             }
 
-            await storage.DeleteAsync(image.StorageKey, CancellationToken.None);
+            await RemoveStoredObjectAsync(image.StorageKey);
             throw;
         }
 
@@ -120,6 +139,19 @@ public sealed class UploadShopImageHandler(
         }
 
         return new UploadedImageDto(image.Id, image.Url, image.ContentType, image.SizeBytes);
+    }
+
+    /// <summary>Best effort: a storage fault while cleaning up must neither change the answer nor hide the original failure (an orphaned object is harmless).</summary>
+    private async Task RemoveStoredObjectAsync(string key)
+    {
+        try
+        {
+            await storage.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // reconciliation of orphaned objects belongs to the production storage stage
+        }
     }
 }
 

@@ -63,7 +63,8 @@ public sealed record OrderDetailDto(
     decimal Discount,
     decimal Total,
     decimal RefundDue,
-    DeliveryDto Delivery,
+    /// <summary>Null (never placeholder values) for a shop member whose shop may no longer fulfil orders, e.g. while suspended.</summary>
+    DeliveryDto? Delivery,
     IReadOnlyList<OrderItemDto> Items,
     IReadOnlyList<OrderStatusChangeDto> History,
     /// <summary>Actions the viewing party may perform now (e.g. "cancel", "accept").</summary>

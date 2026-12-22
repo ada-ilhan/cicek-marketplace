@@ -174,6 +174,7 @@ export const marketTr = {
     paymentNote:
       "Çevrimiçi ödeme henüz etkin değil. Ödeme, mağaza onayından önce yönetici tarafından elle doğrulanır.",
     deliveryNote: "Teslimat durumunu çiçekçi elle bildirir; kurye takibi değildir.",
+    deliveryHidden: "Bu mağaza şu anda siparişleri işleme alamadığı için teslimat bilgileri gösterilmiyor.",
     cancel: "Siparişi iptal et",
     cancelReason: "İptal nedeni",
     cancelConfirm: "İptal et",
@@ -452,6 +453,7 @@ export const marketEn: MarketMessages = {
     paymentNote:
       "Online payment is not enabled yet. Payment is confirmed manually by an administrator before the florist starts.",
     deliveryNote: "Delivery progress is reported manually by the florist; it is not courier tracking.",
+    deliveryHidden: "Delivery details are not shown because this shop cannot currently process orders.",
     cancel: "Cancel order",
     cancelReason: "Reason for cancellation",
     cancelConfirm: "Cancel order",
