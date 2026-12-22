@@ -209,7 +209,9 @@ test("a sign-out the server could not confirm still ends the session here, and s
   await register(page);
   await context.route("**/api/auth/logout", async (route) => {
     // What the real route does on this answer: the session cookies are removed, then the problem is returned.
-    await context.clearCookies();
+    // Only the session cookies: clearing the language cookie too would switch the page to the market default language.
+    await context.clearCookies({ name: "cicek_at" });
+    await context.clearCookies({ name: "cicek_rt" });
     await route.fulfill({
       status: 503,
       contentType: "application/problem+json",
