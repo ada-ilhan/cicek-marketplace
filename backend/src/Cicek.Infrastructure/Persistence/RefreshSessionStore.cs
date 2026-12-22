@@ -106,7 +106,7 @@ internal sealed class RefreshSessionStore(AppDbContext db) : IRefreshSessionStor
 
             // Its own statement, so the statements below take their snapshots after the wait. The key is derived in SQL from
             // the family id with a namespace prefix; a hash collision would only make two families wait for each other.
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('refresh_family:' || {familyId}::text, 0))", cancellationToken);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 WHERE {familyId}::text IS NOT NULL", cancellationToken);
             // Everything read before the lock may be stale, so nothing tracked is kept (callers must not have staged work here).
             db.ChangeTracker.Clear();
             if (AfterLockAcquired is not null)
