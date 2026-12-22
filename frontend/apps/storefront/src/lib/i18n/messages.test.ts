@@ -115,6 +115,20 @@ describe("message catalogs", () => {
     }
   });
 
+  it.each(locales)(
+    "%s never claims the session was revoked, nor promises that signing in again would end it",
+    (locale) => {
+      // A new sign-in starts a new session family; it does not end the old one, so no wording may suggest it does.
+      const notice = `${catalogs[locale].get("sessionNotice.signOutUnconfirmedTitle")} ${catalogs[locale].get("sessionNotice.signOutUnconfirmed")}`;
+      expect(notice).not.toMatch(
+        /sign in again|log in again|tekrar giriş|yeniden giriş|yenidən daxil|yenidən giriş|has been revoked|iptal edildi|ləğv edildi/i,
+      );
+      expect(catalogs[locale].get("sessionNotice.signOutUnconfirmed")).toMatch(
+        /could not confirm|doğrulayamadı|təsdiq edə bilmədi/i,
+      );
+    },
+  );
+
   it("uses the right Intl locale per language", () => {
     expect(catalogs.az.get("market.intlLocale")).toBe("az-Latn-AZ");
     expect(catalogs.tr.get("market.intlLocale")).toBe("tr-TR");

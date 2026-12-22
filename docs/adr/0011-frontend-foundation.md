@@ -22,3 +22,10 @@
 
 ## Amendment (Stage 3)
 The seller area (shop application, product and order management) is built as `/seller` routes inside `apps/storefront`. It reuses the existing BFF/session and UI instead of duplicating them in a second app. The administrator UI is still planned as `apps/backoffice` (Stage 4); until then, administrator actions are performed through the API (Swagger UI in development).
+
+## Amendment (Stage 8.1c): signing out locally is not the same as a confirmed revocation
+`POST /api/auth/logout` always clears the session cookies of this browser (once the same-origin check has passed), so the device is never left signed in. What it *answers* is separate:
+- **204** – the API confirmed the revocation (2xx), or the cookie value was not a well-formed token (400), so no session can exist for it.
+- **503 `session.logout_unconfirmed`** – the cookies are cleared, but the API did not confirm the revocation (network error, the 5 s upstream timeout, 429, 5xx, or any other status; 401 included, because the anonymous logout endpoint never answers it). The refresh-token family may stay valid on the server until it expires. The response carries no upstream detail.
+- The browser tells the user so, once and in the user's language, without promising that signing in again would end the old session (a new sign-in starts a new session family). If the BFF itself cannot be reached or refuses the request, the cookies are still in place and the UI says the user is still signed in.
+There are no automatic retries and replay detection is unchanged. A "sign out everywhere" path is not part of this stage.

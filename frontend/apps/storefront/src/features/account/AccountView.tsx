@@ -1,13 +1,14 @@
 "use client";
 
 import { ApiError } from "@cicek/api-client";
-import { Button, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
+import { Alert, Button, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authApi, useCurrentUser } from "@/features/auth/api";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { permissionLabel, roleLabel } from "@/lib/labels";
+import { rememberUnconfirmedSignOut } from "@/lib/signout-notice";
 
 /** Account overview with explicit loading, error, empty and success states. */
 export function AccountView() {
@@ -17,6 +18,7 @@ export function AccountView() {
   const queryClient = useQueryClient();
   const { data: user, error, isPending, refetch } = useCurrentUser();
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
 
   const unauthorized = error instanceof ApiError && error.kind === "unauthorized";
   useEffect(() => {
@@ -25,13 +27,23 @@ export function AccountView() {
 
   async function signOut() {
     setSigningOut(true);
+    setSignOutFailed(false);
+    let outcome;
     try {
-      await authApi.logout();
-    } finally {
-      queryClient.clear();
-      router.replace("/");
-      router.refresh();
+      outcome = await authApi.logout();
+    } catch {
+      // The BFF was not reached or refused the request: the cookies are still in place, so the user is still signed in
+      // and must not be shown a signed-out page.
+      setSignOutFailed(true);
+      setSigningOut(false);
+      return;
     }
+
+    // The browser's session is gone either way. Only the server-side revocation can be unconfirmed, and then the user is told.
+    if (outcome === "unconfirmed") rememberUnconfirmedSignOut();
+    queryClient.clear();
+    router.replace("/");
+    router.refresh();
   }
 
   if (isPending || unauthorized) {
@@ -74,7 +86,8 @@ export function AccountView() {
           </ul>
         )}
       </div>
-      <div>
+      <div className="flex flex-col gap-3">
+        {signOutFailed ? <Alert tone="error">{t.signOutFailed}</Alert> : null}
         <Button variant="secondary" onClick={() => void signOut()} loading={signingOut}>
           {t.signOut}
         </Button>
