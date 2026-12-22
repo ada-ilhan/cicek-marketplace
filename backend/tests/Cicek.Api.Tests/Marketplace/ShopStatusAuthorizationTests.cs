@@ -99,7 +99,7 @@ public sealed class ShopStatusAuthorizationTests(ApiTestHost host)
     }
 
     [Fact]
-    public async Task A_suspended_shop_cannot_sell_edit_or_upload_but_can_read_its_status_and_finish_existing_orders()
+    public async Task A_suspended_shop_cannot_sell_edit_or_upload_but_can_read_its_status_and_orders()
     {
         host.SkipIfUnavailable();
         using var owner = await _driver.CustomerAsync();
@@ -134,12 +134,84 @@ public sealed class ShopStatusAuthorizationTests(ApiTestHost host)
         Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/products", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/orders/{orderNumber}", Ct)).StatusCode);
 
-        // OPEN OWNER DECISION: fulfilment of already-paid orders of a suspended shop is deliberately unchanged in this
-        // change (characterization). Whatever the owner decides, administrators can already cancel any order.
-        var accepted = await ReadAsync<OrderDetailDto>(await owner.PostAsync($"/api/v1/my/shops/{shop.Id}/orders/{orderNumber}/accept", null, Ct));
-        Assert.Equal(OrderStatus.Accepted, accepted.Status);
+        // Seller-side order transitions are refused too (see the dedicated test); the administrator can still resolve the order.
+        await AssertDeniedAsync(await owner.PostAsync($"/api/v1/my/shops/{shop.Id}/orders/{orderNumber}/accept", null, Ct));
         var cancelled = await ReadAsync<OrderDetailDto>(await admin.PostAsJsonAsync($"/api/v1/admin/orders/{orderNumber}/cancel", new ReasonRequest("Shop suspended"), Json, Ct));
         Assert.Equal(OrderStatus.Cancelled, cancelled.Status);
+    }
+
+    private async Task<string> PaidOrderAsync(HttpClient customer, Guid productId)
+    {
+        await SetCartItemAsync(customer, productId, 1);
+        var number = (await CheckoutOkAsync(customer)).Orders[0].OrderNumber;
+        await _driver.RecordPaymentAsync(number);
+        return number;
+    }
+
+    private static async Task<OrderStatus> CustomerViewAsync(HttpClient customer, string orderNumber) =>
+        (await ReadAsync<OrderDetailDto>(await customer.GetAsync($"/api/v1/me/orders/{orderNumber}", Ct))).Status;
+
+    [Fact]
+    public async Task A_suspended_shop_performs_no_seller_order_transition_while_customers_and_administrators_keep_their_access()
+    {
+        host.SkipIfUnavailable();
+        using var owner = await _driver.CustomerAsync();
+        using var customer = await _driver.CustomerAsync();
+        using var admin = await _driver.AdminAsync();
+        var shop = await _driver.ActiveShopAsync(owner, Unique("Frozen"));
+        var product = await CreateProductAsync(owner, shop.Id, "Gül", 100m, 10);
+        string Route(string order, string action) => $"/api/v1/my/shops/{shop.Id}/orders/{order}/{action}";
+
+        // One order per workflow stage, so each seller action is refused because of the status and not because of the order state.
+        var paid = await PaidOrderAsync(customer, product.Id);
+        var accepted = await PaidOrderAsync(customer, product.Id);
+        var preparing = await PaidOrderAsync(customer, product.Id);
+        var ready = await PaidOrderAsync(customer, product.Id);
+        var cancellable = await PaidOrderAsync(customer, product.Id);
+        foreach (var number in new[] { accepted, preparing, ready })
+        {
+            await ReadAsync<OrderDetailDto>(await owner.PostAsync(Route(number, "accept"), null, Ct));
+        }
+
+        foreach (var number in new[] { preparing, ready })
+        {
+            await ReadAsync<OrderDetailDto>(await owner.PostAsync(Route(number, "start-preparation"), null, Ct));
+        }
+
+        await ReadAsync<OrderDetailDto>(await owner.PostAsync(Route(ready, "mark-ready"), null, Ct));
+        var stockBefore = (await ReadAsync<ShopProductDto>(await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/products/{product.Id}", Ct))).StockQuantity;
+
+        await AdminActionAsync(admin, shop.Id, "suspend", "Policy review");
+
+        await AssertDeniedAsync(await owner.PostAsync(Route(paid, "accept"), null, Ct));
+        await AssertDeniedAsync(await owner.PostAsJsonAsync(Route(paid, "reject"), new ReasonRequest("Out of flowers"), Json, Ct));
+        await AssertDeniedAsync(await owner.PostAsync(Route(accepted, "start-preparation"), null, Ct));
+        await AssertDeniedAsync(await owner.PostAsync(Route(preparing, "mark-ready"), null, Ct));
+        await AssertDeniedAsync(await owner.PostAsync(Route(ready, "mark-delivered"), null, Ct));
+
+        // Nothing moved, no stock was released, and the customer still sees every order exactly as before.
+        Assert.Equal(OrderStatus.Paid, await CustomerViewAsync(customer, paid));
+        Assert.Equal(OrderStatus.Accepted, await CustomerViewAsync(customer, accepted));
+        Assert.Equal(OrderStatus.Preparing, await CustomerViewAsync(customer, preparing));
+        Assert.Equal(OrderStatus.ReadyForDelivery, await CustomerViewAsync(customer, ready));
+        Assert.Equal(stockBefore, (await ReadAsync<ShopProductDto>(await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/products/{product.Id}", Ct))).StockQuantity);
+        var listed = await ReadAsync<PagedResult<OrderSummaryDto>>(await customer.GetAsync("/api/v1/me/orders", Ct));
+        Assert.Equal(5, listed.Items.Count(o => o.ShopId == shop.Id));
+
+        // The shop still reads its own orders (history and financial records are kept).
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/orders", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/orders/{paid}", Ct)).StatusCode);
+
+        // Administrator intervention is unchanged: an order is cancelled, its stock is released, nothing else is touched.
+        var cancelled = await ReadAsync<OrderDetailDto>(await admin.PostAsJsonAsync($"/api/v1/admin/orders/{paid}/cancel", new ReasonRequest("Shop suspended"), Json, Ct));
+        Assert.Equal(OrderStatus.Cancelled, cancelled.Status);
+        Assert.Equal(stockBefore + 1, (await ReadAsync<ShopProductDto>(await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/products/{product.Id}", Ct))).StockQuantity);
+        Assert.Equal(OrderStatus.Cancelled, await CustomerViewAsync(customer, paid));
+        Assert.Equal(OrderStatus.Accepted, await CustomerViewAsync(customer, accepted));
+
+        // The customer can still cancel their own Paid order of the suspended shop (their right does not depend on the shop).
+        var customerCancelled = await ReadAsync<OrderDetailDto>(await customer.PostAsJsonAsync($"/api/v1/me/orders/{cancellable}/cancel", new ReasonRequest("Changed my mind"), Json, Ct));
+        Assert.Equal(OrderStatus.Cancelled, customerCancelled.Status);
     }
 
     [Fact]

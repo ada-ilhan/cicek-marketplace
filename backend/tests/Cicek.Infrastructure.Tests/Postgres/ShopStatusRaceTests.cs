@@ -2,8 +2,11 @@ using Cicek.Application;
 using Cicek.Application.Abstractions.Persistence;
 using Cicek.Application.Catalog;
 using Cicek.Application.Common;
+using Cicek.Application.Ordering;
 using Cicek.Application.Shops;
 using Cicek.Domain.Catalog;
+using Cicek.Domain.Commissions;
+using Cicek.Domain.Ordering;
 using Cicek.Domain.Shops;
 using Cicek.Infrastructure.Identity;
 using Cicek.Infrastructure.Persistence;
@@ -11,6 +14,7 @@ using Cicek.SharedKernel.Monetary;
 using Cicek.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Cicek.Infrastructure.Tests.Postgres;
 
@@ -275,5 +279,202 @@ public sealed class ShopStatusRaceTests(PostgresTestDatabase database)
         await using var verify = services.CreateAsyncScope();
         Assert.Equal("Status Shop", await verify.ServiceProvider.GetRequiredService<AppDbContext>().Shops.AsNoTracking()
             .Where(s => s.Id == seed.ShopId).Select(s => s.Name).SingleAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_seller_write_behind_a_stuck_suspension_times_out_as_transient_contention_and_writes_nothing()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var seed = await SeedShopAsync(services, 1);
+
+        // An administrator's suspension holds the shop row exclusively and has not committed (the lock is the only thing waited for).
+        await using var admin = services.CreateAsyncScope();
+        var adminDb = admin.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var adminTx = await adminDb.Database.BeginTransactionAsync(Ct);
+        var shop = await adminDb.Shops.Include(s => s.Members).SingleAsync(s => s.Id == seed.ShopId, Ct);
+        shop.Suspend("Policy review", DateTimeOffset.UtcNow);
+        await adminDb.SaveChangesAsync(Ct);
+
+        await using var seller = services.CreateAsyncScope();
+        var sellerDb = seller.ServiceProvider.GetRequiredService<AppDbContext>();
+        var statusLock = new ShopStatusLock(sellerDb) { LockTimeout = TimeSpan.FromMilliseconds(300) };
+        await sellerDb.Database.OpenConnectionAsync(Ct); // one physical connection for the whole test, to inspect it afterwards
+        PostgresException failure;
+        await using (var sellerTx = await sellerDb.Database.BeginTransactionAsync(Ct))
+        {
+            failure = await Assert.ThrowsAsync<PostgresException>(() => statusLock.LockSharedAsync(seed.ShopId, Ct).WaitAsync(Bound, Ct));
+        } // disposing without commit rolls the seller transaction back
+
+        Assert.Equal("55P03", failure.SqlState);
+        Assert.Equal(DatabaseFailureKind.TransientContention, new PostgresErrorClassifier().Classify(failure)?.Kind);
+
+        // Nothing leaked: the setting reverted with the transaction (pooled connection stays clean) and nothing was written.
+        var connection = (NpgsqlConnection)sellerDb.Database.GetDbConnection();
+        await using (var show = new NpgsqlCommand("SELECT current_setting('lock_timeout')", connection))
+        {
+            Assert.Equal("0", await show.ExecuteScalarAsync(Ct));
+        }
+
+        await adminTx.RollbackAsync(Ct);
+        Assert.Equal(ShopStatus.Active, (await ShopStateAsync(services, seed.ShopId)).Status);
+        Assert.Equal(1, await ProductCountAsync(services, seed.ShopId));
+
+        // The shop is usable again straight away.
+        await using var after = services.CreateAsyncScope();
+        var created = await after.ServiceProvider.GetRequiredService<SaveShopProductHandler>().HandleAsync(seed.ShopId, null, seed.OwnerId, NewProduct("After"), Ct);
+        Assert.True(created.IsSuccess);
+    }
+
+    // ---- Seller order transitions ----------------------------------------------------------------------
+
+    private static async Task<string> SeedPaidOrderAsync(ServiceProvider services, Seed seed, int productIndex = 0)
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var line = new PricedLine(seed.ProductIds[productIndex], seed.ShopId, "Güller", new Money(100m, Azn), 1);
+        var quote = OrderPricing.Quote([line], new Money(30m, Azn), _ => CommissionRate.FromBasisPoints(1500)).Orders[0];
+        var checkout = Checkout.Start(seed.OwnerId, Guid.NewGuid().ToString("N"), new Money(130m, Azn), now);
+        var delivery = new DeliveryDetails("Ayşe Yılmaz", "+905550000000", "Moda Cad. 5", "Kadıköy", "İstanbul", "34710", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)), null);
+        var order = Order.Place(OrderNumber.Create(now), checkout.Id, seed.OwnerId, "Status Shop", quote, delivery, now);
+        order.MarkPaid("REF-1", OrderActor.Administrator, seed.OwnerId, now);
+        db.Checkouts.Add(checkout);
+        db.Orders.Add(order);
+        await db.SaveChangesAsync(Ct);
+        return order.OrderNumber;
+    }
+
+    private static async Task<(OrderStatus Status, int Stock)> OrderAndStockAsync(ServiceProvider services, string orderNumber, Guid productId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var status = await db.Orders.AsNoTracking().Where(o => o.OrderNumber == orderNumber).Select(o => o.Status).SingleAsync(Ct);
+        var stock = await db.Products.AsNoTracking().Where(p => p.Id == productId).Select(p => p.StockQuantity).SingleAsync(Ct);
+        return (status, stock);
+    }
+
+    [Theory]
+    [InlineData(ShopOrderAction.Accept)]
+    [InlineData(ShopOrderAction.Reject)]
+    public async Task A_suspension_committed_before_a_seller_order_action_refuses_it_and_changes_nothing(ShopOrderAction action)
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var seed = await SeedShopAsync(services, 1);
+        var orderNumber = await SeedPaidOrderAsync(services, seed);
+        await SuspendAsync(services, seed.ShopId);
+
+        await using var scope = services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<ShopOrderActionHandler>()
+            .HandleAsync(seed.ShopId, seed.OwnerId, orderNumber, action, "Out of flowers", Ct);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("shop.operation_not_allowed", result.Error.Code);
+        Assert.Equal((OrderStatus.Paid, 5), await OrderAndStockAsync(services, orderNumber, seed.ProductIds[0])); // no transition, no stock release
+    }
+
+    [Fact]
+    public async Task A_suspension_waits_for_an_in_flight_order_rejection_and_is_ordered_after_it()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var seed = await SeedShopAsync(services, 1);
+        var orderNumber = await SeedPaidOrderAsync(services, seed);
+        var before = await ShopStateAsync(services, seed.ShopId);
+
+        // The seller's rejection is authorized and applied (order transition and stock release) but not yet committed.
+        await using var seller = services.CreateAsyncScope();
+        var operation = await seller.ServiceProvider.GetRequiredService<ShopAccess>()
+            .BeginOperationAsync(seed.ShopId, seed.OwnerId, ShopPermission.ManageOrders, ShopOperation.FulfilOrders, Ct);
+        Assert.True(operation.IsSuccess);
+        await using var scope = operation.Value;
+        var order = await seller.ServiceProvider.GetRequiredService<OrderReader>().LoadAsync(orderNumber, Ct);
+        await seller.ServiceProvider.GetRequiredService<OrderTransitionRunner>()
+            .RunAsync(order!, o => o.Reject("Out of flowers", seed.OwnerId, DateTimeOffset.UtcNow), null, Ct);
+
+        var suspensionPid = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var suspension = Task.Run(() => SuspendAsync(services, seed.ShopId, suspensionPid), Ct);
+        await WaitUntilBlockedAsync(await suspensionPid.Task.WaitAsync(Bound, Ct));
+        Assert.False(suspension.IsCompleted);
+        Assert.Equal((OrderStatus.Paid, 5), await OrderAndStockAsync(services, orderNumber, seed.ProductIds[0])); // nothing visible before the commit
+
+        await scope.CommitAsync(Ct);
+        await suspension.WaitAsync(Bound, Ct);
+
+        // The rejection is ordered before the suspension: order and stock moved together, and only the suspension touched the shop row.
+        Assert.Equal((OrderStatus.Rejected, 6), await OrderAndStockAsync(services, orderNumber, seed.ProductIds[0]));
+        var after = await ShopStateAsync(services, seed.ShopId);
+        Assert.Equal(ShopStatus.Suspended, after.Status);
+        Assert.Equal(before.Version + 1, after.Version);
+
+        // The next seller action is refused.
+        var second = await SeedPaidOrderAsync(services, seed);
+        await using var next = services.CreateAsyncScope();
+        var late = await next.ServiceProvider.GetRequiredService<ShopOrderActionHandler>()
+            .HandleAsync(seed.ShopId, seed.OwnerId, second, ShopOrderAction.Accept, null, Ct);
+        Assert.Equal("shop.operation_not_allowed", late.Error?.Code);
+    }
+
+    [Fact]
+    public async Task A_seller_order_rejection_a_checkout_reservation_and_a_waiting_suspension_never_deadlock()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var seed = await SeedShopAsync(services, 1);
+        var productId = seed.ProductIds[0];
+        var orderNumber = await SeedPaidOrderAsync(services, seed);
+
+        // A (seller) holds the shared shop lock; C (checkout) holds the product row and the shared shop lock.
+        await using var seller = services.CreateAsyncScope();
+        var sellerDb = seller.ServiceProvider.GetRequiredService<AppDbContext>();
+        var sellerPid = await PostgresSessions.PinSessionAsync(sellerDb, Ct);
+        var operation = await seller.ServiceProvider.GetRequiredService<ShopAccess>()
+            .BeginOperationAsync(seed.ShopId, seed.OwnerId, ShopPermission.ManageOrders, ShopOperation.FulfilOrders, Ct);
+        Assert.True(operation.IsSuccess);
+        await using var sellerScope = operation.Value;
+        var order = await seller.ServiceProvider.GetRequiredService<OrderReader>().LoadAsync(orderNumber, Ct);
+
+        await using var checkout = services.CreateAsyncScope();
+        var checkoutDb = checkout.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var checkoutTx = await checkoutDb.Database.BeginTransactionAsync(Ct);
+        Assert.Equal(StockReservation.Reserved, await checkout.ServiceProvider.GetRequiredService<IProductStock>().TryReserveAsync(productId, 1, 100m, Ct));
+
+        // B (suspension) waits for the shared shop lock.
+        var suspensionPid = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var suspension = Task.Run(() => SuspendAsync(services, seed.ShopId, suspensionPid), Ct);
+        await WaitUntilBlockedAsync(await suspensionPid.Task.WaitAsync(Bound, Ct));
+
+        // A rejects the order: its stock release waits for C's product row lock (C never waits for A or B).
+        var rejection = Task.Run(() => seller.ServiceProvider.GetRequiredService<OrderTransitionRunner>()
+            .RunAsync(order!, o => o.Reject("Out of flowers", seed.OwnerId, DateTimeOffset.UtcNow), null, Ct), Ct);
+        await WaitUntilBlockedAsync(sellerPid);
+
+        try
+        {
+            await checkoutTx.CommitAsync(Ct);
+            await rejection.WaitAsync(Bound, Ct);
+            await sellerScope.CommitAsync(Ct);
+            await suspension.WaitAsync(Bound, Ct);
+        }
+        finally
+        {
+            await SwallowAsync(() => checkoutTx.RollbackAsync(Ct));
+            await SwallowAsync(async () => await sellerScope.DisposeAsync());
+            foreach (var task in new[] { rejection, suspension })
+            {
+                try
+                {
+                    await task.WaitAsync(Bound, Ct);
+                }
+                catch (Exception)
+                {
+                    // the body's own failure is the one worth reporting
+                }
+            }
+        }
+
+        Assert.Equal((OrderStatus.Rejected, 5), await OrderAndStockAsync(services, orderNumber, productId)); // 5 - 1 reserved + 1 released
+        Assert.Equal(ShopStatus.Suspended, (await ShopStateAsync(services, seed.ShopId)).Status);
     }
 }

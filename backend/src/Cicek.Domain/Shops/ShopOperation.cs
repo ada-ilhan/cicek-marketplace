@@ -35,9 +35,10 @@ public static class ShopOperationPolicy
         // Selling work needs an approved shop; Inactive is the owner's own temporary closure and keeps catalogue upkeep.
         ShopOperation.ManageCatalog => status is ShopStatus.Active or ShopStatus.Inactive,
 
-        // Orders only exist for shops that were approved. Fulfilment in Suspended is deliberately unchanged until the owner
-        // decides how existing paid orders of a suspended shop must be treated (administrators can already cancel any order).
-        ShopOperation.FulfilOrders => status is ShopStatus.Active or ShopStatus.Inactive or ShopStatus.Suspended,
+        // Orders only exist for shops that were approved. A suspended shop performs no seller-side order transition at all
+        // (owner decision): existing orders stay as they are and visible to their customers, and administrators resolve them
+        // (cancel / record payment) through their own, unchanged workflow.
+        ShopOperation.FulfilOrders => status is ShopStatus.Active or ShopStatus.Inactive,
 
         _ => false,
     };

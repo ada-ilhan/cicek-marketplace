@@ -36,7 +36,7 @@ public sealed class ShopOperationPolicyTests
         Set(ShopStatus.Rejected, profile: true, media: true, catalog: false, orders: false);
         Set(ShopStatus.Active, profile: true, media: true, catalog: true, orders: true);
         Set(ShopStatus.Inactive, profile: true, media: true, catalog: true, orders: true);
-        Set(ShopStatus.Suspended, profile: false, media: false, catalog: false, orders: true); // orders: open owner decision, unchanged
+        Set(ShopStatus.Suspended, profile: false, media: false, catalog: false, orders: false);
         return matrix;
     }
 

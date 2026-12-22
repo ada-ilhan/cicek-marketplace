@@ -26,7 +26,9 @@ public sealed class OrderTransitionRunner(IAppDbContext db, IProductStock stock)
 {
     public async Task RunAsync(Order order, Action<Order> transition, AuditEntry? audit, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Joins a transaction the caller already opened (seller actions lock the shop row first, see ShopAccess.BeginOperationAsync);
+        // the caller then owns the commit. Otherwise the runner owns its own transaction.
+        await using var owned = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         transition(order);
         if (order.ReleasesStock)
         {
@@ -43,7 +45,10 @@ public sealed class OrderTransitionRunner(IAppDbContext db, IProductStock stock)
         }
 
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if (owned is not null)
+        {
+            await owned.CommitAsync(ct);
+        }
     }
 }
 
@@ -140,14 +145,16 @@ public sealed class ShopOrderActionHandler(ShopAccess access, OrderReader reader
     public async Task<Result<OrderDetailDto>> HandleAsync(
         Guid shopId, Guid userId, string orderNumber, ShopOrderAction action, string? reason, CancellationToken ct)
     {
-        // Status-gated (not locked): a shop that can have orders was approved once, and an order's own transitions are
-        // serialised by its row version. How a Suspended shop's existing orders are treated is an open owner decision.
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageOrders, ShopOperation.FulfilOrders, ct);
-        if (!allowed.IsSuccess)
+        // The shop row is share-locked for the whole transition (status re-checked under the lock), so a suspension either
+        // commits first (409, nothing written) or waits for this commit. The order is loaded after the lock, and the order's
+        // own concurrent changes are still serialised by its row version.
+        var operation = await access.BeginOperationAsync(shopId, userId, ShopPermission.ManageOrders, ShopOperation.FulfilOrders, ct);
+        if (!operation.IsSuccess)
         {
-            return allowed.Error;
+            return operation.Error;
         }
 
+        await using var scope = operation.Value;
         var order = await reader.LoadAsync(orderNumber, ct);
         if (order is null || order.ShopId != shopId)
         {
@@ -166,6 +173,7 @@ public sealed class ShopOrderActionHandler(ShopAccess access, OrderReader reader
         };
 
         await runner.RunAsync(order, transition, null, ct);
+        await scope.CommitAsync(ct);
         return OrderReader.ToDetail(order, OrderViewer.Shop);
     }
 }

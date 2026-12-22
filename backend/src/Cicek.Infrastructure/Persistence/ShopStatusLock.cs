@@ -17,6 +17,18 @@ namespace Cicek.Infrastructure.Persistence;
 /// </summary>
 internal sealed class ShopStatusLock(AppDbContext db) : IShopStatusLock
 {
+    /// <summary>
+    /// Longest any lock wait of the seller transaction may take (it is transaction-local, so it also bounds the product and
+    /// order rows the same transaction writes afterwards). The holders it can wait for are an administrator's one-row
+    /// suspension and a checkout's reservation, both of which finish in milliseconds; five seconds is far above that and well
+    /// below the 30 s command timeout, which would otherwise end the wait as a cancellation (SQLSTATE 57014, reported as an
+    /// outage). Expiry is SQLSTATE 55P03, classified as transient contention (503 "busy", retry advised); the transaction is
+    /// rolled back by its scope, nothing is written, and nothing is retried automatically.
+    /// </summary>
+    internal static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(5);
+
+    internal TimeSpan LockTimeout { get; init; } = DefaultLockTimeout;
+
     public async Task<ShopStatus?> LockSharedAsync(Guid shopId, CancellationToken cancellationToken)
     {
         var shops = StoreTable.Of<Shop>(db);
@@ -25,6 +37,14 @@ internal sealed class ShopStatusLock(AppDbContext db) : IShopStatusLock
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         var transaction = db.Database.CurrentTransaction?.GetDbTransaction() as NpgsqlTransaction
             ?? throw new InvalidOperationException("The shop status lock requires an open transaction; the lock is held until it ends.");
+
+        // is_local = true: reverts at the end of this transaction, so no pooled connection keeps it and no global setting changes.
+        await using (var timeout = new NpgsqlCommand("SELECT set_config('lock_timeout', @ms, true)", connection, transaction))
+        {
+            timeout.Parameters.AddWithValue("ms", ((long)LockTimeout.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await timeout.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("id", shopId);
         // The status column stores the enum name (as the check constraint and ProductStock assume). An unknown value is
