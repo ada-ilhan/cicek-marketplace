@@ -33,6 +33,31 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// Used in the finally block of a test that parks checkouts on gates: after the gates are opened it waits (bounded) for the
+    /// checkouts to end, so a failing assertion never leaves a request blocked on a lock while its scope is disposed. A regression
+    /// then fails the test promptly instead of hanging the cleanup.
+    /// </summary>
+    private static async Task DrainAsync(params Task?[] checkouts)
+    {
+        foreach (var checkout in checkouts)
+        {
+            if (checkout is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                await checkout.WaitAsync(Bound);
+            }
+            catch (Exception)
+            {
+                // The body's own failure is the one worth reporting; this only makes sure nothing is left running.
+            }
+        }
+    }
+
     private ServiceProvider AppServices(TimeProvider clock) =>
         PostgresTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration(), services =>
         {
@@ -160,22 +185,31 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var (bAtGate, releaseB) = PauseBeforeReserve(b.Stock);
         var aTask = a.CheckoutAsync(customerId, key);
         var bTask = b.CheckoutAsync(customerId, key);
-        await Task.WhenAll(aAtGate, bAtGate).WaitAsync(Bound, Ct);
+        try
+        {
+            await Task.WhenAll(aAtGate, bAtGate).WaitAsync(Bound, Ct);
 
-        releaseA.SetResult();
-        var aResult = await aTask.WaitAsync(Bound, Ct); // A places the order and commits
-        releaseB.SetResult();
-        var bResult = await bTask.WaitAsync(Bound, Ct); // B loses at the unique index (stock left) or at the reservation (no stock left)
+            releaseA.SetResult();
+            var aResult = await aTask.WaitAsync(Bound, Ct); // A places the order and commits
+            releaseB.SetResult();
+            var bResult = await bTask.WaitAsync(Bound, Ct); // B loses at the unique index (stock left) or at the reservation (no stock left)
 
-        Assert.True(aResult.IsSuccess, aResult.Error?.Code);
-        Assert.True(bResult.IsSuccess, bResult.Error?.Code);
-        Assert.False(aResult.Value.Replayed);
-        Assert.True(bResult.Value.Replayed);
-        Assert.Equal(aResult.Value.CheckoutId, bResult.Value.CheckoutId);
-        Assert.Equal(aResult.Value.Orders.Select(o => o.OrderNumber), bResult.Value.Orders.Select(o => o.OrderNumber));
-        Assert.Equal(loserReservation, Assert.Single(b.Stock.Reservations).Result); // proves which path the loser took
-        Assert.Equal(finalStock, await StockOfAsync(services, productId)); // the loser's reservation was rolled back
-        Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+            Assert.True(aResult.IsSuccess, aResult.Error?.Code);
+            Assert.True(bResult.IsSuccess, bResult.Error?.Code);
+            Assert.False(aResult.Value.Replayed);
+            Assert.True(bResult.Value.Replayed);
+            Assert.Equal(aResult.Value.CheckoutId, bResult.Value.CheckoutId);
+            Assert.Equal(aResult.Value.Orders.Select(o => o.OrderNumber), bResult.Value.Orders.Select(o => o.OrderNumber));
+            Assert.Equal(loserReservation, Assert.Single(b.Stock.Reservations).Result); // proves which path the loser took
+            Assert.Equal(finalStock, await StockOfAsync(services, productId)); // the loser's reservation was rolled back
+            Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+        }
+        finally
+        {
+            releaseA.TrySetResult();
+            releaseB.TrySetResult();
+            await DrainAsync(aTask, bTask);
+        }
     }
 
     [Fact]
@@ -198,23 +232,33 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             aHolds.TrySetResult(); // the stock row is now locked by A's open transaction
             await releaseA.Task.WaitAsync(Bound, Ct);
         };
-        var aTask = a.CheckoutAsync(customerId, key);
-        await aHolds.Task.WaitAsync(Bound, Ct);
+        Task<Result<CheckoutResultDto>>? aTask = null;
+        Task<Result<CheckoutResultDto>>? bTask = null;
+        try
+        {
+            aTask = a.CheckoutAsync(customerId, key);
+            await aHolds.Task.WaitAsync(Bound, Ct);
 
-        var bTask = b.CheckoutAsync(customerId, key); // finds no checkout yet (A has not committed) and queues on the row
-        await database.WaitUntilBlockedAsync(b.Pid, Ct);
-        Assert.False(bTask.IsCompleted);
+            bTask = b.CheckoutAsync(customerId, key); // finds no checkout yet (A has not committed) and queues on the row
+            await database.WaitUntilBlockedAsync(b.Pid, Ct);
+            Assert.False(bTask.IsCompleted);
 
-        releaseA.SetResult();
-        var aResult = await aTask.WaitAsync(Bound, Ct);
-        var bResult = await bTask.WaitAsync(Bound, Ct);
+            releaseA.SetResult();
+            var aResult = await aTask.WaitAsync(Bound, Ct);
+            var bResult = await bTask.WaitAsync(Bound, Ct);
 
-        Assert.False(aResult.Value.Replayed);
-        Assert.True(bResult.Value.Replayed);
-        Assert.Equal(aResult.Value.CheckoutId, bResult.Value.CheckoutId);
-        Assert.Equal(StockReservation.Reserved, Assert.Single(b.Stock.Reservations).Result); // B did reserve, then lost at the unique index
-        Assert.Equal(9, await StockOfAsync(services, productId));
-        Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+            Assert.False(aResult.Value.Replayed);
+            Assert.True(bResult.Value.Replayed);
+            Assert.Equal(aResult.Value.CheckoutId, bResult.Value.CheckoutId);
+            Assert.Equal(StockReservation.Reserved, Assert.Single(b.Stock.Reservations).Result); // B did reserve, then lost at the unique index
+            Assert.Equal(9, await StockOfAsync(services, productId));
+            Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+        }
+        finally
+        {
+            releaseA.TrySetResult();
+            await DrainAsync(aTask, bTask);
+        }
     }
 
     [Fact]
@@ -256,24 +300,34 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             return Task.CompletedTask;
         };
 
-        var aTask = a.CheckoutAsync(customerA, Guid.NewGuid().ToString());
-        await aHolds.Task.WaitAsync(Bound, Ct);
-        var bTask = b.CheckoutAsync(customerB, Guid.NewGuid().ToString());
+        Task<Result<CheckoutResultDto>>? aTask = null;
+        Task<Result<CheckoutResultDto>>? bTask = null;
+        try
+        {
+            aTask = a.CheckoutAsync(customerA, Guid.NewGuid().ToString());
+            await aHolds.Task.WaitAsync(Bound, Ct);
+            bTask = b.CheckoutAsync(customerB, Guid.NewGuid().ToString());
 
-        // B has the opposite cart order, yet it must go for the same first row as A, and therefore wait for it.
-        Assert.Equal(low, await bFirst.Task.WaitAsync(Bound, Ct));
-        await database.WaitUntilBlockedAsync(b.Pid, Ct);
+            // B has the opposite cart order, yet it must go for the same first row as A, and therefore wait for it.
+            Assert.Equal(low, await bFirst.Task.WaitAsync(Bound, Ct));
+            await database.WaitUntilBlockedAsync(b.Pid, Ct);
 
-        releaseA.SetResult();
-        var aResult = await aTask.WaitAsync(Bound, Ct);
-        var bResult = await bTask.WaitAsync(Bound, Ct);
+            releaseA.SetResult();
+            var aResult = await aTask.WaitAsync(Bound, Ct);
+            var bResult = await bTask.WaitAsync(Bound, Ct);
 
-        Assert.True(aResult.IsSuccess, aResult.Error?.Code);
-        Assert.True(bResult.IsSuccess, bResult.Error?.Code);
-        Assert.Equal([low, high], a.Stock.Reservations.Select(r => r.ProductId));
-        Assert.Equal([low, high], b.Stock.Reservations.Select(r => r.ProductId));
-        Assert.Equal(8, await StockOfAsync(services, low));
-        Assert.Equal(8, await StockOfAsync(services, high));
+            Assert.True(aResult.IsSuccess, aResult.Error?.Code);
+            Assert.True(bResult.IsSuccess, bResult.Error?.Code);
+            Assert.Equal([low, high], a.Stock.Reservations.Select(r => r.ProductId));
+            Assert.Equal([low, high], b.Stock.Reservations.Select(r => r.ProductId));
+            Assert.Equal(8, await StockOfAsync(services, low));
+            Assert.Equal(8, await StockOfAsync(services, high));
+        }
+        finally
+        {
+            releaseA.TrySetResult();
+            await DrainAsync(aTask, bTask);
+        }
     }
 
     public enum LaterLineFailure
