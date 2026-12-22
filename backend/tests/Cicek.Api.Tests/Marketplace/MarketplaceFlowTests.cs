@@ -373,10 +373,22 @@ public sealed class MarketplaceFlowTests(ApiTestHost host)
         using var customer = await _driver.CustomerAsync();
         var shop = await ReadAsync<ShopManagementDto>(await owner.PostAsJsonAsync("/api/v1/shops", Profile($"Pending {Guid.NewGuid():N}"), Json, Ct), HttpStatusCode.Created);
         Assert.Equal(ShopStatus.PendingApproval, shop.Status);
-        var product = await CreateProductAsync(owner, shop.Id, "Erken Ürün", 10m, 5);
+
+        // Stronger than before: a pending shop could once prepare products that were merely not public; its catalogue work
+        // is now refused outright (shop status policy), so nothing of a pending shop can reach customers.
+        var attempt = await owner.PostAsJsonAsync($"/api/v1/my/shops/{shop.Id}/products", Product("Erken Ürün", 10m, 5), Json, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, attempt.StatusCode);
+        Assert.Equal("shop.operation_not_allowed", await ProblemCodeAsync(attempt));
 
         using var anonymous = host.CreateClient();
         Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync($"/api/v1/shops/{shop.Slug}", Ct)).StatusCode);
+
+        // The public/cart invariants are still proven for a product that exists in a shop that is not (or no longer) active.
+        using var activeOwner = await _driver.CustomerAsync();
+        using var admin = await _driver.AdminAsync();
+        var active = await _driver.ActiveShopAsync(activeOwner, $"Later {Guid.NewGuid():N}");
+        var product = await CreateProductAsync(activeOwner, active.Id, "Erken Ürün", 10m, 5);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/admin/shops/{active.Id}/suspend", new SuspendShopRequest("Review"), Json, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync($"/api/v1/products/{product.Id}", Ct)).StatusCode);
         Assert.Equal("cart.product_unavailable", await ProblemCodeAsync(await SetCartItemAsync(customer, product.Id, 1)));
     }

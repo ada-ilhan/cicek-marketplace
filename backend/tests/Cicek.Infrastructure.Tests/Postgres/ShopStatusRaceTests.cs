@@ -268,7 +268,7 @@ public sealed class ShopStatusRaceTests(PostgresTestDatabase database)
         await SuspendAsync(services, seed.ShopId);
 
         loaded.Value.UpdateProfile(new ShopProfile("Edited", "", "s@example.com", "+905551112233", "Cad. 1", "Kadıköy", "İstanbul", ""), DateTimeOffset.UtcNow);
-        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => ownerDb.SaveChangesAsync(Ct));
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => ((IAppDbContext)ownerDb).SaveChangesAsync(Ct));
 
         var state = await ShopStateAsync(services, seed.ShopId);
         Assert.Equal(ShopStatus.Suspended, state.Status);
