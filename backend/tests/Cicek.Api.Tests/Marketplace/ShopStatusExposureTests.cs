@@ -7,9 +7,6 @@ using Cicek.Application.Ordering;
 using Cicek.Application.Shops;
 using Cicek.Domain.Ordering;
 using Cicek.Domain.Shops;
-using Cicek.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using static Cicek.Api.Tests.Marketplace.MarketplaceDriver;
 
 namespace Cicek.Api.Tests.Marketplace;
@@ -52,14 +49,7 @@ public sealed class ShopStatusExposureTests(ApiTestHost host)
                 await ReadAsync<ShopManagementDto>(await admin.PostAsJsonAsync($"/api/v1/admin/shops/{shopId}/suspend", new SuspendShopRequest("Policy review"), Json, Ct));
                 break;
             default:
-                await using (var scope = host.Factory!.Services.CreateAsyncScope())
-                {
-                    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    var shop = await db.Shops.SingleAsync(s => s.Id == shopId, Ct);
-                    db.Entry(shop).Property(nameof(Shop.Status)).CurrentValue = status;
-                    await db.SaveChangesAsync(Ct);
-                }
-
+                await _driver.ForceStatusAsync(shopId, status);
                 break;
         }
     }
@@ -129,8 +119,12 @@ public sealed class ShopStatusExposureTests(ApiTestHost host)
         // Seller operation eligibility follows the shop operation policy: reading stays possible, selling work does not.
         var mine = await owner.GetAsync($"/api/v1/my/shops/{shop.Id}/orders/{orderNumber}", Ct);
         Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
-        var accept = await owner.PostAsync($"/api/v1/my/shops/{shop.Id}/orders/{orderNumber}/accept", null, Ct);
+        var sellerView = await ReadAsync<OrderDetailDto>(mine);
         var mayFulfil = ShopOperationPolicy.Allows(status, ShopOperation.FulfilOrders);
+        // Customer delivery details and the actions follow the same rule for every status, not only for a suspension.
+        Assert.Equal(mayFulfil, sellerView.Delivery is not null);
+        Assert.Equal(mayFulfil, sellerView.AvailableActions.Count > 0);
+        var accept = await owner.PostAsync($"/api/v1/my/shops/{shop.Id}/orders/{orderNumber}/accept", null, Ct);
         Assert.Equal(mayFulfil ? HttpStatusCode.OK : HttpStatusCode.Conflict, accept.StatusCode);
         if (!mayFulfil)
         {

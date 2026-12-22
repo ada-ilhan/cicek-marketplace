@@ -440,6 +440,7 @@ public sealed class MarketplaceFlowTests(ApiTestHost host)
         checkout.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         var result = await ReadAsync<CheckoutResultDto>(await customer.SendAsync(checkout, Ct));
         var order = await ReadAsync<OrderDetailDto>(await customer.GetAsync($"/api/v1/me/orders/{result.Orders[0].OrderNumber}", Ct));
+        Assert.NotNull(order.Delivery); // the customer always sees their own delivery details
         Assert.Null(order.Delivery.PostalCode);
         Assert.Null(order.Delivery.GiftMessage);
     }
