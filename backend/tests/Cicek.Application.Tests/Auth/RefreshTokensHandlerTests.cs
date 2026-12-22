@@ -16,6 +16,9 @@ public sealed class RefreshTokensHandlerTests
     private readonly FakeUserAccounts _accounts = new();
     private readonly IOptions<RefreshTokenOptions> _options = Options.Create(new RefreshTokenOptions());
 
+    public RefreshTokensHandlerTests() =>
+        _store.RotateHead = head => head.Rotate(RefreshTokenSecrets.Generate().Hash, _time.GetUtcNow(), _options.Value.TokenLifetime);
+
     private RefreshTokensHandler CreateHandler() =>
         new(_store, _accounts, new AuthSessionIssuer(new FakeTokenIssuer(), _store, _time, _options), _time, _options, NullLogger<RefreshTokensHandler>.Instance);
 
@@ -149,6 +152,53 @@ public sealed class RefreshTokensHandlerTests
         Assert.Contains(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.LoggedOut);
     }
 
+    [Fact]
+    public async Task A_replay_whose_revocation_conflicts_twice_still_revokes_the_whole_family()
+    {
+        var original = await LoginAsync(_accounts.Add(Roles.Customer));
+        await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None); // original is now consumed
+        _store.InjectedRotations = 2; // the head is rotated between reading the family and writing it, twice in a row
+
+        var replay = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, replay.Error);
+        Assert.Equal(4, _store.Sessions.Count); // original, its successor and the two injected successors
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+        Assert.Equal(3, _store.ListCalls);
+    }
+
+    [Fact]
+    public async Task A_revocation_that_conflicts_on_every_attempt_is_bounded_fails_closed_and_is_completed_by_the_next_replay()
+    {
+        var original = await LoginAsync(_accounts.Add(Roles.Customer));
+        await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+        _store.InjectedRotations = 100;
+
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None));
+
+        Assert.Equal(RefreshFamilyRevocation.MaxAttempts, _store.ListCalls); // bounded: no unbounded retry
+        Assert.Contains(_store.Sessions, s => s.RevokedAt is null); // fails closed, never reported as success
+
+        _store.InjectedRotations = 0;
+        var secondReplay = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, secondReplay.Error);
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+    }
+
+    [Fact]
+    public async Task A_logout_whose_revocation_conflicts_twice_still_revokes_every_successor()
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer));
+        _store.InjectedRotations = 2;
+
+        await new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand(token), CancellationToken.None);
+
+        Assert.Equal(3, _store.Sessions.Count);
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+    }
+
     private sealed class FakeTokenIssuer : IAccessTokenIssuer
     {
         public AccessToken Issue(UserAccount account) => new($"access-{account.Id}", DateTimeOffset.MaxValue);
@@ -189,12 +239,27 @@ public sealed class RefreshTokensHandlerTests
 
         public Action? BeforeNextConflict { get; set; }
 
+        /// <summary>Number of upcoming reads after which another request rotates the family's head (making the next save conflict).</summary>
+        public int InjectedRotations { get; set; }
+
+        public int ListCalls { get; private set; }
+
+        public Func<RefreshSession, RefreshSession>? RotateHead { get; set; }
+
         public Task<RefreshSession?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken) =>
             Task.FromResult(Sessions.SingleOrDefault(s => s.TokenHash == tokenHash));
 
         public Task<IReadOnlyList<RefreshSession>> ListUnrevokedInFamilyAsync(Guid familyId, CancellationToken cancellationToken)
         {
             var snapshot = Sessions.Where(s => s.FamilyId == familyId && s.RevokedAt is null).ToList();
+            ListCalls++;
+            if (InjectedRotations > 0 && snapshot.Count > 0)
+            {
+                InjectedRotations--;
+                Sessions.Add(RotateHead!(snapshot[^1]));
+                FailNextSaveWithConcurrencyConflict = true;
+            }
+
             var hook = AfterNextList;
             AfterNextList = null;
             hook?.Invoke();

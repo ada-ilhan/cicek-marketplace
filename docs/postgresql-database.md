@@ -144,3 +144,14 @@ The fixture takes a cross-process lock, drops and recreates the schema `cicek` (
 - Financial and audit records are never hard-deleted ([ARCHITECTURE](ARCHITECTURE.md) §3); retention periods per market remain an open question.
 - Rollback to the Oracle-based revision means checking out the `oracle-final` tag with the preserved Oracle database and volumes; no data flows back from PostgreSQL.
 - Image pinning (immutable digests) and production reproducibility of the database image are Stage 8.4 considerations; local and CI stacks intentionally follow the floating `postgres:18` tag.
+
+## 8. Deferred production considerations
+
+These are intentionally not part of the migration and must be settled before any production deployment:
+
+- **TLS:** use SslMode=VerifyFull with a trusted CA against the production server (local and CI stacks use Disable).
+- **Images:** pin database and application images by immutable digest.
+- **Access:** restrict network and role access to the production database (for example revoke `CONNECT` on unused databases, limit the migrator role to deployment time).
+- **Backups:** validate backup and point-in-time recovery with a real restore test.
+- **Connection pooling:** if PgBouncer is introduced, verify compatibility with the ole startup option used by the migrator.
+- **Staging:** run a full-stack verification in a production-like staging environment.

@@ -1,5 +1,6 @@
 using Cicek.Application.Abstractions.Identity;
 using Cicek.Domain.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace Cicek.Application.Auth;
 
@@ -7,7 +8,7 @@ namespace Cicek.Application.Auth;
 /// Revokes every unrevoked session in the presented token's family. Always succeeds so that the
 /// response does not reveal whether a token was valid.
 /// </summary>
-public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider timeProvider)
+public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider timeProvider, ILogger<LogoutHandler>? logger = null)
 {
     public async Task HandleAsync(LogoutCommand command, CancellationToken cancellationToken)
     {
@@ -17,6 +18,6 @@ public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider ti
             return;
         }
 
-        await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.LoggedOut, timeProvider.GetUtcNow(), cancellationToken);
+        await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.LoggedOut, timeProvider.GetUtcNow(), cancellationToken, logger);
     }
 }

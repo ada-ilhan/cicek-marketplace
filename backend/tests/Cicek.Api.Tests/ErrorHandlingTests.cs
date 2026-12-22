@@ -99,14 +99,53 @@ public sealed class ErrorHandlingTests : IClassFixture<ErrorHandlingTests.Factor
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
+    [Fact]
+    public async Task A_null_character_in_the_query_string_is_a_validation_problem_not_a_server_error()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/products?q=ro%00se&page=1", Ct);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("U+0000", json.RootElement.GetProperty("errors").GetProperty("query.q")[0].GetString(), StringComparison.Ordinal);
+        Assert.True(json.RootElement.TryGetProperty("traceId", out _));
+    }
+
+    [Fact]
+    public async Task A_null_character_in_a_request_body_names_the_field_in_the_validation_problem()
+    {
+        using var client = _factory.CreateClient();
+        using var body = new StringContent("""{"email":"a\u0000b@example.com","password":"correct-horse-battery"}""", System.Text.Encoding.UTF8, "application/json");
+
+        var response = await client.PostAsync("/api/v1/auth/login", body, Ct);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = json.RootElement.GetProperty("errors");
+        Assert.Contains("U+0000", errors.GetProperty("email")[0].GetString(), StringComparison.Ordinal);
+        Assert.False(errors.TryGetProperty("password", out _));
+    }
+
+    [Fact]
+    public async Task Azerbaijani_text_in_the_query_string_is_not_treated_as_a_null_character()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/products?q=%C9%99h%C9%99d%20%C3%87i%C3%A7%C9%99k%20%C4%B0", Ct);
+
+        Assert.NotEqual(HttpStatusCode.BadRequest, response.StatusCode); // it reaches the handler (and the unreachable database)
+    }
+
     /// <summary>API host with a non-functional database and a throwing test endpoint appended to the pipeline.</summary>
     public sealed class Factory : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
-            builder.UseSetting("Database:DataSource", "localhost:1599/NONE");
-            builder.UseSetting("Database:UserId", "NOBODY");
+            builder.UseSetting("Database:Host", "localhost");
+            builder.UseSetting("Database:Port", "1599");
             builder.UseSetting("Database:Password", "unused");
             builder.UseSetting("Auth:Jwt:SigningKey", ApiTestHost.SigningKey);
             builder.ConfigureTestServices(services =>

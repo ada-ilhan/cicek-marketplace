@@ -37,7 +37,7 @@ public sealed class RefreshTokensHandler(
                     "Refresh token reuse detected for user {UserId}, family {FamilyId}; revoking family.",
                     session.UserId,
                     session.FamilyId);
-                await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.ReuseDetected, now, cancellationToken);
+                await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.ReuseDetected, now, cancellationToken, logger);
                 return AuthErrors.InvalidRefreshToken;
             case RefreshSessionState.Expired:
             case RefreshSessionState.Revoked:
@@ -51,7 +51,7 @@ public sealed class RefreshTokensHandler(
         var account = await accounts.FindByIdAsync(session.UserId, cancellationToken);
         if (account is null || account.IsLockedOut)
         {
-            await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.AdministrativeAction, now, cancellationToken);
+            await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.AdministrativeAction, now, cancellationToken, logger);
             return AuthErrors.InvalidRefreshToken;
         }
 

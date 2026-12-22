@@ -1,5 +1,7 @@
 # Flower Delivery Marketplace — Architecture & Implementation Plan
 
+> **Database status:** the active database was migrated from Oracle to **PostgreSQL 18** in Stage 8.1c. Oracle-specific descriptions in this document are historical. See [postgresql-database.md](postgresql-database.md) for the current database guide.
+
 | Stage | Status | Date |
 |---|---|---|
 | 1. Architecture | Presented 2026-10-02. No explicit sign-off was recorded; Stage 2 proceeded on the stakeholder's instruction. The essential business questions in §7 are still open. | 2026-10-02 |

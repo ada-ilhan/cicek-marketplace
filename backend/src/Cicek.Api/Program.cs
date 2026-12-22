@@ -144,6 +144,7 @@ app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+app.UseMiddleware<NullCharacterMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
