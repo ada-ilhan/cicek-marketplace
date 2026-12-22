@@ -107,18 +107,18 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
 
         await using var scopeA = services.CreateAsyncScope();
         await using var scopeB = services.CreateAsyncScope();
-        var storeA = scopeA.ServiceProvider.GetRequiredService<IRefreshSessionStore>();
-        var storeB = scopeB.ServiceProvider.GetRequiredService<IRefreshSessionStore>();
+        var dbA = scopeA.ServiceProvider.GetRequiredService<AppDbContext>();
+        var dbB = scopeB.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        // Both requests read the same version before either writes.
-        var sessionA = await storeA.FindByTokenHashAsync(hash, Ct);
-        var sessionB = await storeB.FindByTokenHashAsync(hash, Ct);
-        storeA.Add(sessionA!.Rotate(RandomHash(), Now.AddMinutes(1), TimeSpan.FromDays(1)));
-        storeB.Add(sessionB!.Rotate(RandomHash(), Now.AddMinutes(1), TimeSpan.FromDays(1)));
+        // The optimistic row-version token is the second line of defence behind the per-family lock (which the store takes):
+        // two writers that both read the same version cannot both commit, whatever path they use.
+        var sessionA = await dbA.RefreshSessions.SingleAsync(s => s.TokenHash == hash, Ct);
+        var sessionB = await dbB.RefreshSessions.SingleAsync(s => s.TokenHash == hash, Ct);
+        dbA.RefreshSessions.Add(sessionA.Rotate(RandomHash(), Now.AddMinutes(1), TimeSpan.FromDays(1)));
+        dbB.RefreshSessions.Add(sessionB.Rotate(RandomHash(), Now.AddMinutes(1), TimeSpan.FromDays(1)));
 
-        await storeA.SaveChangesAsync(Ct);
-        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => storeB.SaveChangesAsync(Ct));
-
+        await dbA.SaveChangesAsync(Ct);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => dbB.SaveChangesAsync(Ct));
         await using var verify = services.CreateAsyncScope();
         var family = await verify.ServiceProvider.GetRequiredService<AppDbContext>().RefreshSessions
             .Where(s => s.FamilyId == sessionA.FamilyId).ToListAsync(Ct);
