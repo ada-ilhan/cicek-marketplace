@@ -100,7 +100,7 @@ internal sealed class RefreshSessionStore(AppDbContext db) : IRefreshSessionStor
         {
             // The isolation level is explicit: a snapshot taken before the lock wait (REPEATABLE READ and above) would miss
             // what the previous holder committed, which is exactly the race this lock exists to close.
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
             var timeout = ((long)LockTimeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
             await db.Database.ExecuteSqlAsync($"SELECT set_config('lock_timeout', {timeout}, true)", cancellationToken);
 
