@@ -210,23 +210,32 @@ export function OrderDetailPanel({ order, actions }: { order: OrderDetail; actio
         </Card>
         <Card>
           <h2 className="mb-3 font-semibold">{t.orders.delivery}</h2>
-          <address className="text-sm not-italic">
-            <strong>{order.delivery.recipientName}</strong>
-            <br />
-            {order.delivery.recipientPhone}
-            <br />
-            {order.delivery.addressLine}
-            <br />
-            {order.delivery.district}, {order.delivery.city} {order.delivery.postalCode ?? ""}
-          </address>
-          <p className="mt-2 text-sm">
-            {t.orders.deliveryDate}: <strong>{formatDate(order.delivery.deliveryDate, t.intlLocale)}</strong>
-          </p>
-          {order.delivery.giftMessage ? (
-            <blockquote className="mt-3 border-l-4 border-brand-200 pl-3 text-sm italic">
-              {order.delivery.giftMessage}
-            </blockquote>
-          ) : null}
+          {order.delivery ? (
+            <>
+              <address className="text-sm not-italic">
+                <strong>{order.delivery.recipientName}</strong>
+                <br />
+                {order.delivery.recipientPhone}
+                <br />
+                {order.delivery.addressLine}
+                <br />
+                {order.delivery.district}, {order.delivery.city} {order.delivery.postalCode ?? ""}
+              </address>
+              <p className="mt-2 text-sm">
+                {t.orders.deliveryDate}:{" "}
+                <strong>{formatDate(order.delivery.deliveryDate, t.intlLocale)}</strong>
+              </p>
+              {order.delivery.giftMessage ? (
+                <blockquote className="mt-3 border-l-4 border-brand-200 pl-3 text-sm italic">
+                  {order.delivery.giftMessage}
+                </blockquote>
+              ) : null}
+            </>
+          ) : (
+            <p className="text-sm text-ink-600" data-testid="delivery-hidden">
+              {t.orders.deliveryHidden}
+            </p>
+          )}
         </Card>
       </div>
 

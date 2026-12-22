@@ -33,6 +33,7 @@ public static class MediaErrors
 public sealed class UploadShopImageHandler(
     ShopAccess access,
     IAppDbContext db,
+    IShopMediaQuotaLock quotaLock,
     IImageStorage storage,
     IOptions<MediaOptions> options,
     TimeProvider time)
@@ -44,10 +45,17 @@ public sealed class UploadShopImageHandler(
             return MediaErrors.NotConfigured;
         }
 
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageCatalog, ct);
-        if (!allowed.IsSuccess)
+        // Early refusal before this handler buffers the file (the HTTP layer has already read the form, up to its transport cap);
+        // the authoritative, locked check follows once the file is buffered.
+        var membership = await access.RequireMembershipWithStatusAsync(shopId, userId, ShopPermission.ManageCatalog, ct);
+        if (!membership.IsSuccess)
         {
-            return allowed.Error;
+            return membership.Error;
+        }
+
+        if (!ShopOperationPolicy.Allows(membership.Value, ShopOperation.ManageMedia))
+        {
+            return ShopAccess.NotOperational;
         }
 
         var max = options.Value.MaxBytes;
@@ -75,26 +83,75 @@ public sealed class UploadShopImageHandler(
             return MediaErrors.UnsupportedType;
         }
 
-        if (await db.MediaImages.CountAsync(m => m.ShopId == shopId, ct) >= options.Value.MaxImagesPerShop)
+        // Early refusal (no storage write for an obviously full shop); the authoritative count follows under the quota lock.
+        if (await db.MediaImages.CountAsync(m => m.ShopId == shopId, ct) >= options.Value.MaxImagesFor(membership.Value))
         {
             return MediaErrors.LimitReached;
         }
 
+        // The bytes go to storage first, outside any transaction: the shared shop lock is never held across slow client or
+        // storage I/O (that would let a slow backend delay an administrator's suspension). Only the metadata write is ordered
+        // against the status; if it is refused or fails, the stored object is removed again.
         var image = MediaImage.Create(shopId, type, buffer.Length, userId, time.GetUtcNow());
         buffer.Position = 0;
         await storage.SaveAsync(image.StorageKey, buffer, image.ContentType, ct);
+        ShopOperationScope? scope = null;
         try
         {
+            var operation = await access.BeginOperationAsync(shopId, userId, ShopPermission.ManageCatalog, ShopOperation.ManageMedia, ct);
+            if (!operation.IsSuccess)
+            {
+                await RemoveStoredObjectAsync(image.StorageKey);
+                return operation.Error;
+            }
+
+            scope = operation.Value;
+
+            // Concurrent uploads of one shop take turns here: each sees every earlier upload's committed row in its count.
+            // The quota is the one of the status read under the shop lock (it cannot change while this scope is open).
+            await quotaLock.LockAsync(shopId, ct);
+            if (await db.MediaImages.CountAsync(m => m.ShopId == shopId, ct) >= options.Value.MaxImagesFor(scope.Status))
+            {
+                await scope.DisposeAsync(); // rolls back and releases both locks
+                await RemoveStoredObjectAsync(image.StorageKey);
+                return MediaErrors.LimitReached;
+            }
+
             db.MediaImages.Add(image);
             await db.SaveChangesAsync(ct);
         }
         catch
         {
-            await storage.DeleteAsync(image.StorageKey, CancellationToken.None);
+            if (scope is not null)
+            {
+                await scope.DisposeAsync(); // rolls back
+            }
+
+            await RemoveStoredObjectAsync(image.StorageKey);
             throw;
         }
 
+        // The commit is outside the cleanup above: if its outcome is unknown the object is kept (an orphaned file is
+        // harmless; deleting the bytes of a row that did commit would leave a dangling image).
+        await using (scope)
+        {
+            await scope.CommitAsync(ct);
+        }
+
         return new UploadedImageDto(image.Id, image.Url, image.ContentType, image.SizeBytes);
+    }
+
+    /// <summary>Best effort: a storage fault while cleaning up must neither change the answer nor hide the original failure (an orphaned object is harmless).</summary>
+    private async Task RemoveStoredObjectAsync(string key)
+    {
+        try
+        {
+            await storage.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // reconciliation of orphaned objects belongs to the production storage stage
+        }
     }
 }
 

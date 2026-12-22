@@ -195,11 +195,14 @@ public sealed class SaveShopProductHandler(
 {
     public async Task<Result<ShopProductDto>> HandleAsync(Guid shopId, Guid? productId, Guid userId, ProductUpsertRequest request, CancellationToken ct)
     {
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageCatalog, ct);
-        if (!allowed.IsSuccess)
+        // Status is checked under a shared shop lock held until commit, so a suspension cannot slip in between check and write.
+        var operation = await access.BeginOperationAsync(shopId, userId, ShopPermission.ManageCatalog, ShopOperation.ManageCatalog, ct);
+        if (!operation.IsSuccess)
         {
-            return allowed.Error;
+            return operation.Error;
         }
+
+        await using var scope = operation.Value;
 
         // An uploaded platform image may only be used by the shop that owns it.
         var imageCheck = await media.ValidateAsync(shopId, (request.Images ?? []).Select(i => i.Url), ct);
@@ -256,6 +259,7 @@ public sealed class SaveShopProductHandler(
         }
 
         await db.SaveChangesAsync(ct);
+        await scope.CommitAsync(ct);
         return product.ToShopDto(db.GetVersion(product));
     }
 }
@@ -264,11 +268,13 @@ public sealed class SetShopProductStatusHandler(ShopAccess access, IAppDbContext
 {
     public async Task<Result<ShopProductDto>> HandleAsync(Guid shopId, Guid productId, Guid userId, bool active, CancellationToken ct)
     {
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageCatalog, ct);
-        if (!allowed.IsSuccess)
+        var operation = await access.BeginOperationAsync(shopId, userId, ShopPermission.ManageCatalog, ShopOperation.ManageCatalog, ct);
+        if (!operation.IsSuccess)
         {
-            return allowed.Error;
+            return operation.Error;
         }
+
+        await using var scope = operation.Value;
 
         var product = await db.Products.Include(p => p.Images).SingleOrDefaultAsync(p => p.Id == productId && p.ShopId == shopId, ct);
         if (product is null)
@@ -286,6 +292,7 @@ public sealed class SetShopProductStatusHandler(ShopAccess access, IAppDbContext
         }
 
         await db.SaveChangesAsync(ct);
+        await scope.CommitAsync(ct);
         return product.ToShopDto(db.GetVersion(product));
     }
 }

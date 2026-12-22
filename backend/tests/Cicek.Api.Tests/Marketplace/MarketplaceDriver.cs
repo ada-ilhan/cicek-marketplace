@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Cicek.Application.Authorization;
@@ -8,6 +9,10 @@ using Cicek.Application.Carts;
 using Cicek.Application.Catalog;
 using Cicek.Application.Ordering;
 using Cicek.Application.Shops;
+using Cicek.Domain.Shops;
+using Cicek.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cicek.Api.Tests.Marketplace;
 
@@ -31,6 +36,41 @@ internal sealed class MarketplaceDriver(ApiTestHost host)
     public Task<HttpClient> CustomerAsync() => ClientAsync(Roles.Customer);
 
     public Task<HttpClient> AdminAsync() => ClientAsync(Roles.Administrator);
+
+    /// <summary>
+    /// A customer account that is a Staff member of the shop. The product has no staff-management API yet, so the membership row
+    /// is created directly through the domain type's own (internal) constructor: test data only, no production bypass.
+    /// </summary>
+    public async Task<HttpClient> StaffAsync(Guid shopId)
+    {
+        var session = await host.SignInAsUserWithRolesAsync(Roles.Customer);
+        await using (var scope = host.Factory!.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var member = (ShopMember)Activator.CreateInstance(
+                typeof(ShopMember), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+                [shopId, session.User.Id, ShopMemberRole.Staff, DateTimeOffset.UtcNow], null)!;
+            db.ShopMembers.Add(member);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        return client;
+    }
+
+    /// <summary>
+    /// Test fixture: writes a shop status that the API itself can no longer produce (a pending or rejected shop that already has
+    /// products or images, i.e. data from before the status policy). Production code has no such path.
+    /// </summary>
+    public async Task ForceStatusAsync(Guid shopId, ShopStatus status)
+    {
+        await using var scope = host.Factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var shop = await db.Shops.SingleAsync(s => s.Id == shopId, Ct);
+        db.Entry(shop).Property(nameof(Shop.Status)).CurrentValue = status;
+        await db.SaveChangesAsync(Ct);
+    }
 
     public static DateOnly Tomorrow()
     {

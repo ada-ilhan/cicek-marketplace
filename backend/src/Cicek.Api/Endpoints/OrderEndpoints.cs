@@ -47,7 +47,7 @@ internal static class OrderEndpoints
             .WithSummary("Creates one PendingPayment order per shop from the cart. Requires an Idempotency-Key header; repeating the request returns the original result (replayed=true).")
             .Produces<CheckoutResultDto>().ProducesProblem(StatusCodes.Status409Conflict);
 
-        var mine = api.MapGroup("/me/orders").WithTags("Customer: Orders").RequireAuthorization();
+        var mine = api.MapGroup("/me/orders").WithTags("Customer: Orders").RequireAuthorization().NoStore();
 
         mine.MapGet("", async (OrderStatus? status, [AsParameters] PagingParameters paging, ClaimsPrincipal user, ListCustomerOrdersHandler handler, CancellationToken ct) =>
                 Results.Ok(await handler.HandleAsync(user.RequiredUserId(), status, paging.ToPageRequest(), ct)))
@@ -64,7 +64,7 @@ internal static class OrderEndpoints
             .WithName("CancelMyOrder").WithSummary("Allowed until the shop accepts the order; stock is released.")
             .Produces<OrderDetailDto>().ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        var admin = api.MapGroup("/admin/orders").WithTags("Admin: Orders");
+        var admin = api.MapGroup("/admin/orders").WithTags("Admin: Orders").NoStore();
 
         admin.MapGet("", async (OrderStatus? status, Guid? shopId, [AsParameters] PagingParameters paging, ListOrdersForAdminHandler handler, CancellationToken ct) =>
                 Results.Ok(await handler.HandleAsync(status, shopId, paging.ToPageRequest(), ct)))

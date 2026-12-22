@@ -90,7 +90,7 @@ internal static class ShopEndpoints
             .WithName("DeactivateMyShopProduct").WithSummary("Withdraws the product; it can no longer be bought.").Produces<ShopProductDto>();
 
         // ---- Orders -------------------------------------------------------------------------------
-        var orders = mine.MapGroup("/{shopId:guid}/orders").WithTags("Seller: Orders");
+        var orders = mine.MapGroup("/{shopId:guid}/orders").WithTags("Seller: Orders").NoStore();
 
         orders.MapGet("", async (Guid shopId, OrderStatus? status, [AsParameters] PagingParameters paging, ClaimsPrincipal user,
                     ListShopOrdersHandler handler, CancellationToken ct) =>

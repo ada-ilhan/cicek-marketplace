@@ -208,6 +208,8 @@ public sealed class Shop : Entity
         UpdatedAt = now;
     }
 
+    public bool Allows(ShopOperation operation) => ShopOperationPolicy.Allows(Status, operation);
+
     public bool HasPermission(Guid userId, ShopPermission permission) =>
         _members.Exists(m => m.UserId == userId && ShopRolePermissions.Allows(m.Role, permission));
 
