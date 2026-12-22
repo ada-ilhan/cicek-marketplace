@@ -116,7 +116,7 @@ public sealed class PlaceCheckoutHandler(
 
         // Stock rows are locked in a stable (product id) order, so two checkouts that share products in opposite cart order
         // queue behind each other instead of deadlocking (PostgreSQL would abort one of them with 40P01).
-        foreach (var line in lines.OrderBy(l => l.ProductId))
+        foreach (var line in lines)
         {
             var reservation = await stock.TryReserveAsync(line.ProductId, line.Quantity, line.UnitPrice, ct);
             if (reservation != StockReservation.Reserved)
