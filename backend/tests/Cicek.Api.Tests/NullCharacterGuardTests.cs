@@ -39,4 +39,16 @@ public sealed class NullCharacterGuardTests
 
         Assert.Equal(["recipientName", "giftMessage"], NullCharacterGuard.FindIn(request));
     }
+
+    [Fact]
+    public void Input_nested_too_deeply_to_inspect_is_refused_instead_of_passed_unchecked()
+    {
+        object nested = "harmless";
+        for (var i = 0; i < 10; i++)
+        {
+            nested = new List<object> { nested };
+        }
+
+        Assert.NotEmpty(NullCharacterGuard.FindIn(nested));
+    }
 }

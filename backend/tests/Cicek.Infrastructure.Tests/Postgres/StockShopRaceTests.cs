@@ -23,7 +23,7 @@ public sealed class StockShopRaceTests(PostgresTestDatabase database)
 {
     private static readonly Guid RosesCategory = new("0199d6a0-0000-7000-8000-000000000011");
     private static readonly Currency Azn = Currency.FromCode("AZN");
-    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Bound = PostgresSessions.Bound;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -57,47 +57,15 @@ public sealed class StockShopRaceTests(PostgresTestDatabase database)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.OpenConnectionAsync(Ct); // one session for the whole operation, so its pid can be observed
-        backendPid?.SetResult(await BackendPidAsync(db));
+        backendPid?.SetResult(await BackendPidAsync(db)); // pins one session for the whole operation, so its pid can be observed
         var shop = await db.Shops.Include(s => s.Members).SingleAsync(s => s.Id == shopId, Ct);
         shop.Deactivate(DateTimeOffset.UtcNow);
         await db.SaveChangesAsync(Ct);
     }
 
-    private static async Task<int> BackendPidAsync(AppDbContext db) =>
-        (await db.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").ToListAsync(Ct)).Single();
+    private static Task<int> BackendPidAsync(AppDbContext db) => PostgresSessions.PinSessionAsync(db, Ct);
 
-    private async Task WaitUntilBlockedAsync(int pid)
-    {
-        await using var observer = new NpgsqlConnection(database.RequiredSettings.OwnerConnectionString());
-        await observer.OpenAsync(Ct);
-        var deadline = DateTime.UtcNow + Bound;
-        while (DateTime.UtcNow < deadline)
-        {
-            await using var command = new NpgsqlCommand("SELECT count(*) FROM pg_catalog.pg_locks WHERE pid = @pid AND NOT granted", observer);
-            command.Parameters.AddWithValue("pid", pid);
-            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(20, Ct);
-        }
-
-        Assert.Fail($"Session {pid} never blocked on a lock within {Bound}.");
-    }
-
-    /// <summary>A session that locks the product row (as a competing checkout would) and holds the lock until released.</summary>
-    private async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldProductLockAsync(Guid productId)
-    {
-        var connection = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());
-        await connection.OpenAsync(Ct);
-        var transaction = await connection.BeginTransactionAsync(Ct);
-        await using var command = new NpgsqlCommand("UPDATE cicek.cat_products SET stock_quantity = stock_quantity WHERE id = @id", connection, transaction);
-        command.Parameters.AddWithValue("id", productId);
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
-        return (connection, transaction);
-    }
+    private Task WaitUntilBlockedAsync(int pid) => database.WaitUntilBlockedAsync(pid, Ct);
 
     [Fact]
     public async Task A_suspension_committed_while_the_reservation_waits_for_the_product_lock_refuses_the_reservation()
@@ -106,7 +74,7 @@ public sealed class StockShopRaceTests(PostgresTestDatabase database)
         await using var services = AppServices();
         var (shopId, products) = await SeedShopAsync(services, 1);
         var productId = products[0];
-        var (holder, holding) = await HoldProductLockAsync(productId);
+        var (holder, holding) = await database.HoldProductLockAsync(productId, 0, Ct);
         await using var _ = holder;
 
         await using var scope = services.CreateAsyncScope();

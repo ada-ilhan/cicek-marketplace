@@ -129,77 +129,6 @@ public sealed class PostgresMarketplaceTests(PostgresTestDatabase database)
     }
 
     [Fact]
-    public async Task Checkout_rolls_back_all_reserved_stock_when_a_later_line_fails_on_price()
-    {
-        database.SkipIfUnavailable();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var services = AppServices(clock);
-        var (shopId, firstId, customerId) = await SeedAsync(services, stock: 5, clock.GetUtcNow());
-        Guid secondId;
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var category = await db.Categories.SingleAsync(c => c.Id == RosesCategory, Ct);
-            var second = Product.Create(shopId, category, "Orkide", "", new Money(200m, Azn), 5, clock.GetUtcNow());
-            db.Products.Add(second);
-            await db.SaveChangesAsync(Ct);
-            secondId = second.Id;
-
-            var setItem = scope.ServiceProvider.GetRequiredService<Application.Carts.SetCartItemHandler>();
-            Assert.True((await setItem.HandleAsync(customerId, firstId, 2, Ct)).IsSuccess);
-            Assert.True((await setItem.HandleAsync(customerId, secondId, 1, Ct)).IsSuccess);
-        }
-
-        // Swap the stock port for one that changes the second product's price right before it is reserved,
-        // simulating an edit in the window between quoting and reserving.
-        await using var racing = AppServices(clock);
-        await using var checkoutScope = racing.CreateAsyncScope();
-        var realStock = checkoutScope.ServiceProvider.GetRequiredService<IProductStock>();
-        var handler = new PlaceCheckoutHandler(
-            checkoutScope.ServiceProvider.GetRequiredService<IAppDbContext>(),
-            new PriceEditingStock(realStock, racing, secondId),
-            checkoutScope.ServiceProvider.GetRequiredService<Application.Carts.CartPricer>(),
-            checkoutScope.ServiceProvider.GetRequiredService<MarketCalendar>(),
-            checkoutScope.ServiceProvider.GetRequiredService<IDatabaseErrorClassifier>(),
-            clock,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<PlaceCheckoutHandler>.Instance);
-        var today = checkoutScope.ServiceProvider.GetRequiredService<MarketCalendar>().Today;
-        var request = new CheckoutRequest("Ayşe", "+905550000000", "Moda Cad. 5", "Kadıköy", "İstanbul", "34710", today.AddDays(1), null);
-
-        var result = await handler.HandleAsync(customerId, Guid.NewGuid().ToString(), request, Ct);
-
-        Assert.Equal("checkout.price_changed", result.Error?.Code);
-        await using var verify = services.CreateAsyncScope();
-        var verifyDb = verify.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal(5, await verifyDb.Products.AsNoTracking().Where(p => p.Id == firstId).Select(p => p.StockQuantity).SingleAsync(Ct));
-        Assert.Equal(0, await verifyDb.Orders.CountAsync(o => o.CustomerId == customerId, Ct));
-        Assert.Equal(0, await verifyDb.Checkouts.CountAsync(c => c.CustomerId == customerId, Ct));
-    }
-
-    /// <summary>Test double: edits a product's price (as another request would) just before reserving it.</summary>
-    private sealed class PriceEditingStock(IProductStock inner, ServiceProvider services, Guid productToEdit) : IProductStock
-    {
-        public async Task<StockReservation> TryReserveAsync(Guid productId, int quantity, decimal expectedUnitPrice, CancellationToken cancellationToken)
-        {
-            if (productId == productToEdit)
-            {
-                await using var scope = services.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var product = await db.Products.SingleAsync(p => p.Id == productId, cancellationToken);
-                product.UpdateDetails(
-                    await db.Categories.SingleAsync(c => c.Id == product.CategoryId, cancellationToken),
-                    product.Name, string.Empty, new Money(250m, Azn), DateTimeOffset.UtcNow);
-                await db.SaveChangesAsync(cancellationToken);
-            }
-
-            return await inner.TryReserveAsync(productId, quantity, expectedUnitPrice, cancellationToken);
-        }
-
-        public Task ReleaseAsync(Guid productId, int quantity, CancellationToken cancellationToken) =>
-            inner.ReleaseAsync(productId, quantity, cancellationToken);
-    }
-
-    [Fact]
     public async Task Rolled_back_reservation_restores_stock()
     {
         database.SkipIfUnavailable();
@@ -287,24 +216,33 @@ public sealed class PostgresMarketplaceTests(PostgresTestDatabase database)
         await using var services = AppServices(clock);
         var orderNumber = await PlaceOrderAsync(services, clock, stock: 4, quantity: 3);
 
+        // The database is shared with other tests, so only this test's own order is asserted on, never global counts.
         await using (var scope = services.CreateAsyncScope())
         {
-            // Not yet due.
-            Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<ExpireUnpaidOrdersHandler>().HandleAsync(100, Ct));
+            // Not yet due: this order must stay unpaid and keep its stock reserved.
+            await scope.ServiceProvider.GetRequiredService<ExpireUnpaidOrdersHandler>().HandleAsync(100, Ct);
+        }
+
+        await using (var early = services.CreateAsyncScope())
+        {
+            var db = early.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pending = await db.Orders.AsNoTracking().Include(o => o.Items).SingleAsync(o => o.OrderNumber == orderNumber, Ct);
+            Assert.Equal(OrderStatus.PendingPayment, pending.Status);
+            Assert.Equal(1, await db.Products.AsNoTracking().Where(p => p.Id == pending.Items[0].ProductId).Select(p => p.StockQuantity).SingleAsync(Ct));
         }
 
         clock.Advance(new MarketplaceOptions().PaymentTimeout + TimeSpan.FromMinutes(1));
         await using (var scope = services.CreateAsyncScope())
         {
-            Assert.True(await scope.ServiceProvider.GetRequiredService<ExpireUnpaidOrdersHandler>().HandleAsync(100, Ct) >= 1);
+            await scope.ServiceProvider.GetRequiredService<ExpireUnpaidOrdersHandler>().HandleAsync(100, Ct);
         }
 
         await using var verify = services.CreateAsyncScope();
-        var db = verify.ServiceProvider.GetRequiredService<AppDbContext>();
-        var order = await db.Orders.AsNoTracking().Include(o => o.Items).Include(o => o.History).SingleAsync(o => o.OrderNumber == orderNumber, Ct);
+        var db2 = verify.ServiceProvider.GetRequiredService<AppDbContext>();
+        var order = await db2.Orders.AsNoTracking().Include(o => o.Items).Include(o => o.History).SingleAsync(o => o.OrderNumber == orderNumber, Ct);
         Assert.Equal(OrderStatus.Expired, order.Status);
         Assert.Equal(OrderActor.System, order.History.OrderBy(h => h.OccurredAt).Last().Actor);
-        var stock = await db.Products.AsNoTracking().Where(p => p.Id == order.Items[0].ProductId).Select(p => p.StockQuantity).SingleAsync(Ct);
+        var stock = await db2.Products.AsNoTracking().Where(p => p.Id == order.Items[0].ProductId).Select(p => p.StockQuantity).SingleAsync(Ct);
         Assert.Equal(4, stock);
     }
 

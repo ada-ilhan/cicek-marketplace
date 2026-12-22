@@ -69,6 +69,52 @@ public sealed class PostgresDeploymentTests(PostgresTestDatabase database)
     }
 
     [Fact]
+    public async Task The_baseline_seeds_every_reference_category_with_its_name_and_hierarchy()
+    {
+        database.SkipIfUnavailable();
+
+        var categories = await QueryOwnerAsync("SELECT name || '|' || slug || '|' || COALESCE(parent_id::text, '') FROM cicek.cat_categories ORDER BY id");
+
+        Assert.Equal(
+            [
+                "Çiçəklər|cicekler|",
+                "Hədiyyələr|hediyeler|",
+                "Qızılgüllər|guller|0199d6a0-0000-7000-8000-000000000001",
+                "Orxideyalar|orkideler|0199d6a0-0000-7000-8000-000000000001",
+                "Buketlər|buketler|0199d6a0-0000-7000-8000-000000000001",
+                "Qabda çiçəklər|saksi-cicekleri|0199d6a0-0000-7000-8000-000000000001",
+                "Şokoladlar|cikolatalar|0199d6a0-0000-7000-8000-000000000002",
+                "Hədiyyə səbətləri|hediye-sepetleri|0199d6a0-0000-7000-8000-000000000002",
+                "Yumşaq oyuncaqlar|pelus-oyuncaklar|0199d6a0-0000-7000-8000-000000000002",
+            ],
+            categories);
+    }
+
+    [Fact]
+    public async Task Running_the_deployment_again_never_overwrites_a_category_name_an_administrator_changed()
+    {
+        // The invariant the removed Oracle data-migration test protected: seed data is inserted once and never reset.
+        database.SkipIfUnavailable();
+        const string seeded = "Yumşaq oyuncaqlar";
+        const string edited = "Administrator edited name";
+        const string id = "0199d6a0-0000-7000-8000-000000000023";
+        await ExecuteOwnerAsync($"UPDATE cicek.cat_categories SET name = '{edited}' WHERE id = '{id}'");
+        try
+        {
+            await using var services = PostgresTestDatabase.CreateServices(database.RequiredSettings.OwnerConfiguration());
+            await using var scope = services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DatabaseDeployment>().DeployAsync(database.RequiredSettings.RuntimeRole, Ct);
+
+            Assert.Equal([edited], await QueryOwnerAsync($"SELECT name FROM cicek.cat_categories WHERE id = '{id}'"));
+            Assert.Equal(["9"], await QueryOwnerAsync("SELECT count(*)::text FROM cicek.cat_categories"));
+        }
+        finally
+        {
+            await ExecuteOwnerAsync($"UPDATE cicek.cat_categories SET name = '{seeded}' WHERE id = '{id}'");
+        }
+    }
+
+    [Fact]
     public async Task Deployment_refuses_to_run_without_the_owner_role()
     {
         database.SkipIfUnavailable();

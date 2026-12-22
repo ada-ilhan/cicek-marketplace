@@ -43,7 +43,13 @@ internal static class NullCharacterGuard
                 }
 
                 return;
-            case IEnumerable items when depth < MaxDepth:
+            case IEnumerable items:
+                if (depth >= MaxDepth)
+                {
+                    found.Add(path); // too deep to inspect: refuse rather than let it through unchecked
+                    return;
+                }
+
                 var index = 0;
                 foreach (var item in items)
                 {
@@ -54,8 +60,14 @@ internal static class NullCharacterGuard
         }
 
         var type = value.GetType();
-        if (depth >= MaxDepth || type.Namespace?.StartsWith("Cicek.", StringComparison.Ordinal) != true)
+        if (type.Namespace?.StartsWith("Cicek.", StringComparison.Ordinal) != true)
         {
+            return;
+        }
+
+        if (depth >= MaxDepth)
+        {
+            found.Add(path);
             return;
         }
 
