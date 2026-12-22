@@ -2,18 +2,26 @@
 import { NextRequest } from "next/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Answer = { status: number; body?: unknown } | { throws: Error };
+type Answer = { status: number; body?: unknown } | { throws: Error } | { hang: true };
 
 let answer: Answer = { status: 204 };
-let calls: { path: string; body: string }[] = [];
+let calls: { path: string; body: string; headers: Headers }[] = [];
 
 async function fakeApi(target: Request | URL | string, init?: RequestInit): Promise<Response> {
   const request = target instanceof Request ? target : new Request(target, init);
   calls.push({
     path: new URL(request.url).pathname,
     body: await request.clone().text(),
+    headers: request.headers,
   });
   if ("throws" in answer) throw answer.throws;
+  if ("hang" in answer) {
+    // An API that never answers: only the request's own signal can end the wait.
+    return new Promise<Response>((_, reject) => {
+      if (request.signal.aborted) reject(request.signal.reason);
+      request.signal.addEventListener("abort", () => reject(request.signal.reason));
+    });
+  }
   return answer.status === 204
     ? new Response(null, { status: 204 })
     : Response.json(answer.body ?? {}, { status: answer.status });
@@ -110,6 +118,7 @@ describe("POST /api/auth/logout", () => {
       const response = await signOut(BOTH);
 
       await expectUnconfirmed(response);
+      expect(calls).toHaveLength(1); // no retry
     },
   );
 
@@ -122,15 +131,31 @@ describe("POST /api/auth/logout", () => {
     const response = await signOut(BOTH);
 
     await expectUnconfirmed(response);
+    expect(calls).toHaveLength(1); // no retry
   });
 
-  it("bounds the wait for the API", async () => {
-    const timeout = vi.spyOn(AbortSignal, "timeout");
+  it("ends the wait for a hung API after the bound and reports the revocation as unconfirmed", async () => {
+    answer = { hang: true };
+    // The bound itself is the real AbortSignal.timeout(5000); here it is replaced by a signal that has already fired.
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")));
 
-    await signOut(BOTH);
+    const response = await signOut(BOTH);
 
     expect(timeout).toHaveBeenCalledWith(5_000);
+    await expectUnconfirmed(response);
+    expect(calls).toHaveLength(1);
     timeout.mockRestore();
+  });
+
+  it("sends the API only the token in the body, never the browser's cookies or an authorization header", async () => {
+    await signOut(BOTH);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.headers.get("cookie")).toBeNull();
+    expect(calls[0]!.headers.get("authorization")).toBeNull();
+    expect(calls[0]!.body).toBe(JSON.stringify({ refreshToken: "refresh-secret" }));
   });
 });
 
