@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace Cicek.Infrastructure.Persistence;
 
 /// <summary>
-/// Reports database reachability once at startup, in the background. The API keeps running when Oracle is
+/// Reports database reachability once at startup, in the background. The API keeps running when PostgreSQL is
 /// down (liveness stays green, readiness is red) so orchestrators do not enter a restart loop; the log line
 /// tells operators exactly what to check.
 /// </summary>
@@ -21,15 +21,15 @@ internal sealed class DatabaseStartupCheck(
         await using var scope = scopes.CreateAsyncScope();
         var probe = scope.ServiceProvider.GetRequiredService<IDatabaseStatusProbe>();
         var status = await probe.GetStatusAsync(stoppingToken);
-        var dataSource = options.Value.DataSource;
+        var endpoint = options.Value.Endpoint;
 
         if (!status.IsReachable)
         {
             logger.LogError(
-                "Oracle database at {DataSource} is unreachable ({OracleError}). The API is running but /health/ready " +
-                "will report Unhealthy. Check Database__DataSource, Database__UserId, Database__Password and that the " +
-                "database service and listener are running.",
-                dataSource,
+                "PostgreSQL database at {Endpoint} is unreachable ({Failure}). The API is running but /health/ready " +
+                "will report Unhealthy. Check Database__Host, Database__Port, Database__Database, Database__Username, " +
+                "Database__Password and that the database server is running.",
+                endpoint,
                 status.FailureCode);
             return;
         }
@@ -37,16 +37,16 @@ internal sealed class DatabaseStartupCheck(
         if (status.PendingMigrations.Count > 0)
         {
             logger.LogWarning(
-                "Oracle database at {DataSource} has {PendingCount} pending migration(s): {Pending}. Run the DbMigrator.",
-                dataSource,
+                "PostgreSQL database at {Endpoint} has {PendingCount} pending migration(s): {Pending}. Run the DbMigrator.",
+                endpoint,
                 status.PendingMigrations.Count,
                 string.Join(", ", status.PendingMigrations));
             return;
         }
 
         logger.LogInformation(
-            "Oracle database at {DataSource} reachable; {AppliedCount} migration(s) applied, latest {Latest}.",
-            dataSource,
+            "PostgreSQL database at {Endpoint} reachable; {AppliedCount} migration(s) applied, latest {Latest}.",
+            endpoint,
             status.AppliedMigrationCount,
             status.LatestAppliedMigration);
     }

@@ -12,7 +12,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Cicek.Api.Tests;
 
-/// <summary>Role/permission matrix and token handling through the real HTTP pipeline (Oracle-backed).</summary>
+/// <summary>Role/permission matrix and token handling through the real HTTP pipeline (PostgreSQL-backed).</summary>
 [Collection(ApiCollection.Name)]
 public sealed class AuthorizationTests(ApiTestHost host)
 {

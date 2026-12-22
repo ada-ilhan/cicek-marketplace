@@ -8,7 +8,7 @@ using static Cicek.Api.Tests.Marketplace.MarketplaceDriver;
 
 namespace Cicek.Api.Tests.Marketplace;
 
-/// <summary>Image upload: content-based validation, ownership, storage outside Oracle and public delivery.</summary>
+/// <summary>Image upload: content-based validation, ownership, storage outside the database and public delivery.</summary>
 [Collection(ApiCollection.Name)]
 public sealed class MediaTests(ApiTestHost host)
 {

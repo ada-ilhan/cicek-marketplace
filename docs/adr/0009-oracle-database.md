@@ -1,6 +1,6 @@
 # ADR-0009: Oracle Database with Oracle.EntityFrameworkCore
 
-**Status:** Accepted (stakeholder requirement, Stage 2) — supersedes the PostgreSQL choice in ADR-0002.
+**Status:** Accepted (stakeholder requirement, Stage 2) — supersedes the PostgreSQL choice in ADR-0002. **Superseded in Stage 8.1c:** the database is PostgreSQL 18 again; see [docs/postgresql-database.md](../postgresql-database.md). Kept as the historical record of the Oracle era (tag `oracle-final`).
 
 ## Context
 The stakeholder mandated Oracle Database with PL/SQL where justified. No PostgreSQL code, migrations or data existed when the switch was made, so nothing had to be migrated.

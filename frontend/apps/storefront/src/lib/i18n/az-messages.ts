@@ -79,6 +79,13 @@ export const azMessages: Messages = {
     retry: "Yenidən cəhd et",
     reference: "Dəstək istinadı",
     signOut: "Çıxış",
+    signOutFailed: "Çıxış alınmadı və sessiyanız hələ də açıqdır. Yenidən cəhd edin.",
+  },
+  sessionNotice: {
+    signOutUnconfirmedTitle: "Bu cihazda sessiyanız bağlandı",
+    signOutUnconfirmed:
+      "Server sessiyanızın başa çatdırıldığını təsdiq edə bilmədi. Bu cihazdakı giriş məlumatları silindi, lakin serverdəki sessiya müddəti bitənə qədər qüvvədə qala bilər. Hesabınızdan icazəsiz istifadə olunduğundan şübhələnirsinizsə, dəstək komandası ilə əlaqə saxlayın.",
+    dismiss: "Bağla",
   },
   errors: {
     title: "Nəsə səhv getdi",

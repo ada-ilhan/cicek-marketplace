@@ -28,7 +28,7 @@ public static class MediaErrors
 /// <summary>
 /// Stores an uploaded image for a shop the caller may manage. The file type is decided from the file's own bytes (never
 /// from its name or the client's MIME type), the size is bounded, the storage key is generated, and the file is stored
-/// outside Oracle. Metadata and bytes are written together; if the metadata cannot be saved the bytes are removed.
+/// outside the database. Metadata and bytes are written together; if the metadata cannot be saved the bytes are removed.
 /// </summary>
 public sealed class UploadShopImageHandler(
     ShopAccess access,

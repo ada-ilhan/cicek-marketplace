@@ -144,6 +144,7 @@ app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+app.UseMiddleware<NullCharacterMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
@@ -151,7 +152,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Çiçek API v1"));
 }
 
-// Liveness: the process responds. Readiness: dependencies (Oracle) reachable.
+// Liveness: the process responds. Readiness: dependencies (PostgreSQL) reachable.
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).DisableRateLimiting();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains(Cicek.Infrastructure.DependencyInjection.ReadinessTag) })
     .DisableRateLimiting();

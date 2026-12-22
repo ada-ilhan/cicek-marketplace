@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-// Full stack: browser → BFF → ASP.NET Core API → Oracle. What happens when the access token runs out.
-test.skip(!process.env.E2E_FULL_STACK, "Requires the API and Oracle (set E2E_FULL_STACK=1).");
+// Full stack: browser → BFF → ASP.NET Core API → PostgreSQL. What happens when the access token runs out.
+test.skip(!process.env.E2E_FULL_STACK, "Requires the API and PostgreSQL (set E2E_FULL_STACK=1).");
 
 const PASSWORD = "correct-horse-battery";
 const REFRESH = "/api/auth/refresh";
@@ -200,7 +200,57 @@ test("signing out while another tab is renewing leaves the browser signed out", 
   await expect(other).toHaveURL(/\/login/);
 });
 
+// Playwright can only stand in for the BFF's answer here (the BFF's own call to the API is covered by the route's unit
+// tests), so these two prove what the browser does with each kind of answer.
+test("a sign-out the server could not confirm still ends the session here, and says so once", async ({
+  page,
+  context,
+}) => {
+  await register(page);
+  await context.route("**/api/auth/logout", async (route) => {
+    // What the real route does on this answer: the session cookies are removed, then the problem is returned.
+    // Only the session cookies: clearing the language cookie too would switch the page to the market default language.
+    await context.clearCookies({ name: "cicek_at" });
+    await context.clearCookies({ name: "cicek_rt" });
+    await route.fulfill({
+      status: 503,
+      contentType: "application/problem+json",
+      headers: { "Cache-Control": "no-store" },
+      body: JSON.stringify({ status: 503, code: "session.logout_unconfirmed" }),
+    });
+  });
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  const notice = page.getByRole("status").filter({ hasText: "could not confirm" });
+  await expect(notice).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("could not confirm")).toHaveCount(0);
+  await page.goto("/account");
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("a sign-out that never reached the BFF keeps the user signed in and says so", async ({
+  page,
+  context,
+}) => {
+  const email = await register(page);
+  await context.route("**/api/auth/logout", (route) => route.abort("failed"));
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+
+  await expect(page.getByText("you are still signed in", { exact: false })).toBeVisible();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByText(email)).toBeVisible();
+  expect(await sessionCookie(context, "cicek_rt")).toBeDefined();
+});
+
 test("reloading the page while it is renewing does not sign the user out", async ({ page, context }) => {
+  // Every interrupted renewal makes the next holder of the session lock wait up to ABANDONED_RENEWAL_MS (5 s) for its
+  // answer. Three rounds with two loads each can therefore legitimately spend 3 x 2 x 5 s = 30 s waiting, which is the
+  // whole default budget; the budget below is that worst case plus the time the test needs without any waiting.
+  test.setTimeout(30_000 + 3 * 2 * 5_000);
   const email = await register(page);
   await openSeller(page);
 

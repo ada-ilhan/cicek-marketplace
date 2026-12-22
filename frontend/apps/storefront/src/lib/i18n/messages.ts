@@ -82,6 +82,13 @@ const tr = {
     retry: "Tekrar dene",
     reference: "Destek referansı",
     signOut: "Çıkış yap",
+    signOutFailed: "Çıkış yapılamadı; oturumunuz hâlâ açık. Lütfen tekrar deneyin.",
+  },
+  sessionNotice: {
+    signOutUnconfirmedTitle: "Bu cihazdaki oturumunuz kapatıldı",
+    signOutUnconfirmed:
+      "Sunucu oturumunuzun sonlandırıldığını doğrulayamadı. Bu cihazdaki oturum bilgileri silindi, ancak sunucudaki oturum süresi dolana kadar geçerli kalmış olabilir. Hesabınızın izinsiz kullanıldığından şüpheleniyorsanız destek ekibiyle iletişime geçin.",
+    dismiss: "Kapat",
   },
   errors: {
     title: "Bir şeyler ters gitti",
@@ -171,6 +178,13 @@ const en: Messages = {
     retry: "Try again",
     reference: "Support reference",
     signOut: "Sign out",
+    signOutFailed: "Sign-out did not go through and you are still signed in. Please try again.",
+  },
+  sessionNotice: {
+    signOutUnconfirmedTitle: "You were signed out on this device",
+    signOutUnconfirmed:
+      "The server could not confirm that your session was ended. The sign-in details on this device were removed, but the session on the server may stay valid until it expires. If you suspect your account was used without your permission, contact support.",
+    dismiss: "Dismiss",
   },
   errors: {
     title: "Something went wrong",

@@ -7,7 +7,7 @@
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <!-- EF Core abstractions only (ADR-0003); Relational and Oracle packages stay in Infrastructure. -->
+    <!-- EF Core abstractions only (ADR-0003); Relational and Npgsql packages stay in Infrastructure. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
   </ItemGroup>
   <ItemGroup>

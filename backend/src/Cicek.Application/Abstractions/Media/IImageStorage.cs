@@ -1,7 +1,7 @@
 namespace Cicek.Application.Abstractions.Media;
 
 /// <summary>
-/// Binary image storage port. Oracle keeps only metadata; the bytes live behind this abstraction so a production
+/// Binary image storage port. The database keeps only metadata; the bytes live behind this abstraction so a production
 /// object-storage provider can be chosen later (S3-compatible, Azure Blob, …) without touching use cases.
 /// Keys are platform-generated identifiers, never user-supplied file names.
 /// </summary>

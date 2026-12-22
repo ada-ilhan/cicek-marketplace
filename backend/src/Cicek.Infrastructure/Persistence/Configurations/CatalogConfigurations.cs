@@ -10,7 +10,7 @@ internal sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
 {
     public void Configure(EntityTypeBuilder<Category> builder)
     {
-        builder.ToTable("CAT_CATEGORIES");
+        builder.ToTable("cat_categories");
         builder.HasKey(c => c.Id);
         builder.Property(c => c.Id).ValueGeneratedNever();
         builder.Property(c => c.Name).HasMaxLength(Category.NameMaxLength);
@@ -49,13 +49,13 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 {
     public void Configure(EntityTypeBuilder<Product> builder)
     {
-        builder.ToTable("CAT_PRODUCTS", table =>
+        builder.ToTable("cat_products", table =>
         {
-            table.HasCheckConstraint("CK_CAT_PRODUCTS_STATUS", OracleCheckConstraints.InList("STATUS", Enum.GetNames<ProductStatus>(), allowNull: false));
-            table.HasCheckConstraint("CK_CAT_PRODUCTS_CURRENCY", OracleCheckConstraints.InList("CURRENCY_CODE", Currency.SupportedCodes, allowNull: false));
-            table.HasCheckConstraint("CK_CAT_PRODUCTS_PRICE", "PRICE_AMOUNT > 0");
+            table.HasCheckConstraint("ck_cat_products_status", CheckConstraints.InList("STATUS", Enum.GetNames<ProductStatus>(), allowNull: false));
+            table.HasCheckConstraint("ck_cat_products_currency", CheckConstraints.InList("CURRENCY_CODE", Currency.SupportedCodes, allowNull: false));
+            table.HasCheckConstraint("ck_cat_products_price", "PRICE_AMOUNT > 0");
             // Last line of defence against overselling, whatever the access path (ADR-0012).
-            table.HasCheckConstraint("CK_CAT_PRODUCTS_STOCK", "STOCK_QUANTITY >= 0");
+            table.HasCheckConstraint("ck_cat_products_stock", "STOCK_QUANTITY >= 0");
         });
 
         builder.HasKey(p => p.Id);
@@ -85,7 +85,7 @@ internal sealed class ProductImageConfiguration : IEntityTypeConfiguration<Produ
 {
     public void Configure(EntityTypeBuilder<ProductImage> builder)
     {
-        builder.ToTable("CAT_PRODUCT_IMAGES");
+        builder.ToTable("cat_product_images");
         builder.HasKey(i => i.Id);
         builder.Property(i => i.Id).ValueGeneratedNever();
         builder.Property(i => i.Url).HasMaxLength(ProductImage.UrlMaxLength).IsUnicode(false);

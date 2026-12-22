@@ -3,7 +3,7 @@ using System.Reflection;
 namespace Cicek.ArchitectureTests;
 
 /// <summary>
-/// Enforces ADR-0001/0009: dependency direction and that Oracle/EF Core types stay inside Infrastructure.
+/// Enforces ADR-0001/0009: dependency direction and that PostgreSQL/EF Core types stay inside Infrastructure.
 /// Uses the assembly reference metadata the compiler actually emitted.
 /// </summary>
 public sealed class LayerDependencyTests
@@ -31,21 +31,21 @@ public sealed class LayerDependencyTests
     }
 
     [Theory]
-    [InlineData("Oracle.")]
+    [InlineData("Npgsql")]
     [InlineData("Microsoft.EntityFrameworkCore.Relational")]
     [InlineData("Microsoft.AspNetCore")]
     [InlineData("Cicek.Infrastructure")]
     [InlineData("Cicek.Api")]
-    // EF Core abstractions (Microsoft.EntityFrameworkCore) are allowed by ADR-0003; Relational and Oracle are not.
+    // EF Core abstractions (Microsoft.EntityFrameworkCore) are allowed by ADR-0003; Relational and Npgsql are not.
     public void Application_does_not_reference_infrastructure_or_web_frameworks(string forbiddenPrefix)
     {
         Assert.DoesNotContain(References(Application), name => name.StartsWith(forbiddenPrefix, StringComparison.Ordinal));
     }
 
     [Fact]
-    public void Api_does_not_use_Oracle_types_directly()
+    public void Api_does_not_use_Npgsql_types_directly()
     {
-        Assert.DoesNotContain(References(Api), name => name.StartsWith("Oracle.", StringComparison.Ordinal));
+        Assert.DoesNotContain(References(Api), name => name.StartsWith("Npgsql", StringComparison.Ordinal));
     }
 
     [Fact]

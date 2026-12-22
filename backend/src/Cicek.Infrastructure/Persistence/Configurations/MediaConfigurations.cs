@@ -5,14 +5,14 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Cicek.Infrastructure.Persistence.Configurations;
 
-/// <summary>Image metadata only; the bytes live in the configured <c>IImageStorage</c>, never in Oracle.</summary>
+/// <summary>Image metadata only; the bytes live in the configured <c>IImageStorage</c>, never in the database.</summary>
 internal sealed class MediaImageConfiguration : IEntityTypeConfiguration<MediaImage>
 {
     public void Configure(EntityTypeBuilder<MediaImage> builder)
     {
-        builder.ToTable("MED_IMAGES", table =>
+        builder.ToTable("med_images", table =>
         {
-            table.HasCheckConstraint("CK_MED_IMAGES_SIZE", "SIZE_BYTES > 0");
+            table.HasCheckConstraint("ck_med_images_size", "SIZE_BYTES > 0");
         });
 
         builder.HasKey(m => m.Id);

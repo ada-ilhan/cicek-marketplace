@@ -2,11 +2,11 @@ namespace Cicek.SharedKernel.Monetary;
 
 /// <summary>
 /// Monetary amount in a specific currency. Uses <see cref="decimal"/> only; arithmetic across
-/// different currencies is rejected. Persisted as NUMBER(19,4) plus a CHAR(3) currency code.
+/// different currencies is rejected. Persisted as a fixed-point decimal (precision 19, scale 4) plus a 3-character currency code.
 /// </summary>
 public readonly record struct Money
 {
-    /// <summary>Scale used for storage (NUMBER(19,4)); rounding to currency minor units is explicit.</summary>
+    /// <summary>Scale used for storage (4 decimal places); rounding to currency minor units is explicit.</summary>
     public const int StorageScale = 4;
 
     public Money(decimal amount, Currency currency)

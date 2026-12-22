@@ -1,0 +1,263 @@
+using Cicek.Application;
+using Cicek.Application.Abstractions.Persistence;
+using Cicek.Application.Common;
+using Cicek.Application.Ordering;
+using Cicek.Domain.Catalog;
+using Cicek.Domain.Commissions;
+using Cicek.Domain.Ordering;
+using Cicek.Domain.Shops;
+using Cicek.Infrastructure.Identity;
+using Cicek.Infrastructure.Persistence;
+using Cicek.SharedKernel.Monetary;
+using Cicek.Tests.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using Npgsql;
+
+namespace Cicek.Infrastructure.Tests.Postgres;
+
+/// <summary>Stock concurrency, append-only tables, financial constraints and order expiry on real PostgreSQL.</summary>
+[Collection(PostgresCollection.Name)]
+public sealed class PostgresMarketplaceTests(PostgresTestDatabase database)
+{
+    private static readonly Guid RosesCategory = new("0199d6a0-0000-7000-8000-000000000011");
+    private static readonly Currency Azn = Currency.FromCode("AZN");
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private ServiceProvider AppServices(TimeProvider? clock = null) =>
+        PostgresTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration(), services =>
+        {
+            if (clock is not null)
+            {
+                services.AddSingleton(clock);
+            }
+
+            services.AddApplication();
+            services.AddOptions<MarketplaceOptions>();
+        });
+
+    /// <summary>Creates an owner, an active shop and a product with the given stock, as the runtime user.</summary>
+    private static async Task<(Guid ShopId, Guid ProductId, Guid CustomerId)> SeedAsync(ServiceProvider services, int stock, DateTimeOffset now)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var owner = new AppUser { UserName = $"owner.{Guid.NewGuid():N}", Email = "o@example.com", CreatedAt = now };
+        var customer = new AppUser { UserName = $"customer.{Guid.NewGuid():N}", Email = "c@example.com", CreatedAt = now };
+        db.Users.AddRange(owner, customer);
+        var shop = Shop.Apply(owner.Id, $"postgres-{Guid.NewGuid():N}"[..30], new ShopProfile("PostgreSQL Shop", "", "s@example.com", "+905551112233", "Cad. 1", "Kadıköy", "İstanbul", ""), now);
+        shop.Approve(now);
+        db.Shops.Add(shop);
+        var category = await db.Categories.SingleAsync(c => c.Id == RosesCategory, Ct);
+        var product = Product.Create(shop.Id, category, "Güller", "", new Money(100m, Azn), stock, now);
+        db.Products.Add(product);
+        await db.SaveChangesAsync(Ct);
+        return (shop.Id, product.Id, customer.Id);
+    }
+
+    [Fact]
+    public async Task Parallel_stock_reservations_never_exceed_available_stock()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var (_, productId, _) = await SeedAsync(services, stock: 3, DateTimeOffset.UtcNow);
+
+        async Task<bool> ReserveInOwnTransaction()
+        {
+            await using var scope = services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            var ok = await scope.ServiceProvider.GetRequiredService<IProductStock>().TryReserveAsync(productId, 1, 100m, Ct) == StockReservation.Reserved;
+            await tx.CommitAsync(Ct);
+            return ok;
+        }
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(ReserveInOwnTransaction, Ct)));
+
+        Assert.Equal(3, results.Count(r => r));
+        await using var verify = services.CreateAsyncScope();
+        var stock = await verify.ServiceProvider.GetRequiredService<AppDbContext>().Products.AsNoTracking()
+            .Where(p => p.Id == productId).Select(p => p.StockQuantity).SingleAsync(Ct);
+        Assert.Equal(0, stock);
+    }
+
+    [Fact]
+    public async Task Reservation_is_refused_when_the_price_changed_after_the_quote()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var (_, productId, _) = await SeedAsync(services, stock: 5, DateTimeOffset.UtcNow);
+
+        await using var scope = services.CreateAsyncScope();
+        var stock = scope.ServiceProvider.GetRequiredService<IProductStock>();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+
+        // Quoted at 90 while the product costs 100.
+        Assert.Equal(StockReservation.PriceChanged, await stock.TryReserveAsync(productId, 1, 90m, Ct));
+        Assert.Equal(StockReservation.InsufficientStock, await stock.TryReserveAsync(productId, 6, 100m, Ct));
+        Assert.Equal(StockReservation.Unavailable, await stock.TryReserveAsync(Guid.NewGuid(), 1, 100m, Ct));
+        await tx.RollbackAsync(Ct);
+
+        await using var verify = services.CreateAsyncScope();
+        Assert.Equal(5, await verify.ServiceProvider.GetRequiredService<AppDbContext>().Products.AsNoTracking()
+            .Where(p => p.Id == productId).Select(p => p.StockQuantity).SingleAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Reservation_is_refused_when_the_shop_is_no_longer_active()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var (shopId, productId, _) = await SeedAsync(services, stock: 5, DateTimeOffset.UtcNow);
+
+        await using (var closing = services.CreateAsyncScope())
+        {
+            var appDb = closing.ServiceProvider.GetRequiredService<AppDbContext>();
+            var shop = await appDb.Shops.Include(s => s.Members).SingleAsync(s => s.Id == shopId, Ct);
+            shop.Deactivate(DateTimeOffset.UtcNow);
+            await appDb.SaveChangesAsync(Ct);
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        Assert.Equal(StockReservation.Unavailable,
+            await scope.ServiceProvider.GetRequiredService<IProductStock>().TryReserveAsync(productId, 1, 100m, Ct));
+        await tx.RollbackAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Rolled_back_reservation_restores_stock()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var (_, productId, _) = await SeedAsync(services, stock: 2, DateTimeOffset.UtcNow);
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            Assert.True(await scope.ServiceProvider.GetRequiredService<IProductStock>().TryReserveAsync(productId, 2, 100m, Ct) == StockReservation.Reserved);
+            await tx.RollbackAsync(Ct);
+        }
+
+        await using var verify = services.CreateAsyncScope();
+        Assert.Equal(2, await verify.ServiceProvider.GetRequiredService<AppDbContext>().Products.AsNoTracking()
+            .Where(p => p.Id == productId).Select(p => p.StockQuantity).SingleAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("UPDATE cicek.aud_audit_entries SET action = 'tampered'")]
+    [InlineData("DELETE FROM cicek.aud_audit_entries")]
+    [InlineData("TRUNCATE cicek.aud_audit_entries")]
+    [InlineData("UPDATE cicek.ord_order_status_history SET reason = 'tampered'")]
+    [InlineData("DELETE FROM cicek.ord_order_status_history")]
+    [InlineData("TRUNCATE cicek.ord_order_status_history")]
+    public async Task Audit_and_order_history_are_append_only_for_the_runtime_user(string sql)
+    {
+        database.SkipIfUnavailable();
+        await using var app = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());
+        await app.OpenAsync(Ct);
+        await using var command = app.CreateCommand();
+        command.CommandText = sql;
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+    }
+
+    [Theory]
+    [InlineData("UPDATE cicek.cat_products SET stock_quantity = -1 WHERE id = @id")]
+    [InlineData("UPDATE cicek.cat_products SET price_amount = 0 WHERE id = @id")]
+    public async Task Database_constraints_reject_invalid_product_values_from_any_access_path(string sql)
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices();
+        var (_, productId, _) = await SeedAsync(services, stock: 1, DateTimeOffset.UtcNow);
+        await using var app = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());
+        await app.OpenAsync(Ct);
+        await using var command = app.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("id", productId);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+    }
+
+    [Fact]
+    public async Task Order_financial_invariants_are_enforced_by_check_constraints()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var orderNumber = await PlaceOrderAsync(services, clock, stock: 5, quantity: 1);
+        await using var app = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());
+        await app.OpenAsync(Ct);
+
+        foreach (var sql in new[]
+                 {
+                     "UPDATE cicek.ord_orders SET total_amount = total_amount + 1 WHERE order_number = @n",
+                     "UPDATE cicek.ord_orders SET commission_amount = commission_amount + 1 WHERE order_number = @n",
+                 })
+        {
+            await using var command = app.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("n", orderNumber);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        }
+    }
+    [Fact]
+    public async Task Unpaid_orders_expire_after_the_timeout_and_release_stock()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var orderNumber = await PlaceOrderAsync(services, clock, stock: 4, quantity: 3);
+
+        // The database is shared with other tests, so only this test's own order is asserted on, never global counts.
+        await using (var scope = services.CreateAsyncScope())
+        {
+            // Not yet due: this order must stay unpaid and keep its stock reserved.
+            await scope.ServiceProvider.GetRequiredService<ExpireUnpaidOrdersHandler>().HandleAsync(100, Ct);
+        }
+
+        await using (var early = services.CreateAsyncScope())
+        {
+            var db = early.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pending = await db.Orders.AsNoTracking().Include(o => o.Items).SingleAsync(o => o.OrderNumber == orderNumber, Ct);
+            Assert.Equal(OrderStatus.PendingPayment, pending.Status);
+            Assert.Equal(1, await db.Products.AsNoTracking().Where(p => p.Id == pending.Items[0].ProductId).Select(p => p.StockQuantity).SingleAsync(Ct));
+        }
+
+        clock.Advance(new MarketplaceOptions().PaymentTimeout + TimeSpan.FromMinutes(1));
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ExpireUnpaidOrdersHandler>().HandleAsync(100, Ct);
+        }
+
+        await using var verify = services.CreateAsyncScope();
+        var db2 = verify.ServiceProvider.GetRequiredService<AppDbContext>();
+        var order = await db2.Orders.AsNoTracking().Include(o => o.Items).Include(o => o.History).SingleAsync(o => o.OrderNumber == orderNumber, Ct);
+        Assert.Equal(OrderStatus.Expired, order.Status);
+        Assert.Equal(OrderActor.System, order.History.OrderBy(h => h.OccurredAt).Last().Actor);
+        var stock = await db2.Products.AsNoTracking().Where(p => p.Id == order.Items[0].ProductId).Select(p => p.StockQuantity).SingleAsync(Ct);
+        Assert.Equal(4, stock);
+    }
+
+    /// <summary>Places a real order through the checkout handler (cart → checkout) as the runtime user.</summary>
+    private static async Task<string> PlaceOrderAsync(ServiceProvider services, FakeTimeProvider clock, int stock, int quantity)
+    {
+        var (_, productId, customerId) = await SeedAsync(services, stock, clock.GetUtcNow());
+        await using var scope = services.CreateAsyncScope();
+        var setItem = scope.ServiceProvider.GetRequiredService<Application.Carts.SetCartItemHandler>();
+        Assert.True((await setItem.HandleAsync(customerId, productId, quantity, Ct)).IsSuccess);
+
+        var today = scope.ServiceProvider.GetRequiredService<MarketCalendar>().Today;
+        var request = new CheckoutRequest("Ayşe", "+905550000000", "Moda Cad. 5", "Kadıköy", "İstanbul", "34710", today.AddDays(1), null);
+        var result = await scope.ServiceProvider.GetRequiredService<PlaceCheckoutHandler>().HandleAsync(customerId, Guid.NewGuid().ToString(), request, Ct);
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        return result.Value.Orders[0].OrderNumber;
+    }
+}

@@ -4,8 +4,9 @@ using Cicek.Domain.Identity;
 namespace Cicek.Application.Auth;
 
 /// <summary>
-/// Revokes every unrevoked session in the presented token's family. Always succeeds so that the
-/// response does not reveal whether a token was valid.
+/// Revokes every unrevoked session in the presented token's family. An unknown token is not an error, so the response does
+/// not reveal whether a token was valid. If the revocation itself fails the failure is thrown (the family is then still
+/// active): sign-out is never reported as done unless the revocation committed.
 /// </summary>
 public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider timeProvider)
 {
@@ -17,6 +18,6 @@ public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider ti
             return;
         }
 
-        await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.LoggedOut, timeProvider.GetUtcNow(), cancellationToken);
+        await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.LoggedOut, timeProvider.GetUtcNow());
     }
 }

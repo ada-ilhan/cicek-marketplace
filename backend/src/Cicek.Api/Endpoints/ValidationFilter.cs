@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Cicek.Api.Middleware;
 using FluentValidation;
 
 namespace Cicek.Api.Endpoints;
@@ -16,6 +17,14 @@ internal sealed class ValidationFilter<T>(IValidator<T> validator) : IEndpointFi
         if (argument is null)
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid request", detail: "A request body is required.");
+        }
+
+        var nullCharacters = NullCharacterGuard.FindIn(argument);
+        if (nullCharacters.Count > 0)
+        {
+            return TypedResults.ValidationProblem(
+                nullCharacters.Distinct().ToDictionary(path => path, _ => new[] { NullCharacterGuard.Message }),
+                title: "Invalid request");
         }
 
         var result = await validator.ValidateAsync(argument, context.HttpContext.RequestAborted);

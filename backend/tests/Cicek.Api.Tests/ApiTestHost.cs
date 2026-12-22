@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Cicek.Api.Tests;
 
 /// <summary>
-/// The real API (WebApplicationFactory) connected to the Oracle TEST schema as the least-privilege runtime
+/// The real API (WebApplicationFactory) connected to the PostgreSQL TEST database as the least-privilege runtime
 /// user, after the production deployment sequence has run against a clean schema.
 /// </summary>
 public sealed class ApiTestHost : IAsyncLifetime
@@ -18,7 +18,7 @@ public sealed class ApiTestHost : IAsyncLifetime
     public const string SigningKey = "test-signing-key-for-integration-tests-only-0123456789";
     public const string Password = "correct-horse-battery";
 
-    private readonly OracleTestDatabase _database = new();
+    private readonly PostgresTestDatabase _database = new();
 
     public string MediaDirectory { get; } = Path.Combine(Path.GetTempPath(), "cicek-tests-media-" + Guid.NewGuid().ToString("N"));
 
@@ -38,7 +38,7 @@ public sealed class ApiTestHost : IAsyncLifetime
         settings["Auth:Jwt:SigningKey"] = SigningKey;
         settings["RateLimiting:AuthPermitsPerMinute"] = "10000";
         settings["RateLimiting:GlobalPermitsPerMinute"] = "100000";
-        settings["Marketplace:Currency"] = "AZN"; // the market defaults (explicit multi-currency behaviour is covered by Money/Oracle tests)
+        settings["Marketplace:Currency"] = "AZN"; // the market defaults (explicit multi-currency behaviour is covered by Money/PostgreSQL tests)
         settings["Marketplace:TimeZone"] = "Asia/Baku";
         settings["Marketplace:AllowAnyExternalImageHost"] = "true";
         settings["Media:Provider"] = "Local";
@@ -103,5 +103,5 @@ public sealed class ApiTestHost : IAsyncLifetime
 [CollectionDefinition(Name)]
 public sealed class ApiCollection : ICollectionFixture<ApiTestHost>
 {
-    public const string Name = "Api+Oracle";
+    public const string Name = "Api+PostgreSQL";
 }

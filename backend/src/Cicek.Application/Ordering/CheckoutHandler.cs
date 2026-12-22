@@ -114,13 +114,22 @@ public sealed class PlaceCheckoutHandler(
         var now = time.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
-        foreach (var line in lines)
+        // Stock rows are locked in a stable (product id) order, so two checkouts that share products in opposite cart order
+        // queue behind each other instead of deadlocking (PostgreSQL would abort one of them with 40P01).
+        foreach (var line in lines.OrderBy(l => l.ProductId))
         {
             var reservation = await stock.TryReserveAsync(line.ProductId, line.Quantity, line.UnitPrice, ct);
             if (reservation != StockReservation.Reserved)
             {
                 // Rolls back stock already reserved for earlier lines of this checkout.
                 await transaction.RollbackAsync(ct);
+
+                // A concurrent request with the same key may already have placed this checkout (and taken the stock).
+                if (await FindExistingAsync(customerId, key, ct) is { } existing)
+                {
+                    return existing;
+                }
+
                 return reservation switch
                 {
                     StockReservation.PriceChanged => CheckoutErrors.PriceChanged(line.ProductName),

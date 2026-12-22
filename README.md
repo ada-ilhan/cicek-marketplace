@@ -3,21 +3,21 @@
 | Stage | State |
 |---|---|
 | 1. Architecture | Documented ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)); business questions in §7 still open |
-| 2. Foundation (Oracle) | **Implemented** |
+| 2. Foundation (PostgreSQL 18) | **Implemented** |
 | 3. Core marketplace | **Implemented**: shops, catalogue, cart, checkout, orders, commission (no payment/courier integration) |
 | MVP: customer, florist and administrator panels | **Implemented** (Azerbaijani/AZN defaults; admin at `/admin`) — see [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) |
 | 4+. Payment provider, courier, notifications | Not started (intentionally out of MVP scope) |
 
-Docs: [Project status (TR)](docs/PROJECT_STATUS.md) · [MVP gap analysis (TR)](docs/MVP_GAP_ANALYSIS.md) · [Progress (TR)](docs/DEVELOPMENT_PROGRESS.md) · [Marketplace core](docs/marketplace-core.md) · [Architecture](docs/ARCHITECTURE.md) · [Oracle Database guide](docs/oracle-database.md) · [ADRs](docs/adr/README.md)
+Docs: [Project status (TR)](docs/PROJECT_STATUS.md) · [MVP gap analysis (TR)](docs/MVP_GAP_ANALYSIS.md) · [Progress (TR)](docs/DEVELOPMENT_PROGRESS.md) · [Marketplace core](docs/marketplace-core.md) · [Architecture](docs/ARCHITECTURE.md) · [PostgreSQL guide](docs/postgresql-database.md) · [ADRs](docs/adr/README.md)
 
 ## Repository layout
 
 ```
 backend/    ASP.NET Core API, DbMigrator, Clean Architecture projects, tests, OpenAPI document (openapi/)
 frontend/   npm workspace: apps/storefront (Next.js), packages/ui, packages/api-client
-db/         DBA bootstrap script (Oracle accounts and roles)
+db/         DBA bootstrap script (PostgreSQL roles and schema)
 deploy/     Docker Compose stack and Dockerfiles
-docs/       Architecture, Oracle guide, ADRs
+docs/       Architecture, PostgreSQL guide, ADRs
 ```
 
 ## Prerequisites
@@ -26,28 +26,33 @@ docs/       Architecture, Oracle guide, ADRs
 |---|---|
 | .NET SDK | 10.0.300+ (pinned in `backend/global.json`) |
 | Node.js | 26 LTS (`frontend/.nvmrc`; CI and the storefront image use Node 26; Node 22 is no longer validated) |
-| Oracle Database | 19c or later, with a PDB you can create users in; **or** Docker for Oracle Database Free |
-| SQL*Plus or SQLcl | for the one-time bootstrap |
+| PostgreSQL | 18, with a database you can create roles in; **or** Docker for the official `postgres:18` image |
+| `psql` | for the one-time bootstrap |
 | Docker + Compose | optional, for the containerized stack |
 
 ## 1. Database setup (once)
 
-Create the least-privilege accounts as a DBA (passwords are prompted, never stored):
+Create the least-privilege roles and the schema as a PostgreSQL administrator (the passwords are psql variables, never part of the script):
 
 ```bash
-sqlplus system@//localhost:1521/XEPDB1 @db/bootstrap/create_schema_users.sql CICEK_OWNER CICEK_APP CICEK_APP_ROLE USERS
+createdb cicek
+psql -v ON_ERROR_STOP=1 -d cicek <<'SQL'
+\set migrator_password '<migrator password>'
+\set app_password '<runtime password>'
+\i db/bootstrap/postgresql/provision.sql
+SQL
 ```
 
 Store the passwords as user-secrets (development) or environment variables (`Database__Password`):
 
 ```bash
 cd backend
-dotnet user-secrets set Database:Password <CICEK_OWNER password> --id cicek-dbmigrator-dev
-dotnet user-secrets set Database:Password <CICEK_APP password>   --id cicek-api-dev
+dotnet user-secrets set Database:Password <cicek_migrator password> --id cicek-dbmigrator-dev
+dotnet user-secrets set Database:Password <cicek_app password>      --id cicek-api-dev
 dotnet user-secrets set Auth:Jwt:SigningKey "$(openssl rand -base64 48)" --id cicek-api-dev
 ```
 
-`DataSource` defaults to `localhost:1521/XEPDB1` (see `appsettings.json`); override it with `Database__DataSource`. All keys are listed in [docs/oracle-database.md §3](docs/oracle-database.md#3-connection-configuration).
+`Host`, `Port` and `Database` default to `localhost`, `5432` and `cicek` (see `appsettings.json`); override them with `Database__Host` and so on. All keys are listed in [docs/postgresql-database.md §3](docs/postgresql-database.md#3-connection-configuration).
 
 ## 2. Migrations
 
@@ -59,7 +64,7 @@ dotnet run --project src/Cicek.DbMigrator -- status
 CICEK_ADMIN_PASSWORD='<min 10 chars>' dotnet run --project src/Cicek.DbMigrator -- create-admin --email admin@example.com
 ```
 
-Adding and reviewing migrations: [docs/oracle-database.md §4](docs/oracle-database.md#4-schema-and-migrations). Do not use `dotnet ef database update`.
+Adding and reviewing migrations: [docs/postgresql-database.md §4](docs/postgresql-database.md#4-schema-and-migrations). Do not use `dotnet ef database update`.
 
 ## 3. Run
 
@@ -74,7 +79,7 @@ cp apps/storefront/.env.example apps/storefront/.env.local   # adjust if needed
 npm run dev
 ```
 
-Health: `GET /health/live` (process up) and `GET /health/ready` (Oracle reachable).
+Health: `GET /health/live` (process up) and `GET /health/ready` (PostgreSQL reachable).
 
 ### Marketplace configuration and workflow
 
@@ -118,31 +123,31 @@ The UI defaults to Azerbaijani (`NEXT_PUBLIC_DEFAULT_LOCALE=az`); the header has
 3. The approved florist adds products. Customers find them, add them to the cart and check out (a multi-florist cart becomes one order per florist).
 4. Orders start as *awaiting payment*. **No payment provider is integrated**: an administrator records a manual payment at `/admin/orders/{orderNumber}` (clearly labelled; it takes no money and is audited). The florist then accepts, prepares, marks ready and delivered (reported manually, not courier tracking). Unpaid orders expire after `PaymentTimeout` and release stock.
 
-### Docker Compose (Oracle Database Free + migrator + API + storefront)
+### Docker Compose (PostgreSQL 18 + migrator + API + storefront)
 
-Last verified on 2026-11-03 (Docker Desktop, Windows 11): clean start, migrations, health checks, the full Playwright suite (16/16) and a restart that kept the data, on Oracle AI Database 26ai Free (`container-registry.oracle.com/database/free:latest`) and, in an isolated project, on Oracle Database XE 21c (`express:21.3.0-xe`). The remote GitHub Actions run has not happened yet.
+The stack is exercised by the `compose-e2e` CI job (clean start, migrations, health checks, the full Playwright suite). The previous Oracle-based stack is preserved at the tag `oracle-final`.
 
 ```bash
-cp deploy/.env.example deploy/.env            # git-ignored; set the three Oracle passwords (letters, digits, _) and JWT_SIGNING_KEY (>= 32 random chars)
+cp deploy/.env.example deploy/.env            # git-ignored; set the three database passwords and JWT_SIGNING_KEY (>= 32 random chars)
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env ps   # wait until oracle, api and storefront are "healthy"; migrator exits 0
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env ps   # wait until postgres, api and storefront are "healthy"; migrator exits 0
 ```
 
 | Service | Port | Health |
 |---|---|---|
-| oracle | host 1522 → 1521 | image check **and** the schema owner exists (so the migrator cannot race the bootstrap) |
+| postgres | host 5433 → 5432 | TCP `pg_isready` **and** the runtime login exists (so the migrator cannot race the bootstrap) |
 | migrator | none (one-shot) | `service_completed_successfully` gates the API |
 | api | 5080 → 8080 | `/health/ready` (database reachable) |
 | storefront | 3000 | HTTP 200 on `/login`; starts after the API is healthy |
 
-- The first start downloads the Oracle image (~2 GB) and takes a few minutes. Data lives in the named volumes `cicek_oracle-data` and `cicek_media-data`; **never use `docker compose down -v`** unless you intend to erase them. `docker compose stop` / `restart` keep the data.
-- `deploy/oracle/setup/01_create_cicek_users.sh` runs on every Oracle start (idempotent) and creates `CICEK_OWNER`, `CICEK_APP` and `CICEK_APP_ROLE`. It is mounted as a *startup* script because current Oracle Free images ship a pre-built database, so the image's first-creation "setup" hook never runs.
+- The first start downloads the PostgreSQL image. Data lives in the named volumes `cicek_postgres-data` and `cicek_media-data`; **never use `docker compose down -v`** unless you intend to erase them. `docker compose stop` / `restart` keep the data.
+- `deploy/postgres/initdb/01_provision_cicek.sh` runs once, when the data directory is first created, and runs `db/bootstrap/postgresql/provision.sql` (roles `cicek_owner`, `cicek_migrator`, `cicek_app_role`, `cicek_app` and the schema). The role passwords reach `psql` on standard input only.
 - Create an administrator: `docker compose -f deploy/docker-compose.yml --env-file deploy/.env run --rm -e CICEK_ADMIN_PASSWORD=<password> migrator create-admin --email you@example.com`.
 - The stack runs the API with `ASPNETCORE_ENVIRONMENT=Development` (override with `ASPNETCORE_ENVIRONMENT` in `deploy/.env`). Production-like environments refuse to start with `Marketplace__AllowAnyExternalImageHost=true` or `Media__Provider=Local`, and without a valid `Auth__Jwt__SigningKey`.
 - For automated end-to-end runs only, add `AUTH_RATE_LIMIT=1000` to `deploy/.env` (default 10 sign-in/registration requests per minute per IP) and run `E2E_BASE_URL=http://localhost:3000 E2E_FULL_STACK=1 E2E_ADMIN_EMAIL=... E2E_ADMIN_PASSWORD=... npx playwright test` from `frontend/apps/storefront`. The tests create users, florists and orders, so only do this against this disposable stack.
 - **Which visitor a rate limit counts.** The API limits per client address and believes `X-Forwarded-For` only from the peers listed in `ReverseProxy:KnownProxies` (addresses) or `ReverseProxy:KnownNetworks` (CIDR subnets; trusting every address is refused). The storefront forwards a visitor address only when `TRUSTED_PROXY_HOPS` says how many reverse proxies in front of it append to that header. This Compose stack has no reverse proxy, so neither is set and all visitors share the storefront's quota. A deployment must set both, and must make the storefront reachable only through its proxy and the API only through the storefront.
-- **Shutting down.** The Oracle service has `stop_grace_period: 2m`, so `docker compose stop` / `restart` waits up to two minutes for the database to flush and close cleanly (observed: with Docker's default 10 s timeout the Oracle container was killed with exit code 137 during local testing; configured: 2 minutes, intended to give Oracle time to close cleanly; **not yet verified**: that a stop with the 2-minute limit really ends with exit code 0). The setting applies to a container only once it has been recreated (`docker compose up -d`); a container created before that keeps the old 10 s limit. Never use `down -v`: it deletes the data volumes.
-- **Isolated end-to-end stack (verified 2026-11-03).** `deploy/scripts/e2e-stack.sh [project]` starts a separate Compose project (own volumes, ports 1622/5180/3100, generated throwaway secrets), waits on the real health checks, creates an administrator and runs the whole Playwright suite; it is also what the CI job `compose-e2e` runs. It never deletes anything. Oracle XE 21c: `ORACLE_IMAGE=container-registry.oracle.com/database/express:21.3.0-xe ORACLE_PDB=XEPDB1 ORACLE_HOST_PORT=1624 API_HOST_PORT=5182 STOREFRONT_HOST_PORT=3102 deploy/scripts/e2e-stack.sh cicek-xe` (about 15 GB image, about 2 GB RAM). Remote CI needs a GitHub repository with the baseline pushed; no repository secrets are used.
+- **Shutting down.** The PostgreSQL service has `stop_grace_period: 1m` so a stop performs a clean shutdown. Never use `down -v`: it deletes the data volumes.
+- **Isolated end-to-end stack.** `deploy/scripts/e2e-stack.sh [project]` starts a separate Compose project (own volumes, ports 5533/5180/3100/3101, generated throwaway secrets), waits on the real health checks, creates an administrator and runs the whole Playwright suite; it is also what the CI job `compose-e2e` runs. It never deletes anything. `POSTGRES_IMAGE` can point it at another PostgreSQL image. No repository secrets are used.
 - Port already in use? Stop the other process or change the left-hand port in `deploy/docker-compose.yml`; the API must stay reachable from the storefront container as `api:8080`.
 
 ## 4. Tests and checks
@@ -155,15 +160,19 @@ dotnet build Cicek.slnx
 dotnet test --solution Cicek.slnx
 ```
 
-Oracle integration tests need a **TEST** schema pair (names must contain `_TEST`; the fixture wipes that schema):
+PostgreSQL integration tests need a database whose name ends in `_test` (the fixture recreates its `cicek` schema):
 
 ```bash
-sqlplus system@//localhost:1521/XEPDB1 @db/bootstrap/create_schema_users.sql CICEK_TEST_OWNER CICEK_TEST_APP CICEK_TEST_APP_ROLE USERS
-dotnet user-secrets set TestDatabase:OwnerPassword <pwd> --id cicek-tests-dev
+createdb cicek_test
+psql -v ON_ERROR_STOP=1 -d cicek_test <<'SQL'
+\set migrator_password '<pwd>'
+\set app_password '<pwd>'
+\i db/bootstrap/postgresql/provision.sql
+SQL
+dotnet user-secrets set TestDatabase:MigratorPassword <pwd> --id cicek-tests-dev
 dotnet user-secrets set TestDatabase:AppPassword   <pwd> --id cicek-tests-dev
 ```
-
-Without these settings, Oracle tests are reported as **skipped**.
+Without these settings, the PostgreSQL tests are reported as **skipped**.
 
 ```bash
 # Frontend
@@ -182,23 +191,21 @@ CI: `.github/workflows/ci.yml` runs four jobs; Dependabot (`.github/dependabot.y
 
 | Job | What it checks |
 |---|---|
-| `backend` | NuGet vulnerability scan, `dotnet format`, warnings-as-errors build, all tests against an Oracle Database Free service container, OpenAPI document up to date |
+| `backend` | NuGet vulnerability scan, `dotnet format`, warnings-as-errors build, all tests against a PostgreSQL 18 service container, OpenAPI document up to date |
 | `frontend` | production `npm audit`, generated API client up to date, format, lint, typecheck, unit tests, build, Playwright smoke tests |
 | `docker-images` | builds the API, migrator and storefront images (not pushed) and validates the Compose file |
 | `compose-e2e` | starts the whole stack with `deploy/scripts/e2e-stack.sh` and runs the full Playwright suite (all roles) |
 
-The workflow has not run on GitHub yet; the same steps were verified locally on 2026-11-03.
+
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
-| API log: `Oracle database … is unreachable (ORA-12541)` | Listener not running or wrong host/port in `Database__DataSource` |
-| `ORA-12514` | Wrong service name (XE: `XEPDB1`, Database Free: `FREEPDB1`) |
-| `ORA-01017` | Wrong username or password in the configuration |
-| `ORA-50000` | Connection pool timeout: database slow or unreachable |
-| `ORA-00942` from the API after a new migration | Grants not synchronized: run the DbMigrator, not `dotnet ef database update` |
-| Migrator: "Database:Schema is set" | The migrator must connect as the owner with `Database__Schema` empty |
+| API log: `PostgreSQL database … is unreachable (NETWORK)` | Server not running, or wrong `Database__Host` / `Database__Port` |
+| `SQLSTATE 28P01` | Wrong username or password in the configuration |
+| `SQLSTATE 3D000` | The database named in `Database__Database` does not exist |
+| `SQLSTATE 42501` or `42P01` from the API after a new migration | Grants not synchronized: run the DbMigrator, not `dotnet ef database update` |
+| Migrator: effective role is not `cicek_owner` | Set `Database__Role=cicek_owner` and use the `cicek_migrator` login |
 | Validation error on startup naming `Database:*` or `Auth:Jwt:SigningKey` | Missing secret; see section 1 |
-| Bootstrap fails with `ORA-00972` when piping passwords from Windows PowerShell | PowerShell adds a byte-order mark; type the passwords at the prompt or use Git Bash |
 | `dotnet test` says VSTest is not supported | Use the .NET 10 SDK; `global.json` selects Microsoft.Testing.Platform |

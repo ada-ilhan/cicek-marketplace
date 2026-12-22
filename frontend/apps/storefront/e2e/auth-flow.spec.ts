@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-// Full stack: storefront → BFF → ASP.NET Core API → Oracle. Enabled with E2E_FULL_STACK=1.
-test.skip(!process.env.E2E_FULL_STACK, "Requires the API and Oracle (set E2E_FULL_STACK=1).");
+// Full stack: storefront → BFF → ASP.NET Core API → PostgreSQL. Enabled with E2E_FULL_STACK=1.
+test.skip(!process.env.E2E_FULL_STACK, "Requires the API and PostgreSQL (set E2E_FULL_STACK=1).");
 
 test("register, view account, sign out", async ({ page, context }) => {
   const email = `e2e.${Date.now()}@example.com`;

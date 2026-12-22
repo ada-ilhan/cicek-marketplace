@@ -1,6 +1,6 @@
 # ADR-0010: PL/SQL usage policy
 
-**Status:** Accepted
+**Status:** Accepted (Oracle era). **Superseded in Stage 8.1c:** no stored code is used with PostgreSQL; the runtime privilege policy is applied by the DbMigrator (see [docs/postgresql-database.md](../postgresql-database.md)). Kept as the historical record (tag `oracle-final`).
 
 ## Context
 The stack mandates PL/SQL "where justified". Moving business workflows into the database would split rules between two languages, weaken unit testing, and duplicate validation.

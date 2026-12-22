@@ -2,11 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 // Stage 5: localization persistence, image handling, responsive layout and accessibility for all three roles.
-// Full stack (storefront → BFF → API → Oracle); enable like marketplace.spec.ts. Data is created through the BFF as the
+// Full stack (storefront → BFF → API → PostgreSQL); enable like marketplace.spec.ts. Data is created through the BFF as the
 // respective user (cookies + same-origin header), the checks themselves run in the UI.
 test.skip(
   !process.env.E2E_FULL_STACK || !process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD,
-  "Requires the API, Oracle and an administrator account.",
+  "Requires the API, PostgreSQL and an administrator account.",
 );
 
 const ORIGIN = process.env.E2E_BASE_URL ?? "http://localhost:3000";

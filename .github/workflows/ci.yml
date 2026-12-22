@@ -22,23 +22,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
-      oracle:
-        # Oracle Database Free, version-pinned lite image. The image's own HEALTHCHECK gates the job until the database is open.
-        # ORACLE_PWD is derived from the run id: it protects an ephemeral container that only this job can reach.
-        image: container-registry.oracle.com/database/free:23.26.3.0-lite
+      postgres:
+        # PostgreSQL 18 (docs/postgresql-database.md). The image's health command gates the job until the server accepts connections.
+        # POSTGRES_PASSWORD is derived from the run id: it protects an ephemeral container that only this job can reach.
+        image: postgres:18
         env:
-          ORACLE_PWD: Ci_${{ github.run_id }}_${{ github.run_attempt }}_Aa1
+          POSTGRES_PASSWORD: Ci_${{ github.run_id }}_${{ github.run_attempt }}_Aa1
+          POSTGRES_DB: cicek_test
         ports:
-          - 1521:1521
+          - 5432:5432
         options: >-
-          --health-interval 20s --health-timeout 10s --health-retries 30 --health-start-period 120s
+          --health-cmd "pg_isready -U postgres -d cicek_test" --health-interval 5s --health-timeout 5s --health-retries 30
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-      TestDatabase__DataSource: localhost:1521/FREEPDB1
-      TestDatabase__OwnerUser: CICEK_TEST_OWNER
-      TestDatabase__AppUser: CICEK_TEST_APP
-      TestDatabase__RuntimeRole: CICEK_TEST_APP_ROLE
+      TestDatabase__Host: localhost
+      TestDatabase__Port: "5432"
+      TestDatabase__Database: cicek_test
     defaults:
       run:
         working-directory: backend
@@ -50,7 +50,7 @@ jobs:
       - name: Generate throwaway test-database passwords (masked, never stored)
         working-directory: .
         run: |
-          for name in Owner App; do
+          for name in Migrator App; do
             value="Ci$(openssl rand -hex 12)_1"
             echo "::add-mask::$value"
             echo "TestDatabase__${name}Password=$value" >> "$GITHUB_ENV"
@@ -65,30 +65,19 @@ jobs:
         run: dotnet format Cicek.slnx --verify-no-changes --no-restore
       - name: Build (warnings as errors)
         run: dotnet build Cicek.slnx --no-restore -c Release
-      - name: Bootstrap Oracle test schema (same implementation script DBAs use)
+      - name: Provision the PostgreSQL test database (same script DBAs use)
         run: |
-          container=$(docker ps -q --filter publish=1521 | head -1)
-          test -n "$container" || { echo "::error::Oracle service container not found"; exit 1; }
-          docker cp ../db/bootstrap/. "$container":/tmp/bootstrap/
-          # The interactive script prompts for hidden passwords on a terminal; CI has none, so define the variables and call
-          # the implementation directly (the same way deploy/oracle/setup does). The wrapper goes to SQL*Plus on stdin: nothing is
-          # written to disk, and a file copied in with `docker cp` would be root-owned (mode 600) and unreadable for the oracle user.
-          # The impl script sets its own WHENEVER SQLERROR; the lines here make a failure before it (e.g. ALTER SESSION) fail the step too.
-          docker exec -i "$container" sqlplus -S -L "/ as sysdba" <<SQL
-          WHENEVER SQLERROR EXIT SQL.SQLCODE
-          WHENEVER OSERROR EXIT FAILURE
-          ALTER SESSION SET CONTAINER=FREEPDB1;
-          DEFINE owner_user = CICEK_TEST_OWNER
-          DEFINE app_user   = CICEK_TEST_APP
-          DEFINE app_role   = CICEK_TEST_APP_ROLE
-          DEFINE data_ts    = USERS
-          DEFINE owner_password = "$TestDatabase__OwnerPassword"
-          DEFINE app_password   = "$TestDatabase__AppPassword"
-          @/tmp/bootstrap/create_data_tablespace.sql
-          @/tmp/bootstrap/create_schema_users_impl.sql
-          EXIT
+          container=$(docker ps -q --filter publish=5432 | head -1)
+          test -n "$container" || { echo "::error::PostgreSQL service container not found"; exit 1; }
+          docker cp ../db/bootstrap/postgresql/. "$container":/tmp/bootstrap/
+          # The administrator connects over the container's local socket (trust). The two role passwords go to psql on standard
+          # input only: nothing is written to disk, and the script text itself never contains them.
+          docker exec -i "$container" psql -v ON_ERROR_STOP=1 -U postgres -d cicek_test <<SQL
+          \set migrator_password '$TestDatabase__MigratorPassword'
+          \set app_password '$TestDatabase__AppPassword'
+          \i /tmp/bootstrap/provision.sql
           SQL
-      - name: Test (unit, architecture, Oracle integration, API)
+      - name: Test (unit, architecture, PostgreSQL integration, API)
         run: dotnet test --solution Cicek.slnx --no-build -c Release
       - name: OpenAPI document is up to date
         run: |
@@ -98,9 +87,9 @@ jobs:
           dotnet build src/Cicek.Api/Cicek.Api.csproj -c Release --no-restore --no-incremental
           test -s openapi/cicek-api.json
           git diff --exit-code -- openapi/cicek-api.json
-      - name: Oracle container log (on failure)
+      - name: PostgreSQL container log (on failure)
         if: failure()
-        run: docker logs "$(docker ps -q --filter publish=1521 | head -1)" 2>&1 | tail -n 200
+        run: docker logs "$(docker ps -q --filter publish=5432 | head -1)" 2>&1 | tail -n 200
       - name: Upload test results (on failure)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,7 +156,7 @@ jobs:
         run: |
           umask 077
           envfile="$(mktemp)"
-          for name in ORACLE_ADMIN_PASSWORD CICEK_OWNER_PASSWORD CICEK_APP_PASSWORD JWT_SIGNING_KEY; do
+          for name in POSTGRES_ADMIN_PASSWORD CICEK_MIGRATOR_PASSWORD CICEK_APP_PASSWORD JWT_SIGNING_KEY; do
             value="$(openssl rand -hex 24)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$envfile"
@@ -175,14 +164,11 @@ jobs:
           docker compose -f deploy/docker-compose.yml --env-file "$envfile" config -q
           rm -f "$envfile"
 
-  # Full stack through real health checks: Oracle -> migrator -> API -> storefront, then the whole Playwright suite (all roles,
+  # Full stack through real health checks: PostgreSQL -> migrator -> API -> storefront, then the whole Playwright suite (all roles,
   # images, locales, responsive layouts, accessibility). Runs in an isolated Compose project with freshly generated secrets.
   compose-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      # The lite image keeps the runner's disk usage manageable; the stack is otherwise identical.
-      ORACLE_IMAGE: container-registry.oracle.com/database/free:23.26.3.0-lite
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

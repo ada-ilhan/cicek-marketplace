@@ -8,11 +8,9 @@ using Cicek.Infrastructure.Media;
 using Cicek.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
-using Oracle.EntityFrameworkCore.Infrastructure;
 
 namespace Cicek.Infrastructure;
 
@@ -20,7 +18,7 @@ public static class DependencyInjection
 {
     public const string ReadinessTag = "ready";
 
-    /// <summary>Oracle persistence + identity stores. Used by both the API and the DbMigrator.</summary>
+    /// <summary>PostgreSQL persistence + identity stores. Used by both the API and the DbMigrator.</summary>
     public static IServiceCollection AddPersistence(this IServiceCollection services)
     {
         services.AddOptions<DatabaseOptions>()
@@ -28,15 +26,13 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddSingleton(sp => new DatabaseSchema(sp.GetRequiredService<IOptions<DatabaseOptions>>().Value.NormalizedSchema));
-
         services.AddDbContext<AppDbContext>((sp, options) =>
         {
             var db = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
-            ConfigureOracle(options, OracleConnectionStrings.Build(db), db.NormalizedSchema, db.CommandTimeoutSeconds);
+            ConfigureNpgsql(options, PostgresConnectionStrings.Build(db), db.CommandTimeoutSeconds);
         });
 
-        services.AddSingleton<IDatabaseErrorClassifier, OracleDatabaseErrorClassifier>();
+        services.AddSingleton<IDatabaseErrorClassifier, PostgresErrorClassifier>();
         services.AddScoped<IDatabaseStatusProbe, DatabaseStatusProbe>();
         services.TryAddTimeProvider();
 
@@ -88,32 +84,25 @@ public static class DependencyInjection
     public static IServiceCollection AddPersistenceDiagnostics(this IServiceCollection services)
     {
         services.AddHealthChecks()
-            .AddCheck<DatabaseHealthCheck>("oracle", HealthStatus.Unhealthy, [ReadinessTag], TimeSpan.FromSeconds(10));
+            .AddCheck<DatabaseHealthCheck>("database", HealthStatus.Unhealthy, [ReadinessTag], TimeSpan.FromSeconds(10));
         services.AddHostedService<DatabaseStartupCheck>();
         services.AddHostedService<BackgroundJobs.OrderExpiryWorker>();
         return services;
     }
 
-    /// <summary>
-    /// Single place for Oracle provider settings so runtime, migrator, design-time tooling and tests agree.
-    /// SQL compatibility is pinned to 19c (the oldest supported release) so generated SQL and column types
-    /// (e.g. NUMBER(1) for bool rather than the 23ai BOOLEAN type) are identical across 19c/21c/23ai/26ai.
-    /// </summary>
-    internal static void ConfigureOracle(DbContextOptionsBuilder options, string connectionString, string? schema, int commandTimeoutSeconds)
+    /// <summary>Single place for PostgreSQL provider settings so runtime, migrator, design-time tooling and tests agree.</summary>
+    internal static void ConfigureNpgsql(DbContextOptionsBuilder options, string connectionString, int commandTimeoutSeconds)
     {
-        options.UseOracle(connectionString, oracle =>
+        options.UseNpgsql(connectionString, npgsql =>
         {
-            oracle.UseOracleSQLCompatibility(OracleSQLCompatibility.DatabaseVersion19);
-            oracle.MigrationsHistoryTable("EF_MIGRATIONS_HISTORY", schema);
-            oracle.MigrationsAssembly(typeof(AppDbContext).Assembly.GetName().Name);
-            oracle.CommandTimeout(commandTimeoutSeconds);
+            npgsql.MigrationsHistoryTable("__ef_migrations_history", AppDbContext.SchemaName);
+            npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.GetName().Name);
+            npgsql.CommandTimeout(commandTimeoutSeconds);
 
-            // No automatic retrying execution strategy: a retried unit of work might already have committed.
-            // Retries are decided per use case together with idempotency keys (docs/oracle-database.md).
+            // No automatic retrying execution strategy (EnableRetryOnFailure): a retried unit of work might already have
+            // committed. Retries are decided per use case together with idempotency keys (docs/postgresql-database.md).
         });
-        options.ReplaceService<IModelCacheKeyFactory, SchemaAwareModelCacheKeyFactory>();
     }
-
     private static void TryAddTimeProvider(this IServiceCollection services)
     {
         if (services.All(d => d.ServiceType != typeof(TimeProvider)))

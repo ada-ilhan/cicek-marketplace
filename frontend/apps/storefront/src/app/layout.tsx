@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { getRequestI18n } from "@/lib/i18n/server";
 import { serverConfig } from "@/lib/server-config";
 import { readSessionTokens } from "@/lib/session";
+import { SessionNotice } from "@/features/session/SessionNotice";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteNav } from "@/components/SiteNav";
 import { Providers } from "./providers";
@@ -41,6 +42,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <SiteNav signedIn={signedIn} />
             </div>
           </header>
+          <SessionNotice />
           <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:py-10">
             {children}
           </main>

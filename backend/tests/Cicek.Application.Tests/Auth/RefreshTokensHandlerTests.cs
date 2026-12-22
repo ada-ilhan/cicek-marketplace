@@ -90,33 +90,26 @@ public sealed class RefreshTokensHandlerTests
     public async Task Losing_a_concurrent_rotation_is_rejected_without_revoking_the_family()
     {
         var token = await LoginAsync(_accounts.Add(Roles.Customer));
-        _store.FailNextSaveWithConcurrencyConflict = true;
+        _store.NextRotation = RefreshRotationOutcome.Superseded;
 
         var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(AuthErrors.RefreshSuperseded, result.Error);
+        Assert.Equal(0, _store.RevocationCalls);
         Assert.DoesNotContain(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.ReuseDetected);
     }
 
     [Fact]
-    public async Task A_conflict_caused_by_revocation_is_reported_as_an_invalid_session()
+    public async Task A_session_revoked_while_waiting_for_the_family_is_reported_as_invalid_and_nothing_is_issued()
     {
         var token = await LoginAsync(_accounts.Add(Roles.Customer));
-        var original = Assert.Single(_store.Sessions);
-        _store.BeforeNextConflict = () =>
-        {
-            // What the database would show: the session was revoked (not rotated) by someone else.
-            var revoked = RefreshSession.StartFamily(original.UserId, original.TokenHash, _time.GetUtcNow(), TimeSpan.FromDays(1), TimeSpan.FromDays(2));
-            revoked.Revoke(RefreshSessionRevocationReason.LoggedOut, _time.GetUtcNow());
-            _store.Sessions.Clear();
-            _store.Sessions.Add(revoked);
-        };
-        _store.FailNextSaveWithConcurrencyConflict = true;
+        _store.NextRotation = RefreshRotationOutcome.Invalid;
 
         var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
+        Assert.Single(_store.Sessions);
     }
 
     [Fact]
@@ -131,24 +124,60 @@ public sealed class RefreshTokensHandlerTests
     }
 
     [Fact]
-    public async Task Logout_that_collides_with_a_rotation_still_revokes_the_successor()
+    public async Task Logout_of_an_unknown_token_is_silent_and_revokes_nothing()
     {
-        var token = await LoginAsync(_accounts.Add(Roles.Customer));
-        var original = Assert.Single(_store.Sessions);
-        _store.AfterNextList = () =>
-        {
-            // Another request rotates the token between logout reading the family and writing it.
-            _store.Sessions.Add(original.Rotate(RefreshTokenSecrets.Generate().Hash, _time.GetUtcNow(), _options.Value.TokenLifetime));
-            _store.FailNextSaveWithConcurrencyConflict = true;
-        };
+        await LoginAsync(_accounts.Add(Roles.Customer));
 
-        await new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand(token), CancellationToken.None);
+        await new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand("unknown"), CancellationToken.None);
 
-        Assert.Equal(2, _store.Sessions.Count);
-        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
-        Assert.Contains(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.LoggedOut);
+        Assert.Equal(0, _store.RevocationCalls);
+        Assert.All(_store.Sessions, s => Assert.Null(s.RevokedAt));
     }
 
+    [Fact]
+    public async Task A_replay_whose_revocation_fails_is_not_reported_as_handled_and_leaves_the_family_active()
+    {
+        var original = await LoginAsync(_accounts.Add(Roles.Customer));
+        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+        _store.FailRevocation = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None));
+
+        Assert.Contains(_store.Sessions, s => s.RevokedAt is null); // the family really is still active
+
+        _store.FailRevocation = false; // the next replay completes it
+        var again = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+        Assert.Equal(AuthErrors.InvalidRefreshToken, again.Error);
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+        Assert.Equal(AuthErrors.InvalidRefreshToken, (await CreateHandler().HandleAsync(new RefreshTokensCommand(rotated.Value.RefreshToken), CancellationToken.None)).Error);
+    }
+
+    [Fact]
+    public async Task A_logout_whose_revocation_fails_throws_instead_of_reporting_success()
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer));
+        _store.FailRevocation = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand(token), CancellationToken.None));
+
+        Assert.All(_store.Sessions, s => Assert.Null(s.RevokedAt));
+    }
+
+    [Fact]
+    public async Task A_lockout_whose_revocation_fails_throws_and_issues_nothing()
+    {
+        var account = _accounts.Add(Roles.Customer);
+        var token = await LoginAsync(account);
+        _accounts.Lock(account.Id);
+        _store.FailRevocation = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None));
+
+        Assert.Single(_store.Sessions);
+    }
     private sealed class FakeTokenIssuer : IAccessTokenIssuer
     {
         public AccessToken Issue(UserAccount account) => new($"access-{account.Id}", DateTimeOffset.MaxValue);
@@ -177,46 +206,64 @@ public sealed class RefreshTokensHandlerTests
             Task.FromResult(_accounts.GetValueOrDefault(userId));
     }
 
+    /// <summary>
+    /// In-memory port with the semantics the real store guarantees (serialised, fresh state decides). It only exercises how the
+    /// handlers react to each outcome; the serialisation itself is proven against PostgreSQL.
+    /// </summary>
     private sealed class InMemorySessionStore : IRefreshSessionStore
     {
         private readonly List<RefreshSession> _pending = [];
 
         public List<RefreshSession> Sessions { get; } = [];
 
-        public bool FailNextSaveWithConcurrencyConflict { get; set; }
+        /// <summary>When set, the next rotation reports this outcome without touching anything (another request got there first).</summary>
+        public RefreshRotationOutcome? NextRotation { get; set; }
 
-        public Action? AfterNextList { get; set; }
+        public bool FailRevocation { get; set; }
 
-        public Action? BeforeNextConflict { get; set; }
+        public int RevocationCalls { get; private set; }
 
         public Task<RefreshSession?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken) =>
             Task.FromResult(Sessions.SingleOrDefault(s => s.TokenHash == tokenHash));
-
-        public Task<IReadOnlyList<RefreshSession>> ListUnrevokedInFamilyAsync(Guid familyId, CancellationToken cancellationToken)
-        {
-            var snapshot = Sessions.Where(s => s.FamilyId == familyId && s.RevokedAt is null).ToList();
-            var hook = AfterNextList;
-            AfterNextList = null;
-            hook?.Invoke();
-            return Task.FromResult<IReadOnlyList<RefreshSession>>(snapshot);
-        }
 
         public void Add(RefreshSession session) => _pending.Add(session);
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
-            if (FailNextSaveWithConcurrencyConflict)
-            {
-                FailNextSaveWithConcurrencyConflict = false;
-                _pending.Clear();
-                BeforeNextConflict?.Invoke();
-                BeforeNextConflict = null;
-                throw new ConcurrencyConflictException("simulated");
-            }
-
             Sessions.AddRange(_pending);
             _pending.Clear();
             return Task.CompletedTask;
+        }
+
+        public Task RevokeFamilyAsync(Guid familyId, RefreshSessionRevocationReason reason, DateTimeOffset now)
+        {
+            RevocationCalls++;
+            if (FailRevocation)
+            {
+                throw new InvalidOperationException("simulated database failure");
+            }
+
+            foreach (var member in Sessions.Where(s => s.FamilyId == familyId && s.RevokedAt is null))
+            {
+                member.Revoke(reason, now);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task<RefreshRotation> RotateAsync(
+            Guid familyId, string presentedTokenHash, string newTokenHash, DateTimeOffset now, TimeSpan tokenLifetime, CancellationToken cancellationToken)
+        {
+            if (NextRotation is { } forced)
+            {
+                NextRotation = null;
+                return Task.FromResult(new RefreshRotation(forced, null));
+            }
+
+            var current = Sessions.Single(s => s.TokenHash == presentedTokenHash);
+            var successor = current.Rotate(newTokenHash, now, tokenLifetime);
+            Sessions.Add(successor);
+            return Task.FromResult(new RefreshRotation(RefreshRotationOutcome.Rotated, successor));
         }
     }
 }

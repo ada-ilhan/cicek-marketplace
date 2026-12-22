@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Full stack: storefront → BFF → ASP.NET Core API → Oracle. Every role acts through the UI (no API shortcuts).
+// Full stack: storefront → BFF → ASP.NET Core API → PostgreSQL. Every role acts through the UI (no API shortcuts).
 // Enable with E2E_FULL_STACK=1 plus an administrator account (E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD; see README).
 test.skip(
   !process.env.E2E_FULL_STACK || !process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD,
-  "Requires the API, Oracle and an administrator account.",
+  "Requires the API, PostgreSQL and an administrator account.",
 );
 
 const PASSWORD = "correct-horse-battery";

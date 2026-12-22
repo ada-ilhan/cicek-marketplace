@@ -9,4 +9,10 @@ export const SESSION_SIGNED_OUT = "session.signed_out";
 /** Another request renewed the session at the same moment; its cookies are the current ones. */
 export const SESSION_REFRESH_SUPERSEDED = "session.refresh_superseded";
 
+/**
+ * The browser was signed out (its cookies are cleared), but the API did not confirm that the server-side session was revoked.
+ * Local sign-out and confirmed revocation are different things: this answer is the only one that says they differ.
+ */
+export const SESSION_LOGOUT_UNCONFIRMED = "session.logout_unconfirmed";
+
 export const SESSION_REFRESH_PATH = "/api/auth/refresh";
