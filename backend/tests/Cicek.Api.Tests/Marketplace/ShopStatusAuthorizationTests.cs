@@ -164,6 +164,29 @@ public sealed class ShopStatusAuthorizationTests(ApiTestHost host)
         };
 
         Assert.All(attempts, r => Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode));
+        foreach (var attempt in attempts)
+        {
+            Assert.Equal("shop.forbidden", await ProblemCodeAsync(attempt)); // the same answer whatever the status
+        }
+    }
+
+    [Fact]
+    public async Task Open_close_and_resubmit_stay_refused_on_a_suspended_shop()
+    {
+        host.SkipIfUnavailable();
+        using var owner = await _driver.CustomerAsync();
+        using var admin = await _driver.AdminAsync();
+        var shop = await _driver.ActiveShopAsync(owner, Unique("Guarded"));
+        await AdminActionAsync(admin, shop.Id, "suspend", "Policy review");
+
+        // Guarded by the shop's own lifecycle rules (422), not by the operation policy; pinned so it cannot regress.
+        foreach (var route in new[] { "open", "close", "resubmit" })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsync($"/api/v1/my/shops/{shop.Id}/{route}", null, Ct)).StatusCode);
+        }
+
+        var view = await ReadAsync<ShopManagementDto>(await owner.GetAsync($"/api/v1/my/shops/{shop.Id}", Ct));
+        Assert.Equal(ShopStatus.Suspended, view.Status);
     }
 
     [Fact]

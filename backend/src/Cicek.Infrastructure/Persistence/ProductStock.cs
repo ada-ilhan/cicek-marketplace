@@ -2,7 +2,6 @@ using Cicek.Application.Abstractions.Persistence;
 using Cicek.Domain.Catalog;
 using Cicek.Domain.Shops;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
@@ -85,14 +84,7 @@ internal sealed class ProductStock(AppDbContext db) : IProductStock
         return await command.ExecuteScalarAsync(cancellationToken) is not null;
     }
 
-    private (string Name, Func<string, string> Column) Table<TEntity>()
-    {
-        var entityType = db.Model.FindEntityType(typeof(TEntity))!;
-        var store = StoreObjectIdentifier.Table(entityType.GetTableName()!, entityType.GetSchema());
-        return (
-            $"\"{store.Schema}\".\"{store.Name}\"",
-            property => $"\"{entityType.FindProperty(property)!.GetColumnName(store)}\"");
-    }
+    private (string Name, Func<string, string> Column) Table<TEntity>() => StoreTable.Of<TEntity>(db);
 
     public async Task ReleaseAsync(Guid productId, int quantity, CancellationToken cancellationToken)
     {

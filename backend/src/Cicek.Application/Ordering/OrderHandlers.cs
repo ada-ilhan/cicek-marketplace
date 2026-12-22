@@ -140,7 +140,9 @@ public sealed class ShopOrderActionHandler(ShopAccess access, OrderReader reader
     public async Task<Result<OrderDetailDto>> HandleAsync(
         Guid shopId, Guid userId, string orderNumber, ShopOrderAction action, string? reason, CancellationToken ct)
     {
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageOrders, ct);
+        // Status-gated (not locked): a shop that can have orders was approved once, and an order's own transitions are
+        // serialised by its row version. How a Suspended shop's existing orders are treated is an open owner decision.
+        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageOrders, ShopOperation.FulfilOrders, ct);
         if (!allowed.IsSuccess)
         {
             return allowed.Error;

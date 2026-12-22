@@ -1,0 +1,36 @@
+using Cicek.Application.Abstractions.Persistence;
+using Cicek.Domain.Shops;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+
+namespace Cicek.Infrastructure.Persistence;
+
+/// <summary>
+/// Shared row lock on a shop (<c>SELECT status ... FOR SHARE</c>) taken as a fresh READ COMMITTED statement inside the caller's
+/// transaction. It sees a suspension that committed before it, and a suspension (an UPDATE of the shop row) that comes later
+/// waits until the caller's transaction ends, so the status that was checked is the status the write is ordered against.
+/// Shared locks are compatible with each other (and with the shared lock checkouts take), so seller writes and checkouts of
+/// one shop never wait for each other. Lock order: this lock is taken before any product row by seller paths; checkout takes
+/// the product row first. That cannot deadlock because nothing that takes the shop row exclusively (suspension, profile
+/// update) touches product rows, and a seller transaction must never UPDATE the shop row itself.
+/// </summary>
+internal sealed class ShopStatusLock(AppDbContext db) : IShopStatusLock
+{
+    public async Task<ShopStatus?> LockSharedAsync(Guid shopId, CancellationToken cancellationToken)
+    {
+        var shops = StoreTable.Of<Shop>(db);
+        var sql = $"SELECT s.{shops.Column(nameof(Shop.Status))} FROM {shops.Name} s WHERE s.{shops.Column(nameof(Shop.Id))} = @id FOR SHARE OF s";
+
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        var transaction = db.Database.CurrentTransaction?.GetDbTransaction() as NpgsqlTransaction
+            ?? throw new InvalidOperationException("The shop status lock requires an open transaction; the lock is held until it ends.");
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("id", shopId);
+        // The status column stores the enum name (as the check constraint and ProductStock assume). An unknown value is
+        // treated as an ineligible status rather than an exception, so the check fails closed.
+        return await command.ExecuteScalarAsync(cancellationToken) is string text
+            ? Enum.TryParse<ShopStatus>(text, out var status) ? status : (ShopStatus)(-1)
+            : null;
+    }
+}

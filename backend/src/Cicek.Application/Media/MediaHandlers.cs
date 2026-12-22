@@ -44,7 +44,8 @@ public sealed class UploadShopImageHandler(
             return MediaErrors.NotConfigured;
         }
 
-        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageCatalog, ct);
+        // Early refusal before any bytes are read; the authoritative, locked check follows once the file is buffered.
+        var allowed = await access.RequireMembershipAsync(shopId, userId, ShopPermission.ManageCatalog, ShopOperation.ManageMedia, ct);
         if (!allowed.IsSuccess)
         {
             return allowed.Error;
@@ -80,18 +81,42 @@ public sealed class UploadShopImageHandler(
             return MediaErrors.LimitReached;
         }
 
+        // The bytes go to storage first, outside any transaction: the shared shop lock is never held across slow client or
+        // storage I/O (that would let a slow backend delay an administrator's suspension). Only the metadata write is ordered
+        // against the status; if it is refused or fails, the stored object is removed again.
         var image = MediaImage.Create(shopId, type, buffer.Length, userId, time.GetUtcNow());
         buffer.Position = 0;
         await storage.SaveAsync(image.StorageKey, buffer, image.ContentType, ct);
+        ShopOperationScope? scope = null;
         try
         {
+            var operation = await access.BeginOperationAsync(shopId, userId, ShopPermission.ManageCatalog, ShopOperation.ManageMedia, ct);
+            if (!operation.IsSuccess)
+            {
+                await storage.DeleteAsync(image.StorageKey, CancellationToken.None);
+                return operation.Error;
+            }
+
+            scope = operation.Value;
             db.MediaImages.Add(image);
             await db.SaveChangesAsync(ct);
         }
         catch
         {
+            if (scope is not null)
+            {
+                await scope.DisposeAsync(); // rolls back
+            }
+
             await storage.DeleteAsync(image.StorageKey, CancellationToken.None);
             throw;
+        }
+
+        // The commit is outside the cleanup above: if its outcome is unknown the object is kept (an orphaned file is
+        // harmless; deleting the bytes of a row that did commit would leave a dangling image).
+        await using (scope)
+        {
+            await scope.CommitAsync(ct);
         }
 
         return new UploadedImageDto(image.Id, image.Url, image.ContentType, image.SizeBytes);

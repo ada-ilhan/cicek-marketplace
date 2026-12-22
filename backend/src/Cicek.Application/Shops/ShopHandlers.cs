@@ -84,7 +84,8 @@ public sealed class UpdateShopProfileHandler(ShopAccess access, IAppDbContext db
 {
     public async Task<Result<ShopManagementDto>> HandleAsync(Guid shopId, Guid userId, UpdateShopProfileRequest request, CancellationToken ct)
     {
-        var shop = await access.RequireAsync(shopId, userId, ShopPermission.ManageProfile, ct);
+        // Writes the shop row itself: the row-version token fails the save if a suspension commits after this status check.
+        var shop = await access.RequireAsync(shopId, userId, ShopPermission.ManageProfile, ShopOperation.ManageProfile, ct);
         if (!shop.IsSuccess)
         {
             return shop.Error;
