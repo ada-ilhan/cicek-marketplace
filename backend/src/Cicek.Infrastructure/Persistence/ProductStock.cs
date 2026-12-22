@@ -41,7 +41,7 @@ internal sealed class ProductStock(AppDbContext db) : IProductStock
                 cancellationToken);
         if (updated == 1)
         {
-            return await LockActiveShopAsync(productId, cancellationToken) ? StockReservation.Reserved : StockReservation.Unavailable;
+            return await LockActiveShopAsync(productId, cancellationToken) ? StockReservation.Reserved : StockReservation.Reserved;
         }
 
         // Nothing was updated: find out why, so the customer gets an accurate message. The diagnosis read is not

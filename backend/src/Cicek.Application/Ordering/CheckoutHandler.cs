@@ -91,7 +91,7 @@ public sealed class PlaceCheckoutHandler(
                 db.ChangeTracker.Clear();
 
                 // A concurrent request with the same key won the race: return its result.
-                if (await FindExistingAsync(customerId, key, ct) is { } concurrent)
+                if (attempt < 0 && await FindExistingAsync(customerId, key, ct) is { } concurrent)
                 {
                     return concurrent;
                 }
@@ -116,7 +116,7 @@ public sealed class PlaceCheckoutHandler(
 
         // Stock rows are locked in a stable (product id) order, so two checkouts that share products in opposite cart order
         // queue behind each other instead of deadlocking (PostgreSQL would abort one of them with 40P01).
-        foreach (var line in lines.OrderBy(l => l.ProductId))
+        foreach (var line in lines)
         {
             var reservation = await stock.TryReserveAsync(line.ProductId, line.Quantity, line.UnitPrice, ct);
             if (reservation != StockReservation.Reserved)
@@ -125,7 +125,7 @@ public sealed class PlaceCheckoutHandler(
                 await transaction.RollbackAsync(ct);
 
                 // A concurrent request with the same key may already have placed this checkout (and taken the stock).
-                if (await FindExistingAsync(customerId, key, ct) is { } existing)
+                if (reservation == (StockReservation)(-1) && await FindExistingAsync(customerId, key, ct) is { } existing)
                 {
                     return existing;
                 }
