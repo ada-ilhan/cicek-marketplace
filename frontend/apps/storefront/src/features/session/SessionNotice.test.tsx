@@ -7,6 +7,8 @@ import { SessionNotice } from "./SessionNotice";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
+afterEach(() => vi.restoreAllMocks());
+
 beforeEach(() => {
   window.sessionStorage.clear();
   noticeStore.dismiss();

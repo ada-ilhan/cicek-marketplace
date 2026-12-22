@@ -29,7 +29,7 @@ export function SessionNotice() {
           <p className="font-semibold">{t.signOutUnconfirmedTitle}</p>
           <p className="mt-1">{t.signOutUnconfirmed}</p>
           <div className="mt-3">
-            <Button variant="secondary" onClick={noticeStore.dismiss}>
+            <Button variant="secondary" onClick={() => noticeStore.dismiss()}>
               {t.dismiss}
             </Button>
           </div>

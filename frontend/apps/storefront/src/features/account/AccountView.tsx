@@ -5,7 +5,7 @@ import { Alert, Button, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui"
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { authApi, useCurrentUser } from "@/features/auth/api";
+import { authApi, useCurrentUser, type LogoutOutcome } from "@/features/auth/api";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { permissionLabel, roleLabel } from "@/lib/labels";
 import { rememberUnconfirmedSignOut } from "@/lib/signout-notice";
@@ -28,7 +28,7 @@ export function AccountView() {
   async function signOut() {
     setSigningOut(true);
     setSignOutFailed(false);
-    let outcome;
+    let outcome: LogoutOutcome;
     try {
       outcome = await authApi.logout();
     } catch {
