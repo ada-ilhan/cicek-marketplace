@@ -1,5 +1,4 @@
 using Cicek.Application.Abstractions.Identity;
-using Cicek.Application.Abstractions.Persistence;
 using Cicek.Domain.Identity;
 using Cicek.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
@@ -11,6 +10,7 @@ namespace Cicek.Application.Auth;
 /// Rotates a refresh token. Reuse of an already-rotated token revokes the whole family because it
 /// indicates the token was copied. A lost concurrent rotation (two requests racing with the same
 /// token) is rejected without revoking the family, so the winning request's session stays valid.
+/// The store serialises rotation and revocation per family, so a revocation that was decided can never miss a session.
 /// </summary>
 public sealed class RefreshTokensHandler(
     IRefreshSessionStore sessions,
@@ -37,7 +37,9 @@ public sealed class RefreshTokensHandler(
                     "Refresh token reuse detected for user {UserId}, family {FamilyId}; revoking family.",
                     session.UserId,
                     session.FamilyId);
-                await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.ReuseDetected, now, cancellationToken, logger);
+
+                // A failure here is thrown, never turned into a result: the family is then still active.
+                await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.ReuseDetected, now);
                 return AuthErrors.InvalidRefreshToken;
             case RefreshSessionState.Expired:
             case RefreshSessionState.Revoked:
@@ -51,29 +53,21 @@ public sealed class RefreshTokensHandler(
         var account = await accounts.FindByIdAsync(session.UserId, cancellationToken);
         if (account is null || account.IsLockedOut)
         {
-            await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.AdministrativeAction, now, cancellationToken, logger);
+            await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.AdministrativeAction, now);
             return AuthErrors.InvalidRefreshToken;
         }
 
         var (token, hash) = RefreshTokenSecrets.Generate();
-        var successor = session.Rotate(hash, now, options.Value.TokenLifetime);
-        sessions.Add(successor);
-
-        try
+        var rotation = await sessions.RotateAsync(session.FamilyId, presentedHash, hash, now, options.Value.TokenLifetime, cancellationToken);
+        switch (rotation.Outcome)
         {
-            await sessions.SaveChangesAsync(cancellationToken);
+            case RefreshRotationOutcome.Rotated:
+                return sessionIssuer.Build(account, token, rotation.Successor!);
+            case RefreshRotationOutcome.Superseded:
+                logger.LogInformation("Concurrent rotation of a refresh session for user {UserId}; rejecting the losing request.", session.UserId);
+                return AuthErrors.RefreshSuperseded;
+            default:
+                return AuthErrors.InvalidRefreshToken;
         }
-        catch (ConcurrencyConflictException)
-        {
-            // Nothing of ours was written. Only when the stored session shows that another request rotated it is the
-            // caller told it lost that race (so it keeps its cookies); a revoked session stays simply invalid.
-            var current = await sessions.FindByTokenHashAsync(presentedHash, cancellationToken);
-            logger.LogInformation("Concurrent change of a refresh session for user {UserId}; rejecting the losing request.", session.UserId);
-            return current?.GetState(now) == RefreshSessionState.AlreadyRotated
-                ? AuthErrors.RefreshSuperseded
-                : AuthErrors.InvalidRefreshToken;
-        }
-
-        return sessionIssuer.Build(account, token, successor);
     }
 }

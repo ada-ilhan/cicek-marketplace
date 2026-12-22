@@ -106,6 +106,7 @@ Do **not** use `dotnet ef database update`: it skips the grant synchronization, 
 - Default isolation (`READ COMMITTED`) is used. Whole units of work are never retried automatically (no EF retry strategy): a retried request may already have committed.
 - One `SaveChanges` is one transaction. PostgreSQL aborts the whole transaction after any error, so a use case that retries starts a fresh transaction after clearing the change tracker.
 - Optimistic concurrency: the `row_version` shadow column is incremented by `AppDbContext`. A conflict raises `ConcurrencyConflictException` and HTTP 409. Two concurrent refresh-token rotations: exactly one wins; replay detection is unchanged.
+- Refresh-token rotation and family revocation (sign-out, confirmed replay, locked account) are serialised per family by a transaction-scoped advisory lock (`pg_advisory_xact_lock`, key derived in SQL from the family id, taken as its own statement at the start of an explicit `READ COMMITTED` transaction, with a `lock_timeout`). A revocation therefore always sees a successor created a moment earlier, and it either commits or fails: a failure is raised to the caller (never reported as revoked) and the lock is released with the transaction. A lock timeout (SQLSTATE `55P03`) is classified as transient contention (HTTP 503).
 - External systems (payment, courier) are never part of a database transaction.
 
 ### Error translation (Infrastructure → API)

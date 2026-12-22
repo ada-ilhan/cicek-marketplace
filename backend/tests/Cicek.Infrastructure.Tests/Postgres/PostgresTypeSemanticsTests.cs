@@ -205,7 +205,7 @@ public sealed class PostgresTypeSemanticsTests(PostgresTestDatabase database)
     // ---- NULL and empty text ----
 
     [Fact]
-    public async Task Empty_text_is_a_value_and_not_null_and_a_not_null_column_accepts_it()
+    public async Task Empty_text_is_a_value_of_its_own_and_not_null()
     {
         database.SkipIfUnavailable();
         await using var connection = await OpenAppAsync();
@@ -213,13 +213,17 @@ public sealed class PostgresTypeSemanticsTests(PostgresTestDatabase database)
         Assert.Equal(0, await ScalarAsync<int>(connection, "SELECT length('')"));
         Assert.True(await ScalarAsync<bool>(connection, "SELECT NULL::text IS NULL"));
 
-        // Oracle treated '' as NULL and refused it in a NOT NULL column; PostgreSQL stores it as the empty string.
+        // Oracle treated '' as NULL; PostgreSQL stores the empty string as a value of its own.
         await using var services = AppServices();
         var (_, products) = await SeedShopAsync(services, "No description");
         await using var scope = services.CreateAsyncScope();
-        var description = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Products.AsNoTracking()
-            .Where(p => p.Id == products[0]).Select(p => p.Description).SingleAsync(Ct);
-        Assert.Equal(string.Empty, description);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        // The domain turns a blank description into NULL (existing rule), so the empty string has to be written directly.
+        Assert.Null(await db.Products.AsNoTracking().Where(p => p.Id == products[0]).Select(p => p.Description).SingleAsync(Ct));
+        Assert.False(await ScalarAsync<bool>(connection,
+            "UPDATE cicek.cat_products SET description = '' WHERE id = @id RETURNING description IS NULL", new NpgsqlParameter("id", products[0])));
+        Assert.Equal(string.Empty, await db.Products.AsNoTracking().Where(p => p.Id == products[0]).Select(p => p.Description).SingleAsync(Ct));
     }
 
     // ---- text ordering and search ----

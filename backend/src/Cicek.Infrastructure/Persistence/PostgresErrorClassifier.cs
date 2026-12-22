@@ -17,6 +17,7 @@ internal sealed partial class PostgresErrorClassifier : IDatabaseErrorClassifier
     private const string ForeignKeyViolation = "23503";
     private const string DeadlockDetected = "40P01";
     private const string SerializationFailure = "40001";
+    private const string LockNotAvailable = "55P03";
     private const string QueryCanceled = "57014";
     private const string RaiseException = "P0001";
 
@@ -65,7 +66,7 @@ internal sealed partial class PostgresErrorClassifier : IDatabaseErrorClassifier
         {
             UniqueViolation => new DatabaseFailure(DatabaseFailureKind.UniqueViolation, provider),
             ForeignKeyViolation => new DatabaseFailure(DatabaseFailureKind.ReferenceViolation, provider),
-            DeadlockDetected or SerializationFailure => new DatabaseFailure(DatabaseFailureKind.TransientContention, provider),
+            DeadlockDetected or SerializationFailure or LockNotAvailable => new DatabaseFailure(DatabaseFailureKind.TransientContention, provider),
             RaiseException => new DatabaseFailure(DatabaseFailureKind.ApplicationRule, provider, ExtractApplicationCode(message)),
             _ when UnavailableStates.Contains(sqlState) => new DatabaseFailure(DatabaseFailureKind.Unavailable, provider),
             _ => new DatabaseFailure(DatabaseFailureKind.Unknown, provider),

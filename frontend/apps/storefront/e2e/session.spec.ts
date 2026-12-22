@@ -201,6 +201,10 @@ test("signing out while another tab is renewing leaves the browser signed out", 
 });
 
 test("reloading the page while it is renewing does not sign the user out", async ({ page, context }) => {
+  // Every interrupted renewal makes the next holder of the session lock wait up to ABANDONED_RENEWAL_MS (5 s) for its
+  // answer. Three rounds with two loads each can therefore legitimately spend 3 x 2 x 5 s = 30 s waiting, which is the
+  // whole default budget; the budget below is that worst case plus the time the test needs without any waiting.
+  test.setTimeout(30_000 + 3 * 2 * 5_000);
   const email = await register(page);
   await openSeller(page);
 

@@ -19,10 +19,10 @@ public static class PostgresSessions
         return (await db.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").ToListAsync(cancellationToken)).Single();
     }
 
-    public static Task WaitUntilBlockedAsync(this PostgresTestDatabase database, int pid, CancellationToken cancellationToken) =>
-        WaitUntilBlockedAsync(database, [pid], cancellationToken);
+    public static Task WaitUntilBlockedAsync(this PostgresTestDatabase database, int pid, CancellationToken cancellationToken, string? lockType = null) =>
+        WaitUntilBlockedAsync(database, [pid], cancellationToken, lockType);
 
-    public static async Task WaitUntilBlockedAsync(this PostgresTestDatabase database, IReadOnlyCollection<int> pids, CancellationToken cancellationToken)
+    public static async Task WaitUntilBlockedAsync(this PostgresTestDatabase database, IReadOnlyCollection<int> pids, CancellationToken cancellationToken, string? lockType = null)
     {
         await using var observer = new NpgsqlConnection(database.RequiredSettings.OwnerConnectionString());
         await observer.OpenAsync(cancellationToken);
@@ -30,8 +30,9 @@ public static class PostgresSessions
         while (DateTime.UtcNow < deadline)
         {
             await using var command = new NpgsqlCommand(
-                "SELECT count(DISTINCT pid) FROM pg_catalog.pg_locks WHERE pid = ANY(@pids) AND NOT granted", observer);
+                "SELECT count(DISTINCT pid) FROM pg_catalog.pg_locks WHERE pid = ANY(@pids) AND NOT granted AND (@type::text IS NULL OR locktype = @type)", observer);
             command.Parameters.AddWithValue("pids", pids.ToArray());
+            command.Parameters.AddWithValue("type", (object?)lockType ?? DBNull.Value);
             if ((long)(await command.ExecuteScalarAsync(cancellationToken))! == pids.Count)
             {
                 return;

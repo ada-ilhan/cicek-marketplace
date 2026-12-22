@@ -51,6 +51,7 @@ public sealed class PostgresErrorClassifierTests
     [InlineData("23505", DatabaseFailureKind.UniqueViolation)]
     [InlineData("23503", DatabaseFailureKind.ReferenceViolation)]
     [InlineData("40P01", DatabaseFailureKind.TransientContention)]
+    [InlineData("55P03", DatabaseFailureKind.TransientContention)]
     [InlineData("40001", DatabaseFailureKind.TransientContention)]
     [InlineData("08001", DatabaseFailureKind.Unavailable)]
     [InlineData("08006", DatabaseFailureKind.Unavailable)]

@@ -1,15 +1,14 @@
 using Cicek.Application.Abstractions.Identity;
 using Cicek.Domain.Identity;
-using Microsoft.Extensions.Logging;
 
 namespace Cicek.Application.Auth;
 
 /// <summary>
 /// Revokes every unrevoked session in the presented token's family. An unknown token is not an error, so the response does
-/// not reveal whether a token was valid. If the revocation keeps conflicting with concurrent rotations of the same family
-/// (bounded retries), the conflict is raised and the family stays revocable by the next logout or replay.
+/// not reveal whether a token was valid. If the revocation itself fails the failure is thrown (the family is then still
+/// active): sign-out is never reported as done unless the revocation committed.
 /// </summary>
-public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider timeProvider, ILogger<LogoutHandler>? logger = null)
+public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider timeProvider)
 {
     public async Task HandleAsync(LogoutCommand command, CancellationToken cancellationToken)
     {
@@ -19,6 +18,6 @@ public sealed class LogoutHandler(IRefreshSessionStore sessions, TimeProvider ti
             return;
         }
 
-        await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.LoggedOut, timeProvider.GetUtcNow(), cancellationToken, logger);
+        await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.LoggedOut, timeProvider.GetUtcNow());
     }
 }
