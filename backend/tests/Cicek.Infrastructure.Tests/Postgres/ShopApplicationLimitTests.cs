@@ -694,18 +694,13 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
     private async Task<int> RunMigrationBackfillAsync()
     {
-        // The migration's only SQL operation is the backfill; revisit this helper if another one is ever added.
-        var statements = new AddShopSubmissions().UpOperations.OfType<SqlOperation>().Select(o => o.Sql).ToList();
-        Assert.NotEmpty(statements);
+        // The migration's SQL operations are a transaction-local lock timeout (no effect outside a transaction) and the backfill;
+        // only the backfill is replayed. Revisit this helper if another data statement is ever added.
+        var backfill = Assert.Single(new AddShopSubmissions().UpOperations.OfType<SqlOperation>()
+            .Select(o => o.Sql).Where(sql => sql.Contains("INSERT INTO", StringComparison.Ordinal)));
         await using var owner = new NpgsqlConnection(database.RequiredSettings.OwnerConnectionString());
         await owner.OpenAsync(Ct);
-        var total = 0;
-        foreach (var sql in statements)
-        {
-            await using var command = new NpgsqlCommand(sql, owner);
-            total += await command.ExecuteNonQueryAsync(Ct);
-        }
-
-        return total;
+        await using var command = new NpgsqlCommand(backfill, owner);
+        return await command.ExecuteNonQueryAsync(Ct);
     }
 }
