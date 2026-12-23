@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getRequestI18n } from "@/lib/i18n/server";
+import { portalNavigation } from "@/lib/portal-navigation";
 import { serverConfig } from "@/lib/server-config";
 import { readSessionTokens } from "@/lib/session";
 import { SessionNotice } from "@/features/session/SessionNotice";
@@ -22,7 +23,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const { locale, messages } = await getRequestI18n();
   // Presence of the HttpOnly refresh cookie only drives navigation; the API authorizes every request.
-  const signedIn = Boolean(readSessionTokens(await cookies(), serverConfig().cookieSecure).refreshToken);
+  const config = serverConfig();
+  const signedIn = Boolean(readSessionTokens(await cookies(), config.cookieSecure).refreshToken);
+  const navigation = portalNavigation(config);
 
   return (
     <html lang={locale}>
@@ -39,14 +42,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <Link href="/" className="inline-flex min-h-11 items-center text-xl font-bold text-brand-700">
                 {messages.brand}
               </Link>
-              <SiteNav signedIn={signedIn} />
+              <SiteNav signedIn={signedIn} navigation={navigation} />
             </div>
           </header>
           <SessionNotice />
           <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:py-10">
             {children}
           </main>
-          <SiteFooter messages={messages} signedIn={signedIn} />
+          <SiteFooter messages={messages} signedIn={signedIn} navigation={navigation} />
         </Providers>
       </body>
     </html>

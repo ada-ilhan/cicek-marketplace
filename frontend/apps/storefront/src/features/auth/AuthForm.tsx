@@ -30,7 +30,16 @@ function messageForError(error: unknown, messages: AuthErrorMessages): string {
 }
 
 /** Login and registration share validation, error mapping and post-success navigation. */
-export function AuthForm({ mode }: { mode: Mode }) {
+export function AuthForm({
+  mode,
+  homePath,
+  registration = true,
+}: {
+  mode: Mode;
+  homePath: string;
+  /** Whether this portal serves the registration page (the administrator portal does not). */
+  registration?: boolean;
+}) {
   const { messages } = useI18n();
   const t = messages.auth;
   const router = useRouter();
@@ -63,7 +72,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
       const { user } =
         mode === "login" ? await authApi.login(parsed.data) : await authApi.register(parsed.data);
       queryClient.setQueryData(currentUserKey, user);
-      router.replace(safeRedirectPath(searchParams.get("next")));
+      router.replace(safeRedirectPath(searchParams.get("next"), homePath));
       router.refresh();
     } catch (error) {
       if (
@@ -115,12 +124,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
       <Button type="submit" loading={submitting}>
         {mode === "login" ? t.submitLogin : t.submitRegister}
       </Button>
-      <Link
-        href={mode === "login" ? "/register" : "/login"}
-        className="text-center text-sm font-medium text-brand-700 hover:underline"
-      >
-        {mode === "login" ? t.switchToRegister : t.switchToLogin}
-      </Link>
+      {(mode === "register" || registration) && (
+        <Link
+          href={mode === "login" ? "/register" : "/login"}
+          className="text-center text-sm font-medium text-brand-700 hover:underline"
+        >
+          {mode === "login" ? t.switchToRegister : t.switchToLogin}
+        </Link>
+      )}
     </form>
   );
 }
