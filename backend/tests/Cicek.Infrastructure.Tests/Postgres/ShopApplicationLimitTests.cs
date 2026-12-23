@@ -489,6 +489,30 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
     }
 
     [Fact]
+    public async Task A_reinstatement_decides_on_the_shop_status_after_the_lock_not_before_it()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices(new FakeTimeProvider(T0));
+        var user = await NewUserAsync(services);
+        var admin = await NewUserAsync(services);
+        var shop = await ApplyOkAsync(services, user); // pending when the reinstatement starts, so it looks like a no-op to a pre-lock read
+
+        var loser = await RaceAsync(
+            services,
+            user,
+            async (session, scope) =>
+            {
+                var db = session.Get<IAppDbContext>();
+                var tracked = await db.Shops.Include(s => s.Members).SingleAsync(s => s.Id == shop, Ct);
+                tracked.Suspend("Policy review", scope.Now); // another administrator suspends it first ...
+                await Submits(user)(session, scope); // ... and the owner gets another pending application meanwhile
+            },
+            session => session.Get<AdminShopActionHandler>().HandleAsync(shop, admin, AdminShopAction.Reinstate, null, Ct));
+
+        Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, loser.Error!.Code);
+        Assert.Equal(ShopStatus.Suspended, await StatusAsync(services, shop));
+    }
+    [Fact]
     public async Task Another_applicant_is_not_blocked_by_a_held_applicant_lock()
     {
         database.SkipIfUnavailable();

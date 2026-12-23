@@ -240,25 +240,21 @@ public enum AdminShopAction
 
 /// <summary>
 /// Approve / suspend / reinstate, each recorded in the audit log in the same transaction. Reinstating a never-approved
-/// suspended shop makes it a pending application again, so it takes the owner's applicant lock first and is refused (409) while
-/// the owner has another pending application; it is not a user submission and never consumes the submission quota. Every other
-/// action only leaves or does not change the pending state and needs no applicant lock.
+/// suspended shop makes it a pending application again. Every reinstatement of a shop with an owner takes that owner's applicant
+/// lock first and, under it, is refused (409) if it would create a second pending application; it is not a user submission and
+/// never consumes the submission quota. The other actions never create a pending application and need no applicant lock.
 /// </summary>
 public sealed class AdminShopActionHandler(IAppDbContext db, TimeProvider time, ShopApplicationGate gate)
 {
     public async Task<Result<ShopManagementDto>> HandleAsync(Guid shopId, Guid adminId, AdminShopAction action, string? reason, CancellationToken ct)
     {
         if (action == AdminShopAction.Reinstate
-            && await gate.FindOwnerOfNeverApprovedSuspendedShopAsync(shopId, ct) is { } owner)
+            && await gate.FindOwnerAsync(shopId, ct) is { } owner)
         {
+            // The status read above is not trusted: another administrator may change it. The lock is taken for every reinstatement
+            // that has an owner, and the pending rule is evaluated under it against the shop as it is when the change is made.
             await using var scope = await gate.BeginAsync(owner, ct);
-            var allowed = await gate.CheckPendingAsync(owner, ct);
-            if (!allowed.IsSuccess)
-            {
-                return allowed.Error;
-            }
-
-            var reinstated = await ApplyAsync(shopId, adminId, action, reason, scope.Now, ct);
+            var reinstated = await ApplyAsync(shopId, adminId, action, reason, scope.Now, ct, owner);
             if (reinstated.IsSuccess)
             {
                 await scope.CommitAsync(ct);
@@ -270,7 +266,7 @@ public sealed class AdminShopActionHandler(IAppDbContext db, TimeProvider time, 
         return await ApplyAsync(shopId, adminId, action, reason, time.GetUtcNow(), ct);
     }
 
-    private async Task<Result<ShopManagementDto>> ApplyAsync(Guid shopId, Guid adminId, AdminShopAction action, string? reason, DateTimeOffset now, CancellationToken ct)
+    private async Task<Result<ShopManagementDto>> ApplyAsync(Guid shopId, Guid adminId, AdminShopAction action, string? reason, DateTimeOffset now, CancellationToken ct, Guid? pendingGuardOwner = null)
     {
         var shop = await db.Shops.Include(s => s.Members).SingleOrDefaultAsync(s => s.Id == shopId, ct);
         if (shop is null)
@@ -291,6 +287,17 @@ public sealed class AdminShopActionHandler(IAppDbContext db, TimeProvider time, 
                 break;
             case AdminShopAction.Reinstate:
                 shop.Reinstate(now);
+                if (pendingGuardOwner is { } owner && shop.Status == ShopStatus.PendingApproval)
+                {
+                    // Becoming pending again counts like an application, but it is not a submission: no quota, no history row.
+                    var allowed = await gate.CheckPendingAsync(owner, ct);
+                    if (!allowed.IsSuccess)
+                    {
+                        db.ChangeTracker.Clear(); // nothing of the refused change may be saved
+                        return allowed.Error;
+                    }
+                }
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action));

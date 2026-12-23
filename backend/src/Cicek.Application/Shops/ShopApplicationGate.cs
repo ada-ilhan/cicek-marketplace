@@ -76,15 +76,11 @@ public sealed class ShopApplicationGate(IAppDbContext db, IShopApplicantLock app
             ? ShopApplicationErrors.ReinstateConflict
             : Result.Success();
 
-    /// <summary>
-    /// The owner of a suspended shop that was never approved: reinstating it makes it a pending application again. Null for any
-    /// other shop (those paths do not touch the pending count). A plain read, not a lock; the caller re-checks under the lock.
-    /// </summary>
-    public async Task<Guid?> FindOwnerOfNeverApprovedSuspendedShopAsync(Guid shopId, CancellationToken cancellationToken) =>
-        await (from s in db.Shops.AsNoTracking()
-               join m in db.ShopMembers.AsNoTracking() on s.Id equals m.ShopId
-               where s.Id == shopId && s.Status == ShopStatus.Suspended && s.ApprovedAt == null && m.Role == ShopMemberRole.Owner
-               select (Guid?)m.UserId)
+    /// <summary>The owner of the shop whatever its status (a plain read; the caller re-checks under the lock).</summary>
+    public async Task<Guid?> FindOwnerAsync(Guid shopId, CancellationToken cancellationToken) =>
+        await db.ShopMembers.AsNoTracking()
+            .Where(m => m.ShopId == shopId && m.Role == ShopMemberRole.Owner)
+            .Select(m => (Guid?)m.UserId)
             .FirstOrDefaultAsync(cancellationToken);
 
     private Task<int> CountPendingAsync(Guid applicantUserId, CancellationToken cancellationToken) =>
