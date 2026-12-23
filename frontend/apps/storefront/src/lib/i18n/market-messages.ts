@@ -34,7 +34,7 @@ export const marketTr = {
       "Onay bekleyen bir mağaza başvurunuz zaten var. Sonuçlanana kadar yeni başvuru yapamazsınız.",
     shopApplicationLimit:
       "Son 24 saatte çok sayıda mağaza başvurusu yaptınız. Lütfen daha sonra tekrar deneyin.",
-    rateLimited: "Bu ağdan çok sayıda istek geldi. Lütfen birkaç dakika sonra tekrar deneyin.",
+    rateLimited: "Çok fazla istek gönderildi. Lütfen biraz bekleyip tekrar deneyin.",
     busy: "Sistem şu anda yoğun. Lütfen birkaç saniye sonra tekrar deneyin.",
     shopReinstateConflict:
       "Mağaza sahibinin onay bekleyen başka bir başvurusu var. Önce o başvuru sonuçlandırılmalıdır.",
@@ -321,7 +321,7 @@ export const marketEn: MarketMessages = {
       "You already have a shop application waiting for approval. You can apply again once it has been decided.",
     shopApplicationLimit:
       "You have submitted too many shop applications in the last 24 hours. Please try again later.",
-    rateLimited: "Too many requests came from this network. Please try again in a few minutes.",
+    rateLimited: "Too many requests were sent. Please wait a moment and try again.",
     busy: "The service is busy right now. Please try again in a few seconds.",
     shopReinstateConflict:
       "The shop owner already has another application waiting for approval. That application must be decided first.",

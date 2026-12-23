@@ -79,6 +79,7 @@ export function errorMessage(error: unknown, t: Messages["market"]): string {
   }
 
   if (error.kind === "unauthorized") return t.common.signInRequired;
+  if (error.kind === "rate_limited") return t.common.rateLimited;
   if (error.kind === "unavailable" || error.kind === "network") return t.common.loadError;
   return t.common.genericError;
 }

@@ -42,6 +42,13 @@ describe("shop application error feedback", () => {
     }
   });
 
+  it.each(locales)("explains a rate limit that carries no problem code (%s)", (locale) => {
+    const t = getMessages(locale).market;
+    const bare = new ApiError({ kind: "rate_limited", status: 429, message: "x" });
+
+    expect(errorMessage(bare, t)).toBe(t.common.rateLimited);
+  });
+
   it("keeps the generic message for an unknown conflict", () => {
     const t = getMessages("en").market;
 

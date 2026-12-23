@@ -32,7 +32,7 @@ export const marketAz: MarketMessages = {
       "Təsdiq gözləyən mağaza müraciətiniz artıq var. Nəticələnənə qədər yeni müraciət edə bilməzsiniz.",
     shopApplicationLimit:
       "Son 24 saatda çoxlu mağaza müraciəti göndərmisiniz. Zəhmət olmasa sonra yenidən cəhd edin.",
-    rateLimited: "Bu şəbəkədən çoxlu sorğu gəldi. Zəhmət olmasa bir neçə dəqiqə sonra yenidən cəhd edin.",
+    rateLimited: "Çox sayda sorğu göndərildi. Zəhmət olmasa bir az gözləyib yenidən cəhd edin.",
     busy: "Xidmət hazırda yüklənib. Zəhmət olmasa bir neçə saniyə sonra yenidən cəhd edin.",
     shopReinstateConflict:
       "Mağaza sahibinin təsdiq gözləyən başqa müraciəti var. Əvvəlcə həmin müraciət nəticələndirilməlidir.",
