@@ -319,11 +319,7 @@ if (!process.env.E2E_BASE_URL) {
       // RSC / prefetch requests and Server Action posts are decided exactly like the document request.
       const rsc = { rsc: "1", "next-router-prefetch": "1", cookie: SESSION };
       expect((await server.request("/admin?_rsc=abc", { headers: rsc })).status).toBe(404);
-      // A served page answers an RSC request like the document request. (Next itself redirects an RSC request whose
-      // `_rsc` hash does not match, hence the invented value gets a 307 to the same page, never a 404 or a login redirect.)
-      const served = await server.request("/seller?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } });
-      expect(served.status).not.toBe(404);
-      expect(served.location ?? "").not.toContain("/login");
+      expect((await server.request("/seller?_rsc=abc", { headers: rsc })).status).toBe(404);
       expect(api.requests).toEqual(["GET /api/v1/me"]);
       for (const [method, pathname] of [
         ["GET", "/api/bff/v1/admin/overview"],
@@ -376,9 +372,11 @@ if (!process.env.E2E_BASE_URL) {
           expect(response.location).toBeNull();
         }
       }
-      expect(
-        (await server.request("/seller?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } })).status,
-      ).toBe(200);
+      // A served page answers an RSC request like the document request. (Next itself redirects an RSC request whose
+      // `_rsc` hash does not match, hence the invented value gets a 307 to the same page, never a 404 or a login redirect.)
+      const served = await server.request("/seller?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } });
+      expect(served.status).not.toBe(404);
+      expect(served.location ?? "").not.toContain("/login");
       expect(
         (await server.request("/account?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } })).status,
       ).toBe(404);
