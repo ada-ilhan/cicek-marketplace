@@ -36,7 +36,13 @@ async function withServer(
   };
   // Blank (not delete) every setting: Next fills a variable that is absent from the environment from .env.local.
   for (const name of CONFIGURATION_VARIABLES) env[name] = "";
-  Object.assign(env, { API_BASE_URL: "http://localhost:5080", ...configuration });
+  // These two reject an empty value, so they get explicit valid defaults (the secure choice, and "no proxy").
+  Object.assign(env, {
+    API_BASE_URL: "http://localhost:5080",
+    COOKIE_SECURE: "true",
+    TRUSTED_PROXY_HOPS: "0",
+    ...configuration,
+  });
 
   const next = path.join(process.cwd(), "..", "..", "node_modules", "next", "dist", "bin", "next");
   const child = spawn(process.execPath, [next, "start", "--port", STARTUP_PORT], {
