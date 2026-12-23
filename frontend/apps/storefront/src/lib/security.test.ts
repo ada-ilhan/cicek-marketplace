@@ -1,4 +1,10 @@
-import { isSameOriginRequest, safeRedirectPath, toUpstreamApiPath } from "./security";
+import {
+  isPlainPathSegment,
+  isSameOriginRequest,
+  isWellFormedApiPath,
+  safeRedirectPath,
+  toUpstreamApiPath,
+} from "./security";
 
 const origin = "https://shop.example.com";
 
@@ -40,6 +46,36 @@ describe("toUpstreamApiPath", () => {
     [["v1", "http:", "evil.example"]],
   ])("rejects %j", (segments) => {
     expect(toUpstreamApiPath(segments)).toBeNull();
+  });
+});
+
+describe("isWellFormedApiPath (the single shape check behind the BFF)", () => {
+  it("agrees with toUpstreamApiPath on every input", () => {
+    for (const segments of [
+      ["v1", "me"],
+      ["v1", "admin", "system", "status"],
+      ["v1", "..", "health"],
+      ["v1", "."],
+      ["v2", "me"],
+      ["v1"],
+      [],
+      ["v1", "auth", "login"],
+      ["v1", "me%2F..%2Fadmin"],
+      ["v1", "", "me"],
+      ["v1", "me", ""],
+      ["v1", "a\\b"],
+    ]) {
+      expect(isWellFormedApiPath(segments), segments.join("/")).toBe(toUpstreamApiPath(segments) !== null);
+    }
+  });
+
+  it("accepts only plain unreserved segments", () => {
+    for (const ok of ["me", "CK-2026.01_x~", "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69"]) {
+      expect(isPlainPathSegment(ok), ok).toBe(true);
+    }
+    for (const bad of ["", ".", "..", "a/b", "a\\b", "%2e", "a b", "a;b", "a?b", "a#b", "a\nb", "é", "ａ"]) {
+      expect(isPlainPathSegment(bad), JSON.stringify(bad)).toBe(false);
+    }
   });
 });
 

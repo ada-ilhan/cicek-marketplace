@@ -7,18 +7,19 @@ import { AuthForm } from "./AuthForm";
 import { registerSchema } from "./schemas";
 
 const replace = vi.fn();
+const navigation = vi.hoisted(() => ({ search: "next=/account" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace, refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams("next=/account"),
+  useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 
 const messages = getMessages("en");
 
-function renderForm(mode: "login" | "register") {
+function renderForm(mode: "login" | "register", homePath = "/account") {
   return render(
     <I18nProvider locale="en" messages={messages}>
       <QueryClientProvider client={new QueryClient()}>
-        <AuthForm mode={mode} />
+        <AuthForm mode={mode} homePath={homePath} />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -34,6 +35,7 @@ function jsonResponse(status: number, body: unknown) {
 afterEach(() => {
   vi.unstubAllGlobals();
   replace.mockReset();
+  navigation.search = "next=/account";
 });
 
 describe("AuthForm", () => {
@@ -90,6 +92,28 @@ describe("AuthForm", () => {
     await userEvent.click(screen.getByRole("button", { name: messages.auth.submitLogin }));
 
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/account"));
+  });
+
+  it.each([
+    ["", "/seller"],
+    ["next=//evil.example", "/seller"],
+    ["next=https://evil.example", "/admin"],
+    ["next=/seller/shops/1", "/admin"], // a valid next path wins over the portal home
+  ])("falls back to the portal home for %j (home %s)", async (search, home) => {
+    navigation.search = search;
+    const user = { id: "1", email: "user@example.com", roles: ["Customer"], permissions: [] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ user }), { status: 200 })),
+    );
+    renderForm("login", home);
+
+    await userEvent.type(screen.getByLabelText(/Email/), "user@example.com");
+    await userEvent.type(screen.getByLabelText(/Password/), "correct-password");
+    await userEvent.click(screen.getByRole("button", { name: messages.auth.submitLogin }));
+
+    const expected = search === "next=/seller/shops/1" ? "/seller/shops/1" : home;
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith(expected));
   });
 });
 

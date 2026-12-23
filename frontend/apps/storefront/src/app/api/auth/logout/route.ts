@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { foreignRouteResponse } from "@/lib/portal-guard";
 import { isSameOriginRequest } from "@/lib/security";
 import { serverConfig } from "@/lib/server-config";
 import { SESSION_LOGOUT_UNCONFIRMED } from "@/lib/session-contract";
@@ -20,6 +21,8 @@ const UPSTREAM_TIMEOUT_MS = 5_000;
  */
 export async function POST(request: NextRequest) {
   const config = serverConfig();
+  const foreign = foreignRouteResponse(request);
+  if (foreign) return foreign;
   if (!isSameOriginRequest(request.method, request.headers, config.appOrigin)) {
     return bffProblem(403, "Cross-site request rejected.", "csrf.rejected");
   }

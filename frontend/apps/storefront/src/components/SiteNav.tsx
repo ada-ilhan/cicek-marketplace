@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { AdminNavLink } from "@/components/AdminNavLink";
 import { LocaleSwitcher } from "@/components/LocaleSwitcher";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import type { PortalNavigation } from "@/lib/portal-navigation";
 
 const linkClass = "block rounded-lg px-3 py-2 hover:bg-ink-100 md:inline-block";
 
@@ -13,7 +14,7 @@ const linkClass = "block rounded-lg px-3 py-2 hover:bg-ink-100 md:inline-block";
  * Main navigation. From the `md` breakpoint it is a horizontal bar; on phones it collapses behind a menu button
  * (aria-expanded/aria-controls) that closes on navigation and on Escape.
  */
-export function SiteNav({ signedIn }: { signedIn: boolean }) {
+export function SiteNav({ signedIn, navigation }: { signedIn: boolean; navigation: PortalNavigation }) {
   const { messages } = useI18n();
   const t = messages.market.nav;
   const pathname = usePathname();
@@ -56,39 +57,51 @@ export function SiteNav({ signedIn }: { signedIn: boolean }) {
         id={menuId}
         className={`${open ? "flex" : "hidden"} flex-col gap-1 pt-3 text-sm font-medium md:flex md:flex-row md:flex-wrap md:items-center md:pt-0`}
       >
-        <li>
-          <Link href="/products" className={linkClass}>
-            {t.products}
-          </Link>
-        </li>
-        <li>
-          <Link href="/shops" className={linkClass}>
-            {t.shops}
-          </Link>
-        </li>
-        {signedIn ? (
+        {navigation.customerPages && (
           <>
             <li>
-              <Link href="/cart" className={linkClass}>
-                {t.cart}
+              <Link href="/products" className={linkClass}>
+                {t.products}
               </Link>
             </li>
             <li>
-              <Link href="/account/orders" className={linkClass}>
-                {t.orders}
+              <Link href="/shops" className={linkClass}>
+                {t.shops}
               </Link>
             </li>
-            <li>
-              <Link href="/seller" className={linkClass}>
-                {t.seller}
-              </Link>
-            </li>
-            <AdminNavLink />
-            <li>
-              <Link href="/account" className={linkClass}>
-                {messages.nav.account}
-              </Link>
-            </li>
+          </>
+        )}
+        {signedIn ? (
+          <>
+            {navigation.customerPages && (
+              <>
+                <li>
+                  <Link href="/cart" className={linkClass}>
+                    {t.cart}
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/account/orders" className={linkClass}>
+                    {t.orders}
+                  </Link>
+                </li>
+              </>
+            )}
+            {navigation.sellerHref && (
+              <li>
+                <Link href={navigation.sellerHref} className={linkClass}>
+                  {t.seller}
+                </Link>
+              </li>
+            )}
+            <AdminNavLink href={navigation.adminHref} />
+            {navigation.customerPages && (
+              <li>
+                <Link href="/account" className={linkClass}>
+                  {messages.nav.account}
+                </Link>
+              </li>
+            )}
           </>
         ) : (
           <>
@@ -97,11 +110,13 @@ export function SiteNav({ signedIn }: { signedIn: boolean }) {
                 {messages.nav.signIn}
               </Link>
             </li>
-            <li>
-              <Link href="/register" className={`${linkClass} bg-brand-600 text-white hover:bg-brand-700`}>
-                {messages.nav.register}
-              </Link>
-            </li>
+            {navigation.registration && (
+              <li>
+                <Link href="/register" className={`${linkClass} bg-brand-600 text-white hover:bg-brand-700`}>
+                  {messages.nav.register}
+                </Link>
+              </li>
+            )}
           </>
         )}
         <li className="px-3 py-2 md:p-0">

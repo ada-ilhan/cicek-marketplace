@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isBffOperationAllowed } from "@/lib/portal-policy";
 import { isSameOriginRequest, toUpstreamApiPath } from "@/lib/security";
 import { serverConfig } from "@/lib/server-config";
 import { readSessionTokens } from "@/lib/session";
@@ -17,7 +18,12 @@ const FORWARDED_RESPONSE_HEADERS = ["content-type", "retry-after", "x-correlatio
  */
 async function proxy(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const config = serverConfig();
-  const upstreamPath = toUpstreamApiPath((await context.params).path);
+  const { path } = await context.params;
+  // The portal allow-list (method and path) comes first: a denied request never reaches the CSRF check, the cookies, a
+  // refresh or the API, and is indistinguishable from an unknown path.
+  const upstreamPath = isBffOperationAllowed(config.portal, request.method, path)
+    ? toUpstreamApiPath(path)
+    : null;
   if (!upstreamPath) {
     return bffProblem(404, "Not found", "bff.unknown_path");
   }
@@ -28,7 +34,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 
   const correlationId = newCorrelationId();
   const tokens = readSessionTokens(request.cookies, config.cookieSecure);
-  const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+  const body = request.method === "GET" ? undefined : await request.arrayBuffer();
 
   try {
     const upstream = await forward(request, upstreamPath, body, tokens.accessToken, correlationId);

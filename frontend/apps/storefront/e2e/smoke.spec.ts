@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -43,7 +44,7 @@ async function withServer(
     request: (
       pathname: string,
       init?: RequestInit,
-    ) => Promise<{ status: number; location: string | null; body: string }>;
+    ) => Promise<{ status: number; location: string | null; body: string; headers: Headers }>;
     output: () => string;
   }) => Promise<void>,
 ) {
@@ -92,6 +93,7 @@ async function withServer(
       status: response.status,
       location: response.headers.get("location"),
       body: await response.text(),
+      headers: response.headers,
     };
   };
   const status = async () => (await request("/login")).status;
@@ -172,7 +174,7 @@ if (!process.env.E2E_BASE_URL) {
   // Measured boundary of the fail-closed behaviour (Next 16.4.6, `next start`): every application page and route
   // handler fails, including the authentication, BFF and media endpoints and the proxy's anonymous redirect. Static
   // framework assets (public bundles, no application code) are the one thing measured to answer; that is recorded
-  // here on purpose, and isolating it is M2/M5 work, not claimed as done. Not measured: /_next/image, public files.
+  // here on purpose, and isolating it is a later (M5) decision, not claimed as done. Not measured: /_next/image, public files.
   test("an invalid configuration fails pages, auth, BFF, media and proxy paths; only static assets answer", async () => {
     test.setTimeout(120_000);
     const json = { "content-type": "application/json", origin: "http://localhost:3000" };
@@ -218,6 +220,297 @@ if (!process.env.E2E_BASE_URL) {
         expect(server.output()).not.toContain("Invalid storefront server configuration");
       },
     );
+  });
+
+  // ---- Portal isolation (M2) in the real, built server: one `next start` per portal --------------------------------
+  // The API is a local counting stand-in, so "never reaches the API" is observed, not assumed. Page checks avoid routes
+  // that fetch catalog data on the server (they need a real API); what is asserted here is routing, redirects, the BFF
+  // allow-list and the shared framework resources. Strict isolation of the shared build's static bundles is NOT claimed.
+  const SESSION = "cicek_rt=current; cicek_at=token";
+  const portalEnvironment = {
+    customer: {
+      PORTAL: "customer",
+      APP_ORIGIN: "http://localhost:3000",
+      CUSTOMER_PORTAL_ORIGIN: "http://localhost:3000",
+      SELLER_PORTAL_ORIGIN: "http://seller.localhost:3001",
+      ADMIN_PORTAL_ORIGIN: "http://admin.localhost:3002",
+    },
+    seller: {
+      PORTAL: "seller",
+      APP_ORIGIN: "http://seller.localhost:3001",
+      CUSTOMER_PORTAL_ORIGIN: "http://localhost:3000",
+      SELLER_PORTAL_ORIGIN: "http://seller.localhost:3001",
+      ADMIN_PORTAL_ORIGIN: "http://admin.localhost:3002",
+    },
+    admin: {
+      PORTAL: "admin",
+      APP_ORIGIN: "http://admin.localhost:3002",
+      CUSTOMER_PORTAL_ORIGIN: "http://localhost:3000",
+      SELLER_PORTAL_ORIGIN: "http://seller.localhost:3001",
+      ADMIN_PORTAL_ORIGIN: "http://admin.localhost:3002",
+    },
+  } as const;
+
+  async function withCountingApi(
+    portal: keyof typeof portalEnvironment,
+    check: (
+      server: Parameters<Parameters<typeof withServer>[1]>[0],
+      api: { requests: string[]; url: string },
+      headers: Record<string, string>,
+    ) => Promise<void>,
+  ) {
+    const requests: string[] = [];
+    const api = createHttpServer((incoming, outgoing) => {
+      requests.push(`${incoming.method} ${incoming.url}`);
+      outgoing.writeHead(200, { "content-type": "application/json" }).end("{}");
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    try {
+      const apiPort = (api.address() as AddressInfo).port;
+      const environment = portalEnvironment[portal];
+      await withServer(
+        {
+          ...environment,
+          CICEK_ENVIRONMENT: "development",
+          COOKIE_SECURE: "false",
+          API_BASE_URL: `http://127.0.0.1:${apiPort}`,
+        },
+        (server) =>
+          check(
+            server,
+            { requests, url: `http://127.0.0.1:${apiPort}` },
+            { origin: environment.APP_ORIGIN, "content-type": "application/json" },
+          ),
+      );
+    } finally {
+      await new Promise<void>((resolve) => api.close(() => resolve()));
+    }
+  }
+
+  // The proxy answers first (it applies the same allow-list to the raw path), so a denied BFF request gets its bare 404.
+  const denied = (body: string) => expect(body).toBe("Not Found");
+
+  test("the customer portal serves customer pages and nothing of the seller or administrator portals", async () => {
+    test.setTimeout(120_000);
+    await withCountingApi("customer", async (server, api, json) => {
+      expect((await server.request("/login")).status).toBe(200);
+      expect((await server.request("/register")).status).toBe(200);
+      const anonymous = await server.request("/account");
+      expect(anonymous.status).toBe(307);
+      expect(anonymous.location).toBe("http://localhost:3000/login?next=%2Faccount");
+
+      // Foreign and unknown routes are 404 before any login redirect, with or without a session, whatever the Host.
+      const spoof = { "x-forwarded-host": "admin.localhost:3002", "x-portal": "admin" };
+      for (const pathname of [
+        "/admin",
+        "/admin/users",
+        "/seller",
+        "/seller/shops/x",
+        "/nope",
+        "/%61dmin",
+        "/ADMIN",
+      ]) {
+        for (const headers of [{}, { cookie: SESSION }, { cookie: SESSION, ...spoof }] as Record<
+          string,
+          string
+        >[]) {
+          const response = await server.request(pathname, { headers });
+          expect(response.status, `${pathname} ${JSON.stringify(headers)}`).toBe(404);
+          expect(response.location).toBeNull();
+          expect(response.headers.get("set-cookie")).toBeNull();
+        }
+      }
+      // RSC / prefetch requests and Server Action posts are decided exactly like the document request.
+      const rsc = { rsc: "1", "next-router-prefetch": "1", cookie: SESSION };
+      expect((await server.request("/admin?_rsc=abc", { headers: rsc })).status).toBe(404);
+      expect((await server.request("/seller?_rsc=abc", { headers: rsc })).status).toBe(404);
+      // The cross-portal links come from the configured origins, never from the request.
+      const page = await server.request("/login", { headers: { "x-forwarded-host": "evil.example" } });
+      expect(page.body).toContain('href="http://seller.localhost:3001/seller"');
+      expect(page.body).not.toContain("evil.example");
+
+      // BFF: allowed reaches the API, foreign never does.
+      expect((await server.request("/api/bff/v1/me", { headers: { cookie: SESSION } })).status).toBe(200);
+      expect(api.requests).toEqual(["GET /api/v1/me"]);
+      for (const [method, pathname] of [
+        ["GET", "/api/bff/v1/admin/overview"],
+        ["GET", "/api/bff/v1/admin/system/status"],
+        ["POST", "/api/bff/v1/admin/shops/3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69/approve"],
+        ["GET", "/api/bff/v1/my/shops"],
+        ["POST", "/api/bff/v1/shops"],
+        ["GET", "/api/bff/v1/Admin/overview"],
+        ["GET", "/api/bff/v1/me/../admin/overview"],
+        ["GET", "/api/bff/v1/%61dmin/overview"],
+        ["POST", "/api/bff/v1/me"],
+        ["PATCH", "/api/bff/v1/cart"],
+      ] as const) {
+        const response = await server.request(pathname, { method, headers: { ...json, cookie: SESSION } });
+        expect(response.status, `${method} ${pathname}`).toBe(404);
+        expect(response.headers.get("set-cookie")).toBeNull();
+        denied(response.body);
+      }
+      expect(api.requests).toEqual(["GET /api/v1/me"]);
+    });
+  });
+
+  test("the seller portal serves seller pages only, sends / to the seller home and forwards seller operations only", async () => {
+    test.setTimeout(120_000);
+    await withCountingApi("seller", async (server, api, json) => {
+      const home = await server.request("/");
+      expect(home.status).toBe(307);
+      expect(home.location).toBe("http://seller.localhost:3001/seller");
+      expect((await server.request("/login")).status).toBe(200);
+      expect((await server.request("/register")).status).toBe(200);
+      const anonymous = await server.request("/seller");
+      expect(anonymous.status).toBe(307);
+      expect(anonymous.location).toBe("http://seller.localhost:3001/login?next=%2Fseller");
+      expect((await server.request("/seller", { headers: { cookie: SESSION } })).status).toBe(200);
+
+      for (const pathname of [
+        "/products",
+        "/shops",
+        "/account",
+        "/account/orders",
+        "/cart",
+        "/checkout",
+        "/admin",
+        "/admin/users",
+        "/nope",
+      ]) {
+        for (const headers of [{}, { cookie: SESSION }] as Record<string, string>[]) {
+          const response = await server.request(pathname, { headers });
+          expect(response.status, `${pathname} ${JSON.stringify(headers)}`).toBe(404);
+          expect(response.location).toBeNull();
+        }
+      }
+      // A served page answers an RSC request like the document request. (Next itself redirects an RSC request whose
+      // `_rsc` hash does not match, hence the invented value gets a 307 to the same page, never a 404 or a login redirect.)
+      const served = await server.request("/seller?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } });
+      expect([200, 307]).toContain(served.status);
+      expect(served.location ?? "").not.toContain("/login");
+      expect(
+        (await server.request("/account?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } })).status,
+      ).toBe(404);
+
+      expect((await server.request("/api/bff/v1/my/shops", { headers: { cookie: SESSION } })).status).toBe(
+        200,
+      );
+      expect(api.requests).toEqual(["GET /api/v1/my/shops"]);
+      for (const [method, pathname] of [
+        ["GET", "/api/bff/v1/admin/overview"],
+        ["POST", "/api/bff/v1/checkout"],
+        ["GET", "/api/bff/v1/cart"],
+        ["GET", "/api/bff/v1/me/orders"],
+        ["GET", "/api/bff/v1/products"],
+      ] as const) {
+        const response = await server.request(pathname, { method, headers: { ...json, cookie: SESSION } });
+        expect(response.status, `${method} ${pathname}`).toBe(404);
+        denied(response.body);
+      }
+      expect(api.requests).toEqual(["GET /api/v1/my/shops"]);
+    });
+  });
+
+  test("the administrator portal serves administrator pages only, has no registration and forwards administrator operations only", async () => {
+    test.setTimeout(120_000);
+    await withCountingApi("admin", async (server, api, json) => {
+      const home = await server.request("/");
+      expect(home.status).toBe(307);
+      expect(home.location).toBe("http://admin.localhost:3002/admin");
+      expect((await server.request("/login")).status).toBe(200);
+      expect((await server.request("/admin", { headers: { cookie: SESSION } })).status).toBe(200);
+      const anonymous = await server.request("/admin/users");
+      expect(anonymous.status).toBe(307);
+      expect(anonymous.location).toBe("http://admin.localhost:3002/login?next=%2Fadmin%2Fusers");
+
+      for (const pathname of [
+        "/register",
+        "/seller",
+        "/seller/shops/x",
+        "/account",
+        "/products",
+        "/cart",
+        "/nope",
+      ]) {
+        for (const headers of [{}, { cookie: SESSION }] as Record<string, string>[]) {
+          const response = await server.request(pathname, { headers });
+          expect(response.status, `${pathname} ${JSON.stringify(headers)}`).toBe(404);
+          expect(response.location).toBeNull();
+        }
+      }
+      const registration = await server.request("/api/auth/register", {
+        method: "POST",
+        headers: json,
+        body: "{}",
+      });
+      expect(registration.status).toBe(404);
+
+      expect(
+        (await server.request("/api/bff/v1/admin/overview", { headers: { cookie: SESSION } })).status,
+      ).toBe(200);
+      expect(api.requests).toEqual(["GET /api/v1/admin/overview"]);
+      for (const [method, pathname] of [
+        ["GET", "/api/bff/v1/my/shops"],
+        ["POST", "/api/bff/v1/checkout"],
+        ["GET", "/api/bff/v1/categories"],
+        ["GET", "/api/bff/v1/admin/system/status"],
+        ["POST", "/api/bff/v1/shops"],
+      ] as const) {
+        const response = await server.request(pathname, { method, headers: { ...json, cookie: SESSION } });
+        expect(response.status, `${method} ${pathname}`).toBe(404);
+        denied(response.body);
+      }
+      expect(api.requests).toEqual(["GET /api/v1/admin/overview"]);
+    });
+  });
+
+  // Measured boundary of the shared build (Next 16.4.6, `next start`): framework resources under /_next/ are not subject to
+  // the proxy. The static chunks are one build shared by all portals, so a seller or customer deployment still serves the
+  // administrator screens' client code as public, secret-free bundles. That is recorded here, not hidden; strict isolation
+  // needs separate builds (an optional M5 architecture decision). Server-side data stays behind the API's authorization.
+  test("framework resources under /_next/ stay reachable in every portal, without secrets, and /_next/image fetches nothing", async () => {
+    test.setTimeout(120_000);
+    await withCountingApi("customer", async (server, api) => {
+      const chunks = path.join(process.cwd(), ".next", "static", "chunks");
+      const assets = readdirSync(chunks).filter((name) => name.endsWith(".js"));
+      expect(assets.length).toBeGreaterThan(0);
+      for (const asset of assets) {
+        const response = await server.request(`/_next/static/chunks/${asset}`);
+        expect(response.status, asset).toBe(200);
+        expect(response.body).not.toMatch(
+          /Bearer\s+[A-Za-z0-9._-]{20,}|API_BASE_URL|COOKIE_SECURE|TRUSTED_PROXY_HOPS/,
+        );
+      }
+      // Source maps are not shipped, and none is served for a chunk.
+      const everything = readdirSync(path.join(process.cwd(), ".next", "static"), { recursive: true }).map(
+        String,
+      );
+      expect(everything.filter((name) => name.endsWith(".map"))).toEqual([]);
+      expect((await server.request(`/_next/static/chunks/${assets[0]}.map`)).status).toBe(404);
+      // The private API address never reaches a public bundle, and no cookie value reaches a document or an RSC payload.
+      for (const asset of assets) {
+        expect((await server.request(`/_next/static/chunks/${asset}`)).body, asset).not.toContain(api.url);
+      }
+      const secrets = { cookie: "cicek_rt=zzrefreshsecret; cicek_at=zzaccesssecret" };
+      for (const headers of [secrets, { ...secrets, rsc: "1" }]) {
+        const document = await server.request("/login", { headers });
+        // Next itself answers an RSC request without its router hash with a redirect; only the document must be 200.
+        expect("rsc" in headers ? [200, 307] : [200]).toContain(document.status);
+        for (const forbidden of [api.url, "zzrefreshsecret", "zzaccesssecret", "API_BASE_URL"]) {
+          expect(document.body).not.toContain(forbidden);
+        }
+      }
+      const image = await server.request("/_next/image?url=%2Fnothing.png&w=64&q=75");
+      expect(image.status).not.toBe(200);
+      // The optimizer is an unused framework endpoint (the application renders plain <img>): it must not turn an
+      // application page into an "image" either.
+      const page = await server.request("/_next/image?url=%2Flogin&w=64&q=75");
+      expect(page.status).not.toBe(200);
+      expect(page.body).not.toContain("<html");
+      const remote = await server.request("/_next/image?url=http%3A%2F%2F127.0.0.1%3A1%2Fx.png&w=64&q=75");
+      expect(remote.status).not.toBe(200);
+      expect(api.requests).toEqual([]);
+    });
   });
 }
 
