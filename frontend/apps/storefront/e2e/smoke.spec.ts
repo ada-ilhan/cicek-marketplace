@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -8,7 +9,9 @@ import { expect, test } from "@playwright/test";
 // remembered, so every request fails (500) and nothing of the application is ever served: the process stays up but
 // can never become ready (a readiness probe or health check fails). A process exit at boot needs a container
 // entrypoint, which belongs to the container milestone (M5). A valid control run proves the harness can tell them apart.
-// These tests need the local production build, so they are not registered when the suite targets an external stack.
+// These tests need the local production build, so they are not registered when the suite targets an external stack
+// (E2E_BASE_URL, as in the Compose job, which has no local build). That is suite separation, not a skip: against the
+// local build they always run, and without a build they FAIL (the server cannot start) instead of being skipped.
 const CONFIGURATION_VARIABLES = [
   "PORTAL",
   "CICEK_ENVIRONMENT",
@@ -20,7 +23,18 @@ const CONFIGURATION_VARIABLES = [
   "SELLER_PORTAL_ORIGIN",
   "ADMIN_PORTAL_ORIGIN",
 ];
-const STARTUP_PORT = "3987"; // not 3000: the Playwright web server is running there
+
+/** A free port per server, so a stale process or another service can never answer for the one under test. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
 
 async function withServer(
   configuration: Record<string, string>,
@@ -33,10 +47,11 @@ async function withServer(
     output: () => string;
   }) => Promise<void>,
 ) {
+  const port = String(await freePort());
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: "production",
-    PORT: STARTUP_PORT,
+    PORT: port,
     FORCE_COLOR: "0",
     NO_COLOR: "1",
     NEXT_TELEMETRY_DISABLED: "1",
@@ -52,18 +67,25 @@ async function withServer(
   });
 
   const next = path.join(process.cwd(), "..", "..", "node_modules", "next", "dist", "bin", "next");
-  const child = spawn(process.execPath, [next, "start", "--port", STARTUP_PORT], {
+  const child = spawn(process.execPath, [next, "start", "--port", port], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
   child.stdout.on("data", (chunk) => (output += String(chunk)));
   child.stderr.on("data", (chunk) => (output += String(chunk)));
-  const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()));
+  let hasExited = false;
+  const exited = new Promise<void>((resolve) =>
+    child.on("exit", () => {
+      hasExited = true;
+      resolve();
+    }),
+  );
 
   const request = async (pathname: string, init: RequestInit = {}) => {
-    const response = await fetch(`http://127.0.0.1:${STARTUP_PORT}${pathname}`, {
+    const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
       redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
       ...init,
     });
     return {
@@ -76,7 +98,13 @@ async function withServer(
   try {
     // Wait (condition-based, no fixed sleep) until the server answers at all.
     await expect
-      .poll(async () => status().catch(() => 0), { timeout: 60_000, intervals: [250] })
+      .poll(
+        async () => {
+          if (hasExited) throw new Error(`the server exited before answering:\n${output}`);
+          return status().catch(() => 0);
+        },
+        { timeout: 60_000, intervals: [250] },
+      )
       .toBeGreaterThan(0);
     await check({ status, request, output: () => output });
   } finally {
@@ -133,16 +161,19 @@ if (!process.env.E2E_BASE_URL) {
         expect(await server.status()).toBeGreaterThanOrEqual(500);
         expect(await server.status()).toBeGreaterThanOrEqual(500); // the failure is remembered, not retried into success
         await expect.poll(() => server.output(), { timeout: 10_000 }).toContain(scenario.expected);
-        expect(server.output()).not.toContain("topsecret");
+        // No configured value (credentials, origin host, API address) reaches the logs or a response body.
+        const secrets = ["topsecret", "cicek.example", "localhost:5080"];
+        for (const secret of secrets) expect(server.output()).not.toContain(secret);
+        for (const secret of secrets) expect((await server.request("/login")).body).not.toContain(secret);
       });
     });
   }
 
   // Measured boundary of the fail-closed behaviour (Next 16.4.6, `next start`): every application page and route
-  // handler fails, including the authentication and BFF endpoints. Two things are answered without application code:
-  // the proxy's redirect of an anonymous visitor to /login (no data, no configuration involved) and static framework
-  // assets (public bundles). Both are recorded here on purpose; isolating them is M2/M5 work, not claimed as done.
-  test("an invalid configuration fails pages, auth, BFF and media endpoints; only the proxy redirect and static assets answer", async () => {
+  // handler fails, including the authentication, BFF and media endpoints and the proxy's anonymous redirect. Static
+  // framework assets (public bundles, no application code) are the one thing measured to answer; that is recorded
+  // here on purpose, and isolating it is M2/M5 work, not claimed as done. Not measured: /_next/image, public files.
+  test("an invalid configuration fails pages, auth, BFF, media and proxy paths; only static assets answer", async () => {
     test.setTimeout(120_000);
     const json = { "content-type": "application/json", origin: "http://localhost:3000" };
     const missingPortal = invalidConfigurations.find((scenario) => scenario.name === "PORTAL is missing");
@@ -158,6 +189,7 @@ if (!process.env.E2E_BASE_URL) {
         ["/api/auth/logout", { method: "POST", headers: json, body: "{}" }],
         ["/api/bff/v1/products", {}],
         ["/media/00000000-0000-0000-0000-000000000000", {}],
+        ["/media/not-a-guid", {}], // configuration is validated before the id is even looked at
       ];
       for (const [pathname, init] of failing) {
         const response = await server.request(pathname, init);
@@ -165,9 +197,10 @@ if (!process.env.E2E_BASE_URL) {
         expect(response.body, pathname).not.toContain("<h1");
       }
 
+      // Measured in CI: the proxy's anonymous redirect is not answered either; instrumentation runs before it.
       const anonymous = await server.request("/account");
-      expect(anonymous.status).toBe(307);
-      expect(new URL(anonymous.location ?? "", "http://x").pathname).toBe("/login");
+      expect(anonymous.status).toBeGreaterThanOrEqual(500);
+      expect(anonymous.location).toBeNull();
 
       const chunks = path.join(process.cwd(), ".next", "static", "chunks");
       const asset = readdirSync(chunks).find((name) => name.endsWith(".js"));

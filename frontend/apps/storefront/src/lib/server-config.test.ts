@@ -156,8 +156,8 @@ describe("origins and cookies", () => {
       "http://localhost",
       "http://seller.localhost:3001",
       "http://admin.localhost:3002",
-      "http://a.b.localhost:3000",
       "http://127.0.0.1:3000",
+      "http://127.0.0.2:3000",
       "http://127.255.255.254:3000",
       "http://[::1]:3000",
     ])("accepts %s", (origin) => {
@@ -175,6 +175,9 @@ describe("origins and cookies", () => {
       "http://cicek.example:3000",
       "http://localhost.example.com:3000",
       "http://127.0.0.1.example.com:3000",
+      "http://evil.localhost:3000", // only the project's own local names are trusted, not any *.localhost
+      "http://a.b.localhost:3000",
+      "http://customer.localhost:3000",
       "http://notlocalhost:3000",
       "http://evillocalhost:3000",
       "http://localhost.:3000",
@@ -187,10 +190,18 @@ describe("origins and cookies", () => {
       expect(message).not.toContain(origin);
     });
 
-    it("rejects an IPv4-mapped IPv6 loopback spelling (not canonical, not accepted as loopback)", () => {
-      expect(problemsOf({ ...development, APP_ORIGIN: "http://[::ffff:127.0.0.1]:3000" })).toContain(
-        "APP_ORIGIN",
-      );
+    it.each([
+      "http://[::ffff:127.0.0.1]:3000", // serialised as [::ffff:7f00:1]
+      "http://LOCALHOST:3000",
+      "http://Seller.Localhost:3001",
+      "http://localhost:3000/",
+      "http://user@localhost:3000",
+      "http://127.1:3000", // normalised to 127.0.0.1
+      "http://2130706433:3000", // decimal form of 127.0.0.1
+      "http://0x7f.0.0.1:3000",
+      "http://127.0.0.256:3000",
+    ])("rejects the non-canonical loopback spelling %s", (origin) => {
+      expect(problemsOf({ ...development, APP_ORIGIN: origin })).toContain("APP_ORIGIN (must");
     });
 
     it.each(["http://192.168.1.10:3000", "http://cicek.example", "http://localhost.example.com"])(
