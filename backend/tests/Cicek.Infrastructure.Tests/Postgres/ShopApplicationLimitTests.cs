@@ -61,7 +61,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
     private static async Task<Guid> ApplyOkAsync(ServiceProvider services, Guid user)
     {
         var result = await ApplyAsync(services, user);
-        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Code);
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error!.Code);
         return result.Value.Id;
     }
 
@@ -81,7 +81,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
     private static async Task ActOkAsync(ServiceProvider services, Guid shopId, Guid admin, AdminShopAction action)
     {
         var result = await ActAsync(services, shopId, admin, action);
-        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Code);
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error!.Code);
     }
 
     private static async Task<List<(Guid Applicant, Guid Shop, ShopSubmissionKind Kind, DateTimeOffset At)>> SubmissionsAsync(ServiceProvider services, Guid user)
@@ -143,7 +143,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
         var refused = await ApplyAsync(services, user);
 
-        Assert.Equal(ShopApplicationErrors.PendingCode, refused.Error.Code);
+        Assert.Equal(ShopApplicationErrors.PendingCode, refused.Error!.Code);
         Assert.Single(await SubmissionsAsync(services, user));
         Assert.Equal(1, await ShopCountAsync(services, user));
     }
@@ -165,9 +165,9 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         // submissions at t0, t0+1h, t0+2h; now t0+3h: the third newest (t0) leaves the window at t0+24h
         var refused = await ApplyAsync(services, user);
 
-        Assert.Equal(ShopApplicationErrors.LimitReachedCode, refused.Error.Code);
-        Assert.Equal(ErrorKind.TooManyRequests, refused.Error.Kind);
-        Assert.Equal(21 * 3600, refused.Error.RetryAfterSeconds);
+        Assert.Equal(ShopApplicationErrors.LimitReachedCode, refused.Error!.Code);
+        Assert.Equal(ErrorKind.TooManyRequests, refused.Error!.Kind);
+        Assert.Equal(21 * 3600, refused.Error!.RetryAfterSeconds);
         Assert.Equal(3, (await SubmissionsAsync(services, user)).Count);
         Assert.Equal(3, await ShopCountAsync(services, user));
     }
@@ -191,8 +191,8 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         clock.SetUtcNow(T0.AddDays(1));
         var onTime = await ApplyAsync(services, user);
 
-        Assert.Equal(ShopApplicationErrors.LimitReachedCode, early.Error.Code);
-        Assert.Equal(1, early.Error.RetryAfterSeconds); // never earlier than permitted: rounded up
+        Assert.Equal(ShopApplicationErrors.LimitReachedCode, early.Error!.Code);
+        Assert.Equal(1, early.Error!.RetryAfterSeconds); // never earlier than permitted: rounded up
         Assert.True(onTime.IsSuccess);
     }
 
@@ -215,7 +215,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         await ActOkAsync(services, shopId, admin, AdminShopAction.Reject);
         var refused = await ResubmitAsync(services, shopId, user);
 
-        Assert.Equal(ShopApplicationErrors.LimitReachedCode, refused.Error.Code);
+        Assert.Equal(ShopApplicationErrors.LimitReachedCode, refused.Error!.Code);
         Assert.Equal(ShopStatus.Rejected, await StatusAsync(services, shopId));
         Assert.Equal(3, (await SubmissionsAsync(services, user)).Count);
         Assert.Equal([ShopSubmissionKind.Application, ShopSubmissionKind.Resubmission, ShopSubmissionKind.Resubmission],
@@ -235,7 +235,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
         var refused = await ResubmitAsync(services, rejected, user);
 
-        Assert.Equal(ShopApplicationErrors.PendingCode, refused.Error.Code);
+        Assert.Equal(ShopApplicationErrors.PendingCode, refused.Error!.Code);
         Assert.Equal(ShopStatus.Rejected, await StatusAsync(services, rejected));
         Assert.Equal(2, (await SubmissionsAsync(services, user)).Count);
     }
@@ -292,7 +292,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
         var refused = await ApplyAsync(services, user);
 
-        Assert.Equal(ShopApplicationErrors.PendingCode, refused.Error.Code);
+        Assert.Equal(ShopApplicationErrors.PendingCode, refused.Error!.Code);
         Assert.Empty(await SubmissionsAsync(services, user));
         foreach (var id in seeded)
         {
@@ -329,7 +329,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
         var refused = await ActAsync(services, suspended, admin, AdminShopAction.Reinstate);
 
-        Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, refused.Error.Code);
+        Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, refused.Error!.Code);
         Assert.Equal(ShopStatus.Suspended, await StatusAsync(services, suspended));
         Assert.Equal(ShopStatus.PendingApproval, await StatusAsync(services, pending));
         Assert.Equal(2, (await SubmissionsAsync(services, user)).Count);
@@ -425,7 +425,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         var loser = await RaceAsync(services, user, Submits(user),
             session => session.Get<ApplyForShopHandler>().HandleAsync(user, Profile(), Ct));
 
-        Assert.Equal(ShopApplicationErrors.PendingCode, loser.Error.Code);
+        Assert.Equal(ShopApplicationErrors.PendingCode, loser.Error!.Code);
         Assert.Equal(1, await ShopCountAsync(services, user));
         Assert.Single(await SubmissionsAsync(services, user));
     }
@@ -443,7 +443,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         var loser = await RaceAsync(services, user, Submits(user),
             session => session.Get<ResubmitShopHandler>().HandleAsync(rejected, user, Ct));
 
-        Assert.Equal(ShopApplicationErrors.PendingCode, loser.Error.Code);
+        Assert.Equal(ShopApplicationErrors.PendingCode, loser.Error!.Code);
         Assert.Equal(ShopStatus.Rejected, await StatusAsync(services, rejected));
         Assert.Equal(2, (await SubmissionsAsync(services, user)).Count);
     }
@@ -465,7 +465,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         var loser = await RaceAsync(services, user, Submits(user, approved: true), // the third slot, no pending left
             session => session.Get<ApplyForShopHandler>().HandleAsync(user, Profile(), Ct));
 
-        Assert.Equal(ShopApplicationErrors.LimitReachedCode, loser.Error.Code);
+        Assert.Equal(ShopApplicationErrors.LimitReachedCode, loser.Error!.Code);
         Assert.Equal(3, (await SubmissionsAsync(services, user)).Count);
         Assert.Equal(3, await ShopCountAsync(services, user));
     }
@@ -483,7 +483,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         var loser = await RaceAsync(services, user, Submits(user),
             session => session.Get<AdminShopActionHandler>().HandleAsync(suspended, admin, AdminShopAction.Reinstate, null, Ct));
 
-        Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, loser.Error.Code);
+        Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, loser.Error!.Code);
         Assert.Equal(ShopStatus.Suspended, await StatusAsync(services, suspended));
         Assert.Equal(2, (await SubmissionsAsync(services, user)).Count); // the original application and the racing winner; Reinstate wrote none
     }

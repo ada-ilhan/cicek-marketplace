@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cicek.Api.Tests;
@@ -25,19 +24,18 @@ public sealed class ShopApplicationRateLimitTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void The_production_default_is_twenty_requests_per_ten_minutes()
+    public async Task The_production_default_is_twenty_requests_per_ten_minutes()
     {
-        var options = new ConfigurationBuilder().Build();
-        var services = new ServiceCollection().AddLogging();
-        services.AddApiRateLimiting(options);
+        await using var app = await StartAsync(permits: null);
+        using var client = app.GetTestClient();
 
-        using var provider = services.BuildServiceProvider();
-        var limiter = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<RateLimiterOptions>>().Value;
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, await SendAsync(client, "apply", "198.51.100.77"));
+        }
 
-        Assert.True(limiter.PolicyMap.ContainsKey(RateLimitPolicies.ShopApplication));
-        Assert.Equal(StatusCodes.Status429TooManyRequests, limiter.RejectionStatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, await SendAsync(client, "apply", "198.51.100.77"));
     }
-
     [Fact]
     public async Task Applications_and_resubmissions_share_one_counter_per_client_address()
     {
@@ -126,11 +124,15 @@ public sealed class ShopApplicationRateLimitTests
         Assert.Equal(["POST /api/v1/my/shops/{shopId:guid}/resubmit", "POST /api/v1/shops"], limited);
     }
 
-    private static async Task<WebApplication> StartAsync()
+    private static async Task<WebApplication> StartAsync(int? permits = Permits)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Configuration["RateLimiting:ShopApplicationPermitsPer10Minutes"] = Permits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (permits is not null)
+        {
+            builder.Configuration["RateLimiting:ShopApplicationPermitsPer10Minutes"] = permits.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         builder.Services.AddApiRateLimiting(builder.Configuration);
 
         var app = builder.Build();
