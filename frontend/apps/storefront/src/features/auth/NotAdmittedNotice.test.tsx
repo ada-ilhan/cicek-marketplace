@@ -15,14 +15,14 @@ const messages = getMessages("en");
 function renderNotice() {
   const client = new QueryClient();
   const clear = vi.spyOn(client, "clear");
-  render(
+  const view = render(
     <I18nProvider locale="en" messages={messages}>
       <QueryClientProvider client={client}>
         <NotAdmittedNotice redirectTo="/login" />
       </QueryClientProvider>
     </I18nProvider>,
   );
-  return { clear };
+  return { clear, view };
 }
 
 afterEach(() => {
@@ -39,13 +39,23 @@ describe("NotAdmittedNotice", () => {
     expect(screen.getByRole("button", { name: messages.account.signOut })).toBeInTheDocument();
   });
 
-  it("asks for one coordinated renewal, so the refusal ends the session, and drops the cached data when it did", async () => {
+  it("asks for one coordinated renewal and refreshes the page once when the session ended, without clearing the query cache", async () => {
     renewSession.mockResolvedValue("signed_out");
-    const { clear } = renderNotice();
+    const { clear, view } = renderNotice();
 
-    await waitFor(() => expect(clear).toHaveBeenCalled());
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(renewSession).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(clear).not.toHaveBeenCalled();
+
+    // A re-render of the same notice must not start a second renewal (no loop where renewal is impossible).
+    view.rerender(
+      <I18nProvider locale="en" messages={messages}>
+        <QueryClientProvider client={new QueryClient()}>
+          <NotAdmittedNotice redirectTo="/login" />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    expect(renewSession).toHaveBeenCalledTimes(1);
   });
 
   it.each(["ready", "unavailable"] as const)(

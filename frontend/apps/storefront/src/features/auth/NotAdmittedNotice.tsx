@@ -1,7 +1,6 @@
 "use client";
 
 import { EmptyState } from "@cicek/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -16,7 +15,6 @@ import { SignOutButton } from "./SignOutButton";
  */
 export function NotAdmittedNotice({ redirectTo }: { redirectTo: string }) {
   const { messages } = useI18n();
-  const queryClient = useQueryClient();
   const router = useRouter();
   const started = useRef(false);
 
@@ -25,11 +23,12 @@ export function NotAdmittedNotice({ redirectTo }: { redirectTo: string }) {
     started.current = true;
     void renewSession().then((outcome) => {
       if (outcome !== "signed_out") return;
-      // The cookies are gone (or no renewal is possible in this browser): drop what was cached for the refused identity.
-      queryClient.clear();
+      // The server confirmed the end of the session (or no renewal is possible in this browser): let the server-rendered
+      // navigation catch up. The query cache is deliberately NOT cleared: that would put the current-user query back to pending,
+      // unmount this notice and, where renewal is impossible (no Web Locks), loop on the same refusal.
       router.refresh();
     });
-  }, [queryClient, router]);
+  }, [router]);
 
   return (
     <EmptyState
