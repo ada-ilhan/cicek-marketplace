@@ -17,15 +17,28 @@ export function isSameOriginRequest(method: string, headers: Headers, appOrigin:
 
 const SEGMENT = /^[A-Za-z0-9._~-]+$/;
 
+/** One plain path segment: unreserved characters only, and never a dot segment. */
+export function isPlainPathSegment(segment: string): boolean {
+  return segment !== "." && segment !== ".." && SEGMENT.test(segment);
+}
+
 /**
  * Validates the catch-all path forwarded by the BFF proxy. Only versioned API resources are reachable;
  * traversal segments and the token endpoints (handled by dedicated routes) are rejected.
  */
 export function toUpstreamApiPath(segments: readonly string[]): string | null {
-  if (segments.length < 2 || segments[0] !== "v1") return null;
-  if (segments.some((s) => s === "." || s === ".." || !SEGMENT.test(s))) return null;
-  if (segments[1] === "auth") return null;
-  return `/api/${segments.join("/")}`;
+  return isWellFormedApiPath(segments) ? `/api/${segments.join("/")}` : null;
+}
+
+/**
+ * The one shape check for a BFF path (shared by the upstream-path builder and the portal allow-list): at least two
+ * segments, the first "v1", every segment plain unreserved characters (so no separators, encodings, backslashes,
+ * control characters or empty segments), no dot segments and not the token endpoints.
+ */
+export function isWellFormedApiPath(segments: readonly string[]): boolean {
+  if (segments.length < 2 || segments[0] !== "v1") return false;
+  if (!segments.every(isPlainPathSegment)) return false;
+  return segments[1] !== "auth";
 }
 
 // Control characters (URL parsers silently drop tabs and line breaks) and backslashes (treated as "/").
