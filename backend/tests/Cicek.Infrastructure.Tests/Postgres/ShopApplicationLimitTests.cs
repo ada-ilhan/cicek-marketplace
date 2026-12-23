@@ -696,8 +696,9 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
     {
         // The migration's SQL operations are a transaction-local lock timeout (no effect outside a transaction) and the backfill;
         // only the backfill is replayed. Revisit this helper if another data statement is ever added.
-        var backfill = Assert.Single(new AddShopSubmissions().UpOperations.OfType<SqlOperation>()
-            .Select(o => o.Sql).Where(sql => sql.Contains("INSERT INTO", StringComparison.Ordinal)));
+        var backfill = Assert.Single(
+            new AddShopSubmissions().UpOperations.OfType<SqlOperation>().Select(o => o.Sql),
+            sql => sql.Contains("INSERT INTO", StringComparison.Ordinal));
         await using var owner = new NpgsqlConnection(database.RequiredSettings.OwnerConnectionString());
         await owner.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(backfill, owner);
