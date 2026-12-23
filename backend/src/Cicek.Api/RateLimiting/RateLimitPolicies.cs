@@ -33,7 +33,7 @@ internal static class RateLimitPolicies
         // Initial owner-selected operational value (not usage-derived): 20 attempts, successful or not, per client IP per 10 minutes.
         var shopApplicationPermits = configuration.GetValue("RateLimiting:ShopApplicationPermitsPer10Minutes", 20);
 
-        services.TryAddSingleton(TrustedPeers.None); // replaced by the configured peers (AddTrustedProxies)
+        // TrustedPeers is registered once, by AddTrustedProxies; without it the key function fails loudly instead of guessing.
         services.TryAddSingleton(new ShopApplicationLimit(shopApplicationPermits, TimeSpan.FromMinutes(10)));
         services.AddRateLimiter(options =>
         {
