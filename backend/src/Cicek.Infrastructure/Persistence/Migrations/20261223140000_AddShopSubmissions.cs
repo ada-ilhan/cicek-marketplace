@@ -42,23 +42,28 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
-            // Backfill of the one history that is reliably known: the original application of every existing shop. A shop's
-            // owner membership is created only together with the shop (Shop.Apply), there is no transfer path, and created_at is
-            // set once, so owner = applicant and created_at = submission time. Resubmissions before this migration left no trace
-            // and are NOT reconstructed. Shops without an Owner member are skipped. Only INSERT ... SELECT: existing rows are never
-            // changed, and the NOT EXISTS makes a repeated run insert nothing. Runs after the table exists, in the migration
+            // Backfill of the one history that is reliably known: the original application of an existing shop. Shop.Apply is the only
+            // path that creates a shop, and it creates the Owner membership in the same step with the same timestamp; there is no
+            // ownership transfer or member-add path, so for a shop with exactly one Owner member that member is the applicant and
+            // created_at is the submission time. NOT backfilled (nothing is guessed): shops without an Owner member, shops with more
+            // than one Owner member (only possible by manual SQL; the applicant would be ambiguous), and the three sample shops of the
+            // development-only demo seeder (that is provisioning, not an application; the seeder refuses to run in Production).
+            // Resubmissions before this migration left no trace and are NOT reconstructed. Only INSERT ... SELECT: existing rows are
+            // never changed, and the NOT EXISTS makes a repeated run insert nothing. Runs after the table exists, in the migration
             // transaction. The foreign keys briefly block concurrent writes to shp_shops and idn_users; deploy with the previous API
             // version stopped, otherwise a shop created while the migration runs could be missed (a repeated run would add it).
             migrationBuilder.Sql(
                 """
                 INSERT INTO cicek.shp_shop_submissions (id, applicant_user_id, shop_id, kind, submitted_at)
-                SELECT DISTINCT ON (s.id) gen_random_uuid(), m.user_id, s.id, 'Application', s.created_at
+                SELECT gen_random_uuid(), m.user_id, s.id, 'Application', s.created_at
                   FROM cicek.shp_shops s
                   JOIN cicek.shp_shop_members m ON m.shop_id = s.id AND m.role = 'Owner'
-                 WHERE NOT EXISTS (SELECT 1 FROM cicek.shp_shop_submissions x WHERE x.shop_id = s.id AND x.kind = 'Application')
-                 ORDER BY s.id, m.added_at, m.user_id
+                  JOIN cicek.idn_users u ON u.id = m.user_id
+                 WHERE (SELECT count(*) FROM cicek.shp_shop_members o WHERE o.shop_id = s.id AND o.role = 'Owner') = 1
+                   AND NOT (s.slug IN ('demo-baki-gul-evi', 'demo-nargiz-cicek', 'demo-xazar-buket')
+                            AND u.normalized_email IN ('DEMO.FLORIST1@EXAMPLE.TEST', 'DEMO.FLORIST2@EXAMPLE.TEST', 'DEMO.FLORIST3@EXAMPLE.TEST'))
+                   AND NOT EXISTS (SELECT 1 FROM cicek.shp_shop_submissions x WHERE x.shop_id = s.id AND x.kind = 'Application')
                 """);
-
             migrationBuilder.CreateIndex(
                 name: "ix_shp_shop_submissions_applicant_user_id_submitted_at",
                 schema: "cicek",

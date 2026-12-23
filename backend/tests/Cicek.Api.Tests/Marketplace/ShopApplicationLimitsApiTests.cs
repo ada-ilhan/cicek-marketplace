@@ -1,9 +1,15 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Cicek.Application.Authorization;
 using Cicek.Application.Shops;
 using Cicek.Domain.Shops;
+using Cicek.Infrastructure.Persistence;
 using Cicek.SharedKernel.Results;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using static Cicek.Api.Tests.Marketplace.MarketplaceDriver;
 
 namespace Cicek.Api.Tests.Marketplace;
@@ -156,6 +162,46 @@ public sealed class ShopApplicationLimitsApiTests(ApiTestHost host)
         await ApplyOkAsync(applicant); // quota use 3: still allowed, so Reinstate consumed nothing
     }
 
+    [Fact]
+    public async Task A_held_applicant_lock_gives_a_503_busy_response_without_partial_writes_and_the_next_request_succeeds()
+    {
+        host.SkipIfUnavailable();
+        var session = await host.SignInAsUserWithRolesAsync(Roles.Customer);
+        using var applicant = host.CreateClient();
+        applicant.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+
+        // An independent connection holds the applicant's advisory lock (the same key the application takes) before the request starts.
+        await using var blocker = new NpgsqlConnection(host.RequiredSettings.AppConnectionString());
+        await blocker.OpenAsync(Ct);
+        await using var holder = await blocker.BeginTransactionAsync(Ct);
+        await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended('shop_application:' || @id::text, 0))", blocker, holder))
+        {
+            lockCommand.Parameters.AddWithValue("id", session.User.Id);
+            await lockCommand.ExecuteNonQueryAsync(Ct);
+        }
+
+        // The request waits for the production lock timeout (5 s) and is then refused; the wait ends only because the lock stays held.
+        using var busy = await ApplyRawAsync(applicant);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, busy.StatusCode);
+        Assert.Equal("service.busy", await ProblemCodeAsync(busy));
+        Assert.True(busy.Headers.Contains("Retry-After"));
+        Assert.Equal((0, 0), await CountsAsync(session.User.Id)); // no shop and no submission row, nothing partially committed
+
+        await holder.RollbackAsync(Ct); // the blocking transaction releases the lock
+        var next = await ApplyRawAsync(applicant);
+
+        Assert.Equal(HttpStatusCode.Created, next.StatusCode);
+        Assert.Equal((1, 1), await CountsAsync(session.User.Id)); // exactly one shop and one submission: the earlier refusal consumed nothing and was not retried
+    }
+
+    private async Task<(int Shops, int Submissions)> CountsAsync(Guid userId)
+    {
+        await using var scope = host.Factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return (await db.ShopMembers.AsNoTracking().CountAsync(m => m.UserId == userId, Ct),
+            await db.ShopSubmissions.AsNoTracking().CountAsync(s => s.ApplicantUserId == userId, Ct));
+    }
     [Fact]
     public void Every_error_kind_maps_to_a_non_500_status()
     {

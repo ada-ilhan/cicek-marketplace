@@ -655,6 +655,8 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         await using var services = AppServices(new FakeTimeProvider(T0));
         var owner = await NewUserAsync(services);
         var alreadyRecorded = await NewUserAsync(services);
+        var coOwner = await NewUserAsync(services);
+        var demoOwner = await NewUserAsync(services);
         var createdAt = T0.AddDays(-30).AddTicks(30); // microsecond precision is stored
         Guid shop;
         Guid recordedShop;
@@ -664,7 +666,14 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
             var profile = new ShopProfile("Old", "", "s@example.com", "+905551112233", "Cad. 1", "Kadıköy", "İstanbul", "");
             var oldShop = Shop.Apply(owner, $"old-{Guid.NewGuid():N}"[..30], profile, createdAt);
             var recorded = Shop.Apply(alreadyRecorded, $"rec-{Guid.NewGuid():N}"[..30], profile, createdAt);
-            db.Shops.AddRange(oldShop, recorded);
+            var twoOwners = Shop.Apply(coOwner, $"two-{Guid.NewGuid():N}"[..30], profile, createdAt);
+            var demo = Shop.Apply(demoOwner, "demo-xazar-buket", profile, createdAt); // the development seeder's sample shop
+            (await db.Users.SingleAsync(u => u.Id == demoOwner, Ct)).NormalizedEmail = "DEMO.FLORIST3@EXAMPLE.TEST";
+            var secondOwner = (ShopMember)Activator.CreateInstance(
+                typeof(ShopMember), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                null, [twoOwners.Id, owner, ShopMemberRole.Owner, createdAt], null)!; // only manual SQL could create this: ambiguous applicant
+            db.Shops.AddRange(oldShop, recorded, twoOwners, demo);
+            db.ShopMembers.Add(secondOwner);
             db.ShopSubmissions.Add(new ShopSubmission(alreadyRecorded, recorded.Id, ShopSubmissionKind.Application, createdAt));
             await db.SaveChangesAsync(Ct);
             (shop, recordedShop) = (oldShop.Id, recorded.Id);
@@ -679,6 +688,8 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         Assert.Equal((shop, ShopSubmissionKind.Application), (row.Shop, row.Kind));
         Assert.Equal(ShopApplicationPolicy.Normalize(createdAt), row.At);
         Assert.Equal(recordedShop, Assert.Single(await SubmissionsAsync(services, alreadyRecorded)).Shop);
+        Assert.Empty(await SubmissionsAsync(services, coOwner)); // two Owner members: nobody is credited
+        Assert.Empty(await SubmissionsAsync(services, demoOwner)); // provisioning is not an application
     }
 
     private async Task<int> RunMigrationBackfillAsync()

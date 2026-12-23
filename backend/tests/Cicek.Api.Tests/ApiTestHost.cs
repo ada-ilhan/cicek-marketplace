@@ -24,6 +24,8 @@ public sealed class ApiTestHost : IAsyncLifetime
 
     public WebApplicationFactory<Program>? Factory { get; private set; }
 
+    public PostgresTestSettings RequiredSettings => _database.RequiredSettings;
+
     public void SkipIfUnavailable() => _database.SkipIfUnavailable();
 
     public async ValueTask InitializeAsync()
