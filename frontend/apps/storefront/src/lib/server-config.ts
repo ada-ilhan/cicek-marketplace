@@ -82,8 +82,8 @@ export function parseServerConfig(env: Environment): ServerConfig {
     problems.push("PORTAL=all is permitted only when CICEK_ENVIRONMENT=development");
   }
 
-  const api = z.url().safeParse(env.API_BASE_URL);
-  if (!api.success) problems.push("API_BASE_URL (must be a valid URL)");
+  const api = z.url({ protocol: /^https?$/ }).safeParse(env.API_BASE_URL);
+  if (!api.success) problems.push("API_BASE_URL (required; must be a valid http or https URL)");
 
   const origin = (name: string, raw: string | undefined): string | undefined => {
     if (raw === undefined) return undefined;
@@ -116,7 +116,8 @@ export function parseServerConfig(env: Environment): ServerConfig {
 
   const portalOrigins: Partial<Record<SinglePortal, string>> = {};
   for (const name of Object.keys(PORTAL_ORIGIN_VARIABLES) as SinglePortal[]) {
-    const configured = origin(PORTAL_ORIGIN_VARIABLES[name], env[PORTAL_ORIGIN_VARIABLES[name]]);
+    // Optional: unset or empty (a Compose `${VAR:-}` substitution) means "not configured", which trusts nothing.
+    const configured = origin(PORTAL_ORIGIN_VARIABLES[name], env[PORTAL_ORIGIN_VARIABLES[name]] || undefined);
     if (configured) portalOrigins[name] = configured;
   }
   const configuredPortals = Object.keys(portalOrigins) as SinglePortal[];

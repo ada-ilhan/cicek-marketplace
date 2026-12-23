@@ -2,14 +2,16 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-// Startup validation of the real server: the built application must refuse to start (exit code 1, before it
-// listens) when the portal configuration is invalid. Each child gets an explicit configuration, not the job's.
+// Startup validation of the real server: the built application must exit with code 1 at startup (instead of serving
+// requests) when the portal configuration is invalid. Each child gets an explicit configuration, not the job's.
+// PORTAL and CICEK_ENVIRONMENT are set to "" (not deleted) so a developer's .env.local cannot fill them in.
 const CONFIGURATION_VARIABLES = [
   "PORTAL",
   "CICEK_ENVIRONMENT",
   "APP_ORIGIN",
   "API_BASE_URL",
   "COOKIE_SECURE",
+  "TRUSTED_PROXY_HOPS",
   "CUSTOMER_PORTAL_ORIGIN",
   "SELLER_PORTAL_ORIGIN",
   "ADMIN_PORTAL_ORIGIN",
@@ -17,9 +19,21 @@ const CONFIGURATION_VARIABLES = [
 const STARTUP_PORT = "3987"; // not 3000: the Playwright web server is running there
 
 async function startServer(configuration: Record<string, string>) {
-  const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: "production", PORT: STARTUP_PORT };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: "production",
+    PORT: STARTUP_PORT,
+    FORCE_COLOR: "0",
+    NO_COLOR: "1",
+    NEXT_TELEMETRY_DISABLED: "1",
+  };
   for (const name of CONFIGURATION_VARIABLES) delete env[name];
-  Object.assign(env, { API_BASE_URL: "http://localhost:5080", ...configuration });
+  Object.assign(env, {
+    PORTAL: "",
+    CICEK_ENVIRONMENT: "",
+    API_BASE_URL: "http://localhost:5080",
+    ...configuration,
+  });
 
   const next = path.join(process.cwd(), "..", "..", "node_modules", "next", "dist", "bin", "next");
   const child = spawn(process.execPath, [next, "start", "--port", STARTUP_PORT], {
@@ -30,17 +44,18 @@ async function startServer(configuration: Record<string, string>) {
   child.stdout.on("data", (chunk) => (output += String(chunk)));
   child.stderr.on("data", (chunk) => (output += String(chunk)));
 
-  const exit = await new Promise<number | null>((resolve) => {
-    const timer = setTimeout(() => {
-      child.kill();
-      resolve(null); // still running after the timeout: it did not refuse to start
-    }, 60_000);
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      resolve(code);
+  try {
+    const exit = await new Promise<number | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), 60_000); // still running: it did not refuse to start
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
     });
-  });
-  return { exit, output };
+    return { exit, output };
+  } finally {
+    child.kill(); // no-op once exited; stops a server that wrongly started
+  }
 }
 
 const invalidStartups: { name: string; configuration: Record<string, string>; expected: string }[] = [
@@ -66,12 +81,12 @@ const invalidStartups: { name: string; configuration: Record<string, string>; ex
   {
     name: "production uses an http origin",
     configuration: { PORTAL: "customer", APP_ORIGIN: "http://cicek.example" },
-    expected: "must use https",
+    expected: "APP_ORIGIN (must use https",
   },
   {
     name: "production disables secure cookies",
     configuration: { PORTAL: "customer", APP_ORIGIN: "https://cicek.example", COOKIE_SECURE: "false" },
-    expected: "COOKIE_SECURE",
+    expected: "COOKIE_SECURE (false is permitted only",
   },
   {
     name: "the origin carries credentials",

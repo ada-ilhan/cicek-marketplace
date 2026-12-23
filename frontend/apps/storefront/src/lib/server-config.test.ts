@@ -41,7 +41,7 @@ describe("portal identity", () => {
     (portal) => {
       for (const environment of [undefined, "production", "development"]) {
         const env = { ...development, PORTAL: portal, CICEK_ENVIRONMENT: environment };
-        expect(problemsOf(env)).toContain("PORTAL");
+        expect(problemsOf(env)).toContain("PORTAL (required");
       }
     },
   );
@@ -73,13 +73,19 @@ describe("environment", () => {
   it.each(["development", "production", "test", undefined])(
     "never lets NODE_ENV=%s change the outcome",
     (nodeEnv) => {
-      const env = { ...development, NODE_ENV: nodeEnv };
-      expect(parseServerConfig(env)).toMatchObject({
-        portal: "all",
-        environment: "development",
-        cookieSecure: false,
-      });
-      expect(problemsOf({ ...env, CICEK_ENVIRONMENT: undefined })).toContain("PORTAL=all");
+      // The real process environment is changed too, so an implementation that consulted NODE_ENV would be caught.
+      vi.stubEnv("NODE_ENV", nodeEnv);
+      try {
+        expect(parseServerConfig(development)).toMatchObject({
+          portal: "all",
+          environment: "development",
+          cookieSecure: false,
+        });
+        expect(problemsOf({ ...development, CICEK_ENVIRONMENT: undefined })).toContain("PORTAL=all");
+        expect(parseServerConfig({ ...production, COOKIE_SECURE: undefined }).cookieSecure).toBe(true);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     },
   );
 });
@@ -134,12 +140,20 @@ describe("origins and cookies", () => {
       expect(message).toContain("APP_ORIGIN");
       // Values (credentials included) never reach the error message or the logs.
       expect(message).not.toContain("secret");
-      expect(message).not.toContain("cicek.example/");
+      if (origin) expect(message).not.toContain(origin);
     }
   });
 
+  it("never echoes a rejected production http origin", () => {
+    const message = problemsOf({ ...production, APP_ORIGIN: "http://internal-host.example:8080" });
+    expect(message).toContain("APP_ORIGIN (must use https");
+    expect(message).not.toContain("internal-host");
+  });
+
   it("rejects COOKIE_SECURE=false in production", () => {
-    expect(problemsOf({ ...production, COOKIE_SECURE: "false" })).toContain("COOKIE_SECURE");
+    expect(problemsOf({ ...production, COOKIE_SECURE: "false" })).toContain(
+      "COOKIE_SECURE (false is permitted only when CICEK_ENVIRONMENT=development)",
+    );
   });
 
   it("accepts COOKIE_SECURE=true in production", () => {
@@ -161,8 +175,16 @@ describe("origins and cookies", () => {
     expect(config.cookieSecure).toBe(expected);
   });
 
+  it.each([undefined, "", "nope", "ftp://api:21", "file:///etc/passwd", "javascript:alert(1)"])(
+    "rejects API_BASE_URL=%j",
+    (value) => {
+      expect(problemsOf({ ...production, API_BASE_URL: value })).toContain(
+        "API_BASE_URL (required; must be a valid http or https URL)",
+      );
+    },
+  );
+
   it("validates API_BASE_URL and normalises the trailing slash", () => {
-    expect(problemsOf({ ...production, API_BASE_URL: "nope" })).toContain("API_BASE_URL");
     expect(parseServerConfig({ ...production, API_BASE_URL: "http://api:8080//" }).apiBaseUrl).toBe(
       "http://api:8080",
     );
@@ -176,7 +198,7 @@ describe("origins and cookies", () => {
     expect(parseServerConfig({ ...production, TRUSTED_PROXY_HOPS: value }).trustedProxyHops).toBe(expected);
   });
 
-  it.each(["6", "-1", "1.5", "", "one"])("rejects TRUSTED_PROXY_HOPS=%j", (value) => {
+  it.each(["6", "-1", "1.5", "", "one", " 1"])("rejects TRUSTED_PROXY_HOPS=%j", (value) => {
     expect(problemsOf({ ...production, TRUSTED_PROXY_HOPS: value })).toContain("TRUSTED_PROXY_HOPS");
   });
 });
@@ -201,6 +223,31 @@ describe("trusted portal origins", () => {
 
   it("has no portal origins unless configured", () => {
     expect(parseServerConfig(production).portalOrigins).toEqual({});
+  });
+
+  it("treats empty portal origins (a Compose ${VAR:-} substitution) as not configured", () => {
+    expect(
+      parseServerConfig({
+        ...production,
+        CUSTOMER_PORTAL_ORIGIN: "",
+        SELLER_PORTAL_ORIGIN: "",
+        ADMIN_PORTAL_ORIGIN: "",
+      }).portalOrigins,
+    ).toEqual({});
+  });
+
+  it("allows http portal origins for a single portal in development", () => {
+    const config = parseServerConfig({
+      ...development,
+      PORTAL: "seller",
+      APP_ORIGIN: "http://seller.localhost:3001",
+      SELLER_PORTAL_ORIGIN: "http://seller.localhost:3001",
+      CUSTOMER_PORTAL_ORIGIN: "http://localhost:3000",
+    });
+    expect(config.portalOrigins).toEqual({
+      seller: "http://seller.localhost:3001",
+      customer: "http://localhost:3000",
+    });
   });
 
   it("rejects an own-portal origin that differs from APP_ORIGIN", () => {
@@ -238,10 +285,50 @@ describe("the resulting configuration", () => {
     }).toThrow(TypeError);
   });
 
-  it("depends on the environment argument only, never on request input", () => {
-    expect(parseServerConfig.length).toBe(1);
-    const first = parseServerConfig(production);
-    expect(parseServerConfig({ ...production })).toEqual(first);
+  it("depends on the environment argument only, not on the process environment", () => {
+    vi.stubEnv("PORTAL", "admin");
+    vi.stubEnv("CICEK_ENVIRONMENT", "development");
+    vi.stubEnv("APP_ORIGIN", "http://other.invalid");
+    try {
+      expect(parseServerConfig(production)).toMatchObject({
+        portal: "customer",
+        environment: "production",
+        appOrigin: "https://cicek.example",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reports every problem at once, by name", () => {
+    let error: unknown;
+    try {
+      parseServerConfig({ API_BASE_URL: "nope", APP_ORIGIN: "http://x.example", COOKIE_SECURE: "false" });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ServerConfigError);
+    expect((error as ServerConfigError).problems).toHaveLength(4);
+    expect((error as ServerConfigError).problems.map((p) => p.split(" ")[0])).toEqual([
+      "PORTAL",
+      "API_BASE_URL",
+      "APP_ORIGIN",
+      "COOKIE_SECURE",
+    ]);
+  });
+
+  it("does not cache a failed first use and recovers once the environment is valid", async () => {
+    vi.resetModules();
+    for (const name of Object.keys(development)) vi.stubEnv(name, undefined);
+    try {
+      const { serverConfig } = await import("./server-config");
+      expect(() => serverConfig()).toThrow("Invalid storefront server configuration");
+      for (const [name, value] of Object.entries(development)) vi.stubEnv(name, value);
+      expect(serverConfig().portal).toBe("all");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("is read once per process and does not follow later environment changes", async () => {

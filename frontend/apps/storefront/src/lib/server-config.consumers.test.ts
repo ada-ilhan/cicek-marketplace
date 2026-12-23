@@ -22,7 +22,10 @@ function useEnvironment(overrides: Record<string, string | undefined> = {}) {
 }
 
 beforeEach(() => vi.resetModules());
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("startup validation (instrumentation)", () => {
   it("accepts a valid configuration", async () => {
@@ -32,12 +35,26 @@ describe("startup validation (instrumentation)", () => {
   });
 
   it.each([
-    ["PORTAL is missing", { PORTAL: undefined }],
-    ["PORTAL is unknown", { PORTAL: "storefront" }],
-    ["PORTAL=all runs in production", { CICEK_ENVIRONMENT: undefined }],
-    ["production uses an http origin", { PORTAL: "customer", CICEK_ENVIRONMENT: "production" }],
-    ["APP_ORIGIN is malformed", { APP_ORIGIN: "https://user:secret@cicek.example" }],
-  ])("rejects at startup when %s", async (_name, overrides) => {
+    ["PORTAL is missing", { PORTAL: undefined }, "PORTAL (required"],
+    ["PORTAL is unknown", { PORTAL: "storefront" }, "PORTAL (required"],
+    ["PORTAL=all runs in production", { CICEK_ENVIRONMENT: undefined }, "PORTAL=all is permitted only"],
+    [
+      "production uses an http origin",
+      { PORTAL: "customer", CICEK_ENVIRONMENT: "production", COOKIE_SECURE: undefined },
+      "APP_ORIGIN (must use https",
+    ],
+    [
+      "production disables secure cookies",
+      { PORTAL: "customer", APP_ORIGIN: "https://cicek.example", CICEK_ENVIRONMENT: "production" },
+      "COOKIE_SECURE (false is permitted only",
+    ],
+    [
+      "APP_ORIGIN carries credentials",
+      { APP_ORIGIN: "https://user:secret@cicek.example" },
+      "must not contain credentials",
+    ],
+    ["API_BASE_URL is not http(s)", { API_BASE_URL: "ftp://api.invalid" }, "API_BASE_URL (required"],
+  ])("rejects at startup when %s", async (_name, overrides, rule) => {
     useEnvironment(overrides);
     const { register } = await import("@/instrumentation");
     const failure = await register().then(
@@ -46,6 +63,7 @@ describe("startup validation (instrumentation)", () => {
     );
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toContain("Invalid storefront server configuration");
+    expect((failure as Error).message).toContain(rule);
     expect((failure as Error).message).not.toContain("secret");
   });
 
@@ -65,8 +83,21 @@ describe("startup validation (instrumentation)", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const logged = [...info.mock.calls, ...warn.mock.calls].flat().join(" ");
     expect(logged).not.toContain("localhost");
-    info.mockRestore();
-    warn.mockRestore();
+  });
+
+  it("starts a production portal quietly, logging only its identity", async () => {
+    useEnvironment({
+      PORTAL: "seller",
+      APP_ORIGIN: "https://seller.cicek.example",
+      CICEK_ENVIRONMENT: "production",
+      COOKIE_SECURE: undefined,
+    });
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { register } = await import("@/instrumentation");
+    await register();
+    expect(info).toHaveBeenCalledWith("[config] portal=seller environment=production");
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -98,6 +129,24 @@ describe("consumers do not take the portal or origin from the request", () => {
 
     // The configured origin passes the CSRF gate (then fails validation, 400) whatever the claimed headers say.
     const sameSite = await post({ ...spoofed, origin: "http://localhost:3000" });
+    expect(sameSite.status).toBe(400);
+  });
+
+  it("applies the same CSRF decision to a production seller portal", async () => {
+    useEnvironment({
+      PORTAL: "seller",
+      APP_ORIGIN: "https://seller.cicek.example",
+      CICEK_ENVIRONMENT: "production",
+      COOKIE_SECURE: undefined,
+    });
+    const spoofed = { "x-forwarded-host": "seller.cicek.example", "x-portal": "admin", host: "evil.example" };
+
+    const crossSite = await post({ ...spoofed, origin: "https://evil.example" });
+    expect(crossSite.status).toBe(403);
+    // A sibling portal's origin is not this portal's origin either.
+    const sibling = await post({ ...spoofed, origin: "https://admin.cicek.example" });
+    expect(sibling.status).toBe(403);
+    const sameSite = await post({ ...spoofed, origin: "https://seller.cicek.example" });
     expect(sameSite.status).toBe(400);
   });
 
