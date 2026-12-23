@@ -34,7 +34,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 
   const correlationId = newCorrelationId();
   const tokens = readSessionTokens(request.cookies, config.cookieSecure);
-  const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+  const body = request.method === "GET" ? undefined : await request.arrayBuffer();
 
   try {
     const upstream = await forward(request, upstreamPath, body, tokens.accessToken, correlationId);

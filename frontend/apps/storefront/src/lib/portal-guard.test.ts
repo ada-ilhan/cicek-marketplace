@@ -30,6 +30,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The framework's not-found signal (what notFound() throws), as opposed to any other failure. */
+function expectNotFound(render: () => unknown): void {
+  let thrown: unknown;
+  try {
+    render();
+  } catch (error) {
+    thrown = error;
+  }
+  expect(
+    `${(thrown as Error | undefined)?.message} ${(thrown as { digest?: string } | undefined)?.digest}`,
+  ).toMatch(/NOT_FOUND|;404/);
+}
+
 describe("requirePortal (page layouts)", () => {
   it.each([
     ["customer", "customer", true],
@@ -47,7 +60,7 @@ describe("requirePortal (page layouts)", () => {
   ] as const)("portal %s rendering a %s page: served=%s", async (portal, family, served) => {
     const { requirePortal } = await guardFor(portal);
     if (served) expect(() => requirePortal(family)).not.toThrow();
-    else expect(() => requirePortal(family)).toThrow(); // notFound() throws the framework's 404 signal
+    else expectNotFound(() => requirePortal(family));
   });
 });
 
@@ -68,7 +81,7 @@ describe("every page family guards itself", () => {
       const { default: Layout } = await import(`@/app/${folder}/layout`);
       const rendered = () => Layout({ children: null });
       if (portal === owner || portal === "all") expect(rendered).not.toThrow();
-      else expect(rendered, `${folder} on ${portal}`).toThrow();
+      else expectNotFound(rendered);
     }
   });
 

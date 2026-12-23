@@ -386,7 +386,7 @@ if (!process.env.E2E_BASE_URL) {
       // A served page answers an RSC request like the document request. (Next itself redirects an RSC request whose
       // `_rsc` hash does not match, hence the invented value gets a 307 to the same page, never a 404 or a login redirect.)
       const served = await server.request("/seller?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } });
-      expect(served.status).not.toBe(404);
+      expect([200, 307]).toContain(served.status);
       expect(served.location ?? "").not.toContain("/login");
       expect(
         (await server.request("/account?_rsc=abc", { headers: { rsc: "1", cookie: SESSION } })).status,
@@ -501,6 +501,11 @@ if (!process.env.E2E_BASE_URL) {
       }
       const image = await server.request("/_next/image?url=%2Fnothing.png&w=64&q=75");
       expect(image.status).not.toBe(200);
+      // The optimizer is an unused framework endpoint (the application renders plain <img>): it must not turn an
+      // application page into an "image" either.
+      const page = await server.request("/_next/image?url=%2Flogin&w=64&q=75");
+      expect(page.status).not.toBe(200);
+      expect(page.body).not.toContain("<html");
       const remote = await server.request("/_next/image?url=http%3A%2F%2F127.0.0.1%3A1%2Fx.png&w=64&q=75");
       expect(remote.status).not.toBe(200);
       expect(api.requests).toEqual([]);
