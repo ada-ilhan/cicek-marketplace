@@ -22,22 +22,26 @@ internal sealed class TrustedPeers(IReadOnlyList<IPAddress> proxies, IReadOnlyLi
         var proxies = new List<IPAddress>();
         foreach (var value in configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
         {
-            proxies.Add(IPAddress.TryParse(value, out var address)
+            proxies.Add(IPAddress.TryParse(value, out var address) && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
                 ? address
-                : throw new InvalidOperationException($"ReverseProxy:KnownProxies entry '{value}' is not an IP address."));
+                : throw new InvalidOperationException($"ReverseProxy:KnownProxies entry '{value}' is not a specific IP address."));
         }
 
         var networks = new List<System.Net.IPNetwork>();
         foreach (var value in configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
         {
-            networks.Add(System.Net.IPNetwork.TryParse(value, out var network) && network.PrefixLength > 0
+            networks.Add(System.Net.IPNetwork.TryParse(value, out var network) && network.PrefixLength >= MinimumPrefix(network)
                 ? network
                 : throw new InvalidOperationException(
-                    $"ReverseProxy:KnownNetworks entry '{value}' is not usable. List the specific proxy subnets in CIDR form; trusting every address is refused."));
+                    $"ReverseProxy:KnownNetworks entry '{value}' is not usable. List the specific proxy subnets in CIDR form (at least /16 for IPv4 and /48 for IPv6); trusting a wide range is refused."));
         }
 
         return new TrustedPeers(proxies, networks);
     }
+
+    // A wide range would let any host in it choose its own client address with X-Forwarded-For.
+    private static int MinimumPrefix(System.Net.IPNetwork network) =>
+        network.BaseAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 16 : 48;
 
     public bool Contains(IPAddress? address)
     {

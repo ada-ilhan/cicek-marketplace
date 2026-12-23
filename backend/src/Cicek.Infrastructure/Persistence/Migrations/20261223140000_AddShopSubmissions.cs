@@ -11,6 +11,10 @@ namespace Cicek.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // The new foreign keys lock shp_shops and idn_users until the migration commits: fail fast instead of stalling
+            // live traffic behind a long transaction. Transaction-local, so it ends with the migration.
+            migrationBuilder.Sql("SET LOCAL lock_timeout = '15s';");
+
             migrationBuilder.CreateTable(
                 name: "shp_shop_submissions",
                 schema: "cicek",

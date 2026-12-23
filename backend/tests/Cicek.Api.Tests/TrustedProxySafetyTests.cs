@@ -37,6 +37,8 @@ public sealed class TrustedProxySafetyTests
 
     [Theory]
     [InlineData("ReverseProxy:KnownNetworks:0", "10.20.0.0/24")]
+    [InlineData("ReverseProxy:KnownNetworks:0", "10.20.0.0/16")]
+    [InlineData("ReverseProxy:KnownNetworks:0", "fd00:1:2::/48")]
     [InlineData("ReverseProxy:KnownProxies:0", "10.20.0.5")]
     public void Production_with_a_declared_trusted_proxy_starts(string key, string value) =>
         Start("Production", (key, value));
@@ -50,7 +52,13 @@ public sealed class TrustedProxySafetyTests
     [InlineData("ReverseProxy:KnownNetworks:0", "")]
     [InlineData("ReverseProxy:KnownNetworks:0", "0.0.0.0/0")]
     [InlineData("ReverseProxy:KnownNetworks:0", "::/0")]
+    [InlineData("ReverseProxy:KnownNetworks:0", "0.0.0.0/1")]
+    [InlineData("ReverseProxy:KnownNetworks:0", "10.0.0.0/8")]
+    [InlineData("ReverseProxy:KnownNetworks:0", "::/1")]
+    [InlineData("ReverseProxy:KnownNetworks:0", "fd00::/32")]
     [InlineData("ReverseProxy:KnownNetworks:0", "not-a-network")]
+    [InlineData("ReverseProxy:KnownProxies:0", "0.0.0.0")]
+    [InlineData("ReverseProxy:KnownProxies:0", "::")]
     [InlineData("ReverseProxy:KnownProxies:0", "")]
     [InlineData("ReverseProxy:KnownProxies:0", "not-an-address")]
     public void A_blank_or_unusable_entry_stops_the_application_in_every_environment(string key, string value)
