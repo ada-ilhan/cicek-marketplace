@@ -91,6 +91,8 @@ export async function accessTokenUser(
  * whole request, so a hung API must not block renewals, sign-ins and sign-outs in the other tabs.
  */
 const REVOCATION_TIMEOUT_MS = 5_000;
+/** The same bound for each of the two attempts at ending a denied session (see `revokeDeniedSession`). */
+const DENIED_REVOCATION_TIMEOUT_MS = 3_000;
 
 /**
  * Whether the API confirmed that the token's session family is no longer usable. A positive allow-list: 2xx (revoked) and 400
@@ -98,12 +100,16 @@ const REVOCATION_TIMEOUT_MS = 5_000;
  * included, is unconfirmed. 401 is deliberately unconfirmed here, unlike for a refresh: the logout endpoint is anonymous and
  * never answers 401, so one can only come from a gateway or a wrong upstream.
  */
-export async function revocationConfirmed(refreshToken: string, request: Request): Promise<boolean> {
+export async function revocationConfirmed(
+  refreshToken: string,
+  request: Request,
+  options: { correlationId?: string; timeoutMs?: number } = {},
+): Promise<boolean> {
   try {
     const { response } = await apiClient().POST("/api/v1/auth/logout", {
       body: { refreshToken },
-      headers: upstreamHeaders(request, newCorrelationId()),
-      signal: AbortSignal.timeout(REVOCATION_TIMEOUT_MS),
+      headers: upstreamHeaders(request, options.correlationId ?? newCorrelationId()),
+      signal: AbortSignal.timeout(options.timeoutMs ?? REVOCATION_TIMEOUT_MS),
     });
     return response.ok || response.status === 400;
   } catch {
@@ -113,17 +119,31 @@ export async function revocationConfirmed(refreshToken: string, request: Request
 
 /**
  * Ends a session family that was created for an identity this portal does not admit (a denied login or a denied refresh).
- * Only the family of this one token is revoked. Revocation is idempotent, so a failed first attempt is tried once more; if it
- * still fails the refresh token exists on the server until it expires, which is logged for alerting (family-less: only a
- * correlation id, never a token) and never reported to the client. The token is dropped by the caller afterwards.
+ * Only the family of this one token is revoked. Revocation is idempotent, so a failed first attempt is tried once more (each
+ * attempt is bounded, so the caller waits at most twice DENIED_REVOCATION_TIMEOUT_MS). If both fail, the refresh token exists
+ * on the server until it expires; that is logged for alerting with the correlation id the API also received (never a token)
+ * and is never reported to the client.
+ *
+ * Known limit: because this runs before the answer, a correct password for a refused account answers more slowly than a wrong
+ * password does. The caller must already hold valid credentials to observe it; it is accepted and documented, and the
+ * revocation is deliberately not deferred so that it cannot be lost.
  */
-export async function revokeDeniedSession(refreshToken: string, request: Request): Promise<boolean> {
-  const correlationId = newCorrelationId();
+export async function revokeDeniedSession(
+  refreshToken: string,
+  request: Request,
+  correlationId: string = newCorrelationId(),
+): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (await revocationConfirmed(refreshToken, request)) return true;
+    if (
+      await revocationConfirmed(refreshToken, request, {
+        correlationId,
+        timeoutMs: DENIED_REVOCATION_TIMEOUT_MS,
+      })
+    ) {
+      return;
+    }
   }
   console.error(
     `Portal admission: the session of a denied identity could not be revoked (correlation ${correlationId}).`,
   );
-  return false;
 }

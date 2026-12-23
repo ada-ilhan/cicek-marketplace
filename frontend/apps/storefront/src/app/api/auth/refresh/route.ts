@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
       const user = await accessTokenUser(tokens.accessToken, request, correlationId);
       if (user) {
         if (isUserAdmitted(config.portal, user)) return noContent();
-        await revokeDeniedSession(tokens.refreshToken, request);
+        await revokeDeniedSession(tokens.refreshToken, request, correlationId);
         return signedOut(config);
       }
     }
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     if (!outcome) return signedOut(config);
 
     if (!isUserAdmitted(config.portal, outcome.user)) {
-      await revokeDeniedSession(outcome.refreshToken, request);
+      await revokeDeniedSession(outcome.refreshToken, request, correlationId);
       return signedOut(config);
     }
 

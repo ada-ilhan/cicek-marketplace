@@ -437,6 +437,8 @@ describe("refresh admission", () => {
   });
 });
 
+const PORTAL_SESSION_FOR_ME = "cicek_customer_at=a; cicek_customer_rt=r";
+
 describe("BFF /v1/me admission", () => {
   const callMe = async (portal: Portal) => {
     const { bff } = await load(portal);
@@ -477,6 +479,29 @@ describe("BFF /v1/me admission", () => {
     const response = await callMe("customer");
     expect(response.status).toBe(500);
   });
+
+  it.each([
+    ["v1", "ME"],
+    ["V1", "me"],
+    ["v1", "me", ""],
+    ["v1", "%6De"],
+  ])(
+    "does not forward the look-alike path %j, so the admission check on /v1/me cannot be skipped by spelling",
+    async (...path) => {
+      const { bff } = await load("customer");
+      meRoles = ["Administrator"];
+      const request = new NextRequest(`${ORIGIN}/api/bff/${path.join("/")}`, {
+        method: "GET",
+        headers: { origin: ORIGIN, cookie: PORTAL_SESSION_FOR_ME },
+      });
+
+      const response = await bff.GET(request, { params: Promise.resolve({ path }) });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "bff.unknown_path" });
+      expect(calls).toEqual([]);
+    },
+  );
 
   it("leaves every other operation's answer alone", async () => {
     const { bff } = await load("customer");

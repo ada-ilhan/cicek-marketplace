@@ -11,9 +11,10 @@ import { bffProblem, newCorrelationId, revokeDeniedSession, unavailableProblem }
 type UpstreamResult = { data?: AuthSession; error?: unknown; response: Response };
 
 /**
- * The answer for an identity this portal does not admit. It is the API's own "wrong email or password" answer (same status,
- * title, detail, code and headers), so a caller who authenticated correctly learns nothing about the account, its roles or the
- * portal policy. No cookie is set and none is cleared: an existing session of this portal stays as it was.
+ * The answer for an identity this portal does not admit. It repeats the API's "wrong email or password" problem (same status,
+ * title, detail and code; the same content type and cache header), so the body tells a caller who authenticated correctly
+ * nothing about the account, its roles or the portal policy. Not identical byte for byte: the trace id is the BFF's, and the
+ * answer lacks headers the API may add (for example a retry hint). Response time also differs (see `revokeDeniedSession`). No cookie is set and none is cleared: an existing session of this portal stays as it was.
  */
 function admissionDeniedProblem(correlationId: string): NextResponse {
   return NextResponse.json(
@@ -75,7 +76,7 @@ export async function handleCredentialsRequest<T>(
 
   const session = result.data;
   if (!isUserAdmitted(config.portal, session.user)) {
-    await revokeDeniedSession(session.refreshToken, request);
+    await revokeDeniedSession(session.refreshToken, request, correlationId);
     return admissionDeniedProblem(correlationId);
   }
 

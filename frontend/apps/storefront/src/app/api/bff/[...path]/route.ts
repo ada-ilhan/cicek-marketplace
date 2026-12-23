@@ -67,6 +67,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
     return unavailableProblem();
   }
 }
+
 function isCurrentUserRequest(method: string, path: string[]): boolean {
   return method === "GET" && path.length === 2 && path[0] === "v1" && path[1] === "me";
 }
