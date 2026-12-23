@@ -2,10 +2,12 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-// Startup validation of the real server: the built application must exit with code 1 at startup (instead of serving
-// requests) when the portal configuration is invalid. Next binds the port first and holds every request until
-// instrumentation succeeds, so the proof is the exit code and the message, not a closed port. Each child gets an
-// explicit configuration, not the job's.
+// Configuration validation in the real, built server (`next start`). Verified for Next 16.4.6: production does not run
+// instrumentation.ts when the process starts but when it prepares to handle its FIRST REQUEST, and a failure is
+// remembered, so every request fails (500) and nothing of the application is ever served: the process stays up but
+// can never become ready (a readiness probe or health check fails). A process exit at boot needs a container
+// entrypoint, which belongs to the container milestone (M5). A valid control run proves the harness can tell them apart.
+// These tests need the local production build, so they are not registered when the suite targets an external stack.
 const CONFIGURATION_VARIABLES = [
   "PORTAL",
   "CICEK_ENVIRONMENT",
@@ -18,8 +20,12 @@ const CONFIGURATION_VARIABLES = [
   "ADMIN_PORTAL_ORIGIN",
 ];
 const STARTUP_PORT = "3987"; // not 3000: the Playwright web server is running there
+const STARTUP_URL = `http://127.0.0.1:${STARTUP_PORT}/login`;
 
-async function startServer(configuration: Record<string, string>) {
+async function withServer(
+  configuration: Record<string, string>,
+  check: (server: { status: () => Promise<number>; output: () => string }) => Promise<void>,
+) {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: "production",
@@ -40,22 +46,22 @@ async function startServer(configuration: Record<string, string>) {
   let output = "";
   child.stdout.on("data", (chunk) => (output += String(chunk)));
   child.stderr.on("data", (chunk) => (output += String(chunk)));
+  const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()));
 
+  const status = async () => (await fetch(STARTUP_URL, { redirect: "manual" })).status;
   try {
-    const exit = await new Promise<number | null>((resolve) => {
-      const timer = setTimeout(() => resolve(null), 60_000); // still running: it did not refuse to start
-      child.on("exit", (code) => {
-        clearTimeout(timer);
-        resolve(code);
-      });
-    });
-    return { exit, output };
+    // Wait (condition-based, no fixed sleep) until the server answers at all.
+    await expect
+      .poll(async () => status().catch(() => 0), { timeout: 60_000, intervals: [250] })
+      .toBeGreaterThan(0);
+    await check({ status, output: () => output });
   } finally {
-    child.kill(); // no-op once exited; stops a server that wrongly started
+    child.kill();
+    await exited;
   }
 }
 
-const invalidStartups: { name: string; configuration: Record<string, string>; expected: string }[] = [
+const invalidConfigurations: { name: string; configuration: Record<string, string>; expected: string }[] = [
   {
     name: "PORTAL is missing",
     configuration: { CICEK_ENVIRONMENT: "development", APP_ORIGIN: "http://localhost:3000" },
@@ -92,13 +98,28 @@ const invalidStartups: { name: string; configuration: Record<string, string>; ex
   },
 ];
 
-for (const scenario of invalidStartups) {
-  test(`the server refuses to start when ${scenario.name}`, async () => {
-    test.setTimeout(90_000);
-    const { exit, output } = await startServer(scenario.configuration);
-    expect(exit).toBe(1);
-    expect(output).toContain(scenario.expected);
-    expect(output).not.toContain("topsecret");
+if (!process.env.E2E_BASE_URL) {
+  for (const scenario of invalidConfigurations) {
+    test(`the server never serves the application when ${scenario.name}`, async () => {
+      test.setTimeout(120_000);
+      await withServer(scenario.configuration, async (server) => {
+        expect(await server.status()).toBeGreaterThanOrEqual(500);
+        expect(await server.status()).toBeGreaterThanOrEqual(500); // the failure is remembered, not retried into success
+        await expect.poll(() => server.output(), { timeout: 10_000 }).toContain(scenario.expected);
+        expect(server.output()).not.toContain("topsecret");
+      });
+    });
+  }
+
+  test("the same harness serves the application for a valid portal configuration", async () => {
+    test.setTimeout(120_000);
+    await withServer(
+      { PORTAL: "customer", CICEK_ENVIRONMENT: "development", APP_ORIGIN: "http://localhost:3000" },
+      async (server) => {
+        expect(await server.status()).toBe(200);
+        expect(server.output()).not.toContain("Invalid storefront server configuration");
+      },
+    );
   });
 }
 
