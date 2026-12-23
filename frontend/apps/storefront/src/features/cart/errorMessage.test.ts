@@ -54,4 +54,15 @@ describe("shop application error feedback", () => {
     expect(t.common.shopApplicationPending).not.toBe(t.common.shopApplicationLimit);
     expect(t.common.shopApplicationLimit).toMatch(/24 hours/);
   });
+
+  it.each(locales)(
+    "names the 24 hour window in the limit message and not in the pending message (%s)",
+    (locale) => {
+      const { common } = getMessages(locale).market;
+
+      expect(common.shopApplicationLimit).toMatch(/24/);
+      expect(common.shopApplicationPending).not.toMatch(/24/);
+      expect(common.shopApplicationLimit).not.toBe(common.rateLimited);
+    },
+  );
 });

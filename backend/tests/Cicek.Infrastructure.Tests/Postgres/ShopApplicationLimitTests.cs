@@ -248,8 +248,9 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         var user = await NewUserAsync(services);
         var shopId = await ApplyOkAsync(services, user); // pending, so it cannot be resubmitted
 
-        await SwallowAsync(() => ResubmitAsync(services, shopId, user));
-        await SwallowAsync(() => ResubmitAsync(services, Guid.NewGuid(), user)); // not the applicant's shop
+        await Assert.ThrowsAnyAsync<Exception>(() => ResubmitAsync(services, shopId, user)); // not rejected: refused by the domain rule
+        var unknown = await ResubmitAsync(services, Guid.NewGuid(), user); // not the applicant's shop
+        Assert.False(unknown.IsSuccess);
 
         Assert.Single(await SubmissionsAsync(services, user));
         Assert.Equal(ShopStatus.PendingApproval, await StatusAsync(services, shopId));
@@ -471,6 +472,48 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         Assert.Equal(3, await ShopCountAsync(services, user));
     }
 
+    [Fact]
+    public async Task A_resubmission_cannot_take_the_last_quota_slot_that_a_concurrent_request_just_took()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(T0);
+        await using var services = AppServices(clock);
+        var user = await NewUserAsync(services);
+        var admin = await NewUserAsync(services);
+        var rejected = await ApplyOkAsync(services, user); // 1
+        await ActOkAsync(services, rejected, admin, AdminShopAction.Reject);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await ActOkAsync(services, await ApplyOkAsync(services, user), admin, AdminShopAction.Approve); // 2
+
+        var loser = await RaceAsync(services, user, Submits(user, approved: true), // 3, nothing left pending
+            session => session.Get<ResubmitShopHandler>().HandleAsync(rejected, user, Ct));
+
+        Assert.Equal(ShopApplicationErrors.LimitReachedCode, loser.Error!.Code);
+        Assert.Equal(ShopStatus.Rejected, await StatusAsync(services, rejected));
+        Assert.Equal(3, (await SubmissionsAsync(services, user)).Count);
+    }
+
+    [Fact]
+    public async Task Many_truly_parallel_applications_from_one_applicant_leave_exactly_one_pending_application()
+    {
+        database.SkipIfUnavailable();
+        await using var services = AppServices(new FakeTimeProvider(T0));
+        var user = await NewUserAsync(services);
+        var start = new TaskCompletionSource();
+
+        var attempts = Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+        {
+            await start.Task;
+            return await ApplyAsync(services, user);
+        }, Ct)).ToArray();
+        start.SetResult();
+        var results = await Task.WhenAll(attempts).WaitAsync(Bound, Ct);
+
+        Assert.Equal(1, results.Count(r => r.IsSuccess));
+        Assert.All(results.Where(r => !r.IsSuccess), r => Assert.Equal(ShopApplicationErrors.PendingCode, r.Error!.Code));
+        Assert.Equal(1, await ShopCountAsync(services, user));
+        Assert.Single(await SubmissionsAsync(services, user));
+    }
     [Fact]
     public async Task A_reinstatement_racing_an_application_is_refused_and_the_shop_stays_suspended()
     {
