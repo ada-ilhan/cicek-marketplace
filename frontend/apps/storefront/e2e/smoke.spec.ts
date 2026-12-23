@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -20,11 +21,17 @@ const CONFIGURATION_VARIABLES = [
   "ADMIN_PORTAL_ORIGIN",
 ];
 const STARTUP_PORT = "3987"; // not 3000: the Playwright web server is running there
-const STARTUP_URL = `http://127.0.0.1:${STARTUP_PORT}/login`;
 
 async function withServer(
   configuration: Record<string, string>,
-  check: (server: { status: () => Promise<number>; output: () => string }) => Promise<void>,
+  check: (server: {
+    status: () => Promise<number>;
+    request: (
+      pathname: string,
+      init?: RequestInit,
+    ) => Promise<{ status: number; location: string | null; body: string }>;
+    output: () => string;
+  }) => Promise<void>,
 ) {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -54,16 +61,30 @@ async function withServer(
   child.stderr.on("data", (chunk) => (output += String(chunk)));
   const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()));
 
-  const status = async () => (await fetch(STARTUP_URL, { redirect: "manual" })).status;
+  const request = async (pathname: string, init: RequestInit = {}) => {
+    const response = await fetch(`http://127.0.0.1:${STARTUP_PORT}${pathname}`, {
+      redirect: "manual",
+      ...init,
+    });
+    return {
+      status: response.status,
+      location: response.headers.get("location"),
+      body: await response.text(),
+    };
+  };
+  const status = async () => (await request("/login")).status;
   try {
     // Wait (condition-based, no fixed sleep) until the server answers at all.
     await expect
       .poll(async () => status().catch(() => 0), { timeout: 60_000, intervals: [250] })
       .toBeGreaterThan(0);
-    await check({ status, output: () => output });
+    await check({ status, request, output: () => output });
   } finally {
+    // Bounded cleanup: ask politely, then force, and never wait forever for the child to go away.
     child.kill();
-    await exited;
+    const forced = setTimeout(() => child.kill("SIGKILL"), 5_000);
+    await Promise.race([exited, new Promise<void>((resolve) => setTimeout(resolve, 15_000).unref())]);
+    clearTimeout(forced);
   }
 }
 
@@ -116,6 +137,42 @@ if (!process.env.E2E_BASE_URL) {
       });
     });
   }
+
+  // Measured boundary of the fail-closed behaviour (Next 16.4.6, `next start`): every application page and route
+  // handler fails, including the authentication and BFF endpoints. Two things are answered without application code:
+  // the proxy's redirect of an anonymous visitor to /login (no data, no configuration involved) and static framework
+  // assets (public bundles). Both are recorded here on purpose; isolating them is M2/M5 work, not claimed as done.
+  test("an invalid configuration fails pages, auth, BFF and media endpoints; only the proxy redirect and static assets answer", async () => {
+    test.setTimeout(120_000);
+    const json = { "content-type": "application/json", origin: "http://localhost:3000" };
+    await withServer(invalidConfigurations[0].configuration, async (server) => {
+      const failing: [string, RequestInit][] = [
+        ["/", {}],
+        ["/login", {}],
+        ["/account", { headers: { cookie: "cicek_rt=x" } }], // passes the proxy, then reaches the page
+        ["/api/auth/login", { method: "POST", headers: json, body: "{}" }],
+        ["/api/auth/register", { method: "POST", headers: json, body: "{}" }],
+        ["/api/auth/refresh", { method: "POST", headers: json, body: "{}" }],
+        ["/api/auth/logout", { method: "POST", headers: json, body: "{}" }],
+        ["/api/bff/v1/products", {}],
+        ["/media/00000000-0000-0000-0000-000000000000", {}],
+      ];
+      for (const [pathname, init] of failing) {
+        const response = await server.request(pathname, init);
+        expect(response.status, pathname).toBeGreaterThanOrEqual(500);
+        expect(response.body, pathname).not.toContain("<h1");
+      }
+
+      const anonymous = await server.request("/account");
+      expect(anonymous.status).toBe(307);
+      expect(new URL(anonymous.location ?? "", "http://x").pathname).toBe("/login");
+
+      const chunks = path.join(process.cwd(), ".next", "static", "chunks");
+      const asset = readdirSync(chunks).find((name) => name.endsWith(".js"));
+      expect(asset, "a built static chunk").toBeTruthy();
+      expect((await server.request(`/_next/static/chunks/${asset}`)).status).toBe(200);
+    });
+  });
 
   test("the same harness serves the application for a valid portal configuration", async () => {
     test.setTimeout(120_000);

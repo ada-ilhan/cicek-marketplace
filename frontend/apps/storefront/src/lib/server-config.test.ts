@@ -150,6 +150,87 @@ describe("origins and cookies", () => {
     expect(message).not.toContain("internal-host");
   });
 
+  describe("development accepts insecure browser-facing origins only on loopback hosts", () => {
+    it.each([
+      "http://localhost:3000",
+      "http://localhost",
+      "http://seller.localhost:3001",
+      "http://admin.localhost:3002",
+      "http://a.b.localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://127.255.255.254:3000",
+      "http://[::1]:3000",
+    ])("accepts %s", (origin) => {
+      expect(parseServerConfig({ ...development, APP_ORIGIN: origin }).appOrigin).toBe(origin);
+      expect(
+        parseServerConfig({ ...development, APP_ORIGIN: origin, COOKIE_SECURE: "false" }).cookieSecure,
+      ).toBe(false);
+    });
+
+    it.each([
+      "http://192.168.1.10:3000",
+      "http://10.0.0.5:3000",
+      "http://203.0.113.7:3000",
+      "http://example.com",
+      "http://cicek.example:3000",
+      "http://localhost.example.com:3000",
+      "http://127.0.0.1.example.com:3000",
+      "http://notlocalhost:3000",
+      "http://evillocalhost:3000",
+      "http://localhost.:3000",
+      "http://0.0.0.0:3000",
+      "http://[::]:3000",
+      "http://128.0.0.1:3000",
+    ])("rejects the non-loopback http origin %s", (origin) => {
+      const message = problemsOf({ ...development, APP_ORIGIN: origin });
+      expect(message).toContain("APP_ORIGIN (must use https unless it is a loopback host");
+      expect(message).not.toContain(origin);
+    });
+
+    it("rejects an IPv4-mapped IPv6 loopback spelling (not canonical, not accepted as loopback)", () => {
+      expect(problemsOf({ ...development, APP_ORIGIN: "http://[::ffff:127.0.0.1]:3000" })).toContain(
+        "APP_ORIGIN",
+      );
+    });
+
+    it.each(["http://192.168.1.10:3000", "http://cicek.example", "http://localhost.example.com"])(
+      "rejects a non-loopback http portal origin %s",
+      (origin) => {
+        const config = { ...development, PORTAL: "seller", APP_ORIGIN: "http://localhost:3000" };
+        expect(problemsOf({ ...config, CUSTOMER_PORTAL_ORIGIN: origin })).toContain(
+          "CUSTOMER_PORTAL_ORIGIN (must use https",
+        );
+      },
+    );
+
+    it("accepts a non-loopback https origin in development", () => {
+      expect(
+        parseServerConfig({ ...development, APP_ORIGIN: "https://dev.cicek.example" }).cookieSecure,
+      ).toBe(true);
+    });
+
+    it.each(["https://dev.cicek.example", "https://203.0.113.7"])(
+      "rejects COOKIE_SECURE=false with the non-loopback origin %s",
+      (origin) => {
+        expect(problemsOf({ ...development, APP_ORIGIN: origin, COOKIE_SECURE: "false" })).toContain(
+          "COOKIE_SECURE (false is permitted only for a loopback APP_ORIGIN)",
+        );
+      },
+    );
+
+    it("does not restrict the private server-to-server API_BASE_URL", () => {
+      for (const api of [
+        "http://api:8080",
+        "http://host.docker.internal:5080",
+        "http://10.1.2.3:8080",
+        "https://api.cicek.example",
+      ]) {
+        expect(parseServerConfig({ ...development, API_BASE_URL: api }).apiBaseUrl).toBe(api);
+        expect(parseServerConfig({ ...production, API_BASE_URL: api }).apiBaseUrl).toBe(api);
+      }
+    });
+  });
+
   it("rejects COOKIE_SECURE=false in production", () => {
     expect(problemsOf({ ...production, COOKIE_SECURE: "false" })).toContain(
       "COOKIE_SECURE (false is permitted only when CICEK_ENVIRONMENT=development)",
@@ -169,7 +250,7 @@ describe("origins and cookies", () => {
     ["https://dev.cicek.example", undefined, true],
     ["http://localhost:3000", "false", false],
     ["http://localhost:3000", "true", true],
-    ["https://dev.cicek.example", "false", false],
+    ["https://localhost:3000", "false", false],
   ])("derives cookieSecure in development for %s and COOKIE_SECURE=%s", (origin, secure, expected) => {
     const config = parseServerConfig({ ...development, APP_ORIGIN: origin, COOKIE_SECURE: secure });
     expect(config.cookieSecure).toBe(expected);

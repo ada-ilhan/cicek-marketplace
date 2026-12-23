@@ -57,6 +57,18 @@ function checkOrigin(raw: string): { origin: string } | { rule: string } {
   return { origin: url.origin };
 }
 
+const IPV4_LOOPBACK = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
+/**
+ * True for the browser-facing hosts that never leave the machine: `localhost`, any `*.localhost` name (RFC 6761, e.g.
+ * seller.localhost), 127.0.0.0/8 and `[::1]`. Decided on the parsed hostname of a canonical origin only; nothing is
+ * resolved through DNS, and look-alikes (localhost.example.com, 127.0.0.1.example.com, 0.0.0.0) are not loopback.
+ */
+function isLoopbackOrigin(origin: string): boolean {
+  const host = new URL(origin).hostname;
+  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || IPV4_LOOPBACK.test(host);
+}
+
 /**
  * Validates a process environment into the server configuration. Pure (no globals, no request input), so every rule
  * is testable. Missing or contradictory settings fail closed; the default environment is production.
@@ -92,9 +104,18 @@ export function parseServerConfig(env: Environment): ServerConfig {
       problems.push(`${name} (${checked.rule})`);
       return undefined;
     }
-    if (production && !checked.origin.startsWith("https://")) {
-      problems.push(`${name} (must use https unless CICEK_ENVIRONMENT=development)`);
-      return undefined;
+    if (!checked.origin.startsWith("https://")) {
+      if (production) {
+        problems.push(`${name} (must use https unless CICEK_ENVIRONMENT=development)`);
+        return undefined;
+      }
+      // Development never accepts an insecure browser-facing origin that other machines could reach.
+      if (!isLoopbackOrigin(checked.origin)) {
+        problems.push(
+          `${name} (must use https unless it is a loopback host: localhost, *.localhost, 127.0.0.0/8, [::1])`,
+        );
+        return undefined;
+      }
     }
     return checked.origin;
   };
@@ -108,6 +129,9 @@ export function parseServerConfig(env: Environment): ServerConfig {
   }
   if (rawSecure === "false" && production) {
     problems.push("COOKIE_SECURE (false is permitted only when CICEK_ENVIRONMENT=development)");
+  }
+  if (rawSecure === "false" && !production && appOrigin && !isLoopbackOrigin(appOrigin)) {
+    problems.push("COOKIE_SECURE (false is permitted only for a loopback APP_ORIGIN)");
   }
 
   const rawHops = env.TRUSTED_PROXY_HOPS;
