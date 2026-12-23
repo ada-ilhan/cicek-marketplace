@@ -216,7 +216,8 @@ describe("origins and cookies", () => {
 
     it("accepts a non-loopback https origin in development", () => {
       expect(
-        parseServerConfig({ ...development, APP_ORIGIN: "https://dev.cicek.example" }).cookieSecure,
+        parseServerConfig({ ...development, PORTAL: "customer", APP_ORIGIN: "https://dev.cicek.example" })
+          .cookieSecure,
       ).toBe(true);
     });
 
@@ -263,8 +264,56 @@ describe("origins and cookies", () => {
     ["http://localhost:3000", "true", true],
     ["https://localhost:3000", "false", false],
   ])("derives cookieSecure in development for %s and COOKIE_SECURE=%s", (origin, secure, expected) => {
-    const config = parseServerConfig({ ...development, APP_ORIGIN: origin, COOKIE_SECURE: secure });
+    const config = parseServerConfig({
+      ...development,
+      PORTAL: "customer", // PORTAL=all needs a loopback origin; the cookie rule is independent of the portal
+      APP_ORIGIN: origin,
+      COOKIE_SECURE: secure,
+    });
     expect(config.cookieSecure).toBe(expected);
+  });
+
+  describe("PORTAL=all additionally requires a loopback APP_ORIGIN (M2)", () => {
+    it.each([
+      "http://localhost:3000",
+      "https://localhost:3000",
+      "http://127.0.0.1:3000",
+      "https://127.0.0.1:3000",
+      "http://[::1]:3000",
+      "https://[::1]:3000",
+    ])("accepts %s", (origin) => {
+      expect(parseServerConfig({ ...development, APP_ORIGIN: origin }).portal).toBe("all");
+    });
+
+    it.each([
+      "https://cicek.example",
+      "https://dev.cicek.example",
+      "https://203.0.113.7",
+      "https://localhost.example.com",
+      "https://evil.localhost:3000",
+    ])("rejects %s without echoing it", (origin) => {
+      const message = problemsOf({ ...development, APP_ORIGIN: origin });
+      expect(message).toContain("PORTAL=all requires a loopback APP_ORIGIN");
+      expect(message).not.toContain(origin);
+    });
+
+    it("leaves the single-portal modes unrestricted by this rule", () => {
+      for (const portal of ["customer", "seller", "admin"]) {
+        expect(
+          parseServerConfig({ ...development, PORTAL: portal, APP_ORIGIN: "https://dev.cicek.example" })
+            .portal,
+        ).toBe(portal);
+      }
+    });
+
+    it("is not a general override: production still rejects all, loopback or not", () => {
+      expect(problemsOf({ ...development, CICEK_ENVIRONMENT: "production" })).toContain(
+        "PORTAL=all is permitted only",
+      );
+      expect(
+        problemsOf({ ...development, CICEK_ENVIRONMENT: undefined, APP_ORIGIN: "https://cicek.example" }),
+      ).toContain("PORTAL=all is permitted only");
+    });
   });
 
   it.each([undefined, "", "nope", "ftp://api:21", "file:///etc/passwd", "javascript:alert(1)"])(

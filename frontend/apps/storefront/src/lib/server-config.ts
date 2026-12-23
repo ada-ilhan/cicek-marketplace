@@ -125,6 +125,15 @@ export function parseServerConfig(env: Environment): ServerConfig {
   const appOrigin = origin("APP_ORIGIN", env.APP_ORIGIN);
   if (env.APP_ORIGIN === undefined) problems.push("APP_ORIGIN (required)");
 
+  // "all" serves every portal (including administration) from one origin: it is a local development convenience only, so
+  // the browser-facing origin must also be a loopback host, whatever the scheme. This is configuration hygiene, not
+  // network protection: what can reach the port is a deployment concern (bind to loopback, no published port).
+  if (portal === "all" && environment === "development" && appOrigin && !isLoopbackOrigin(appOrigin)) {
+    problems.push(
+      "PORTAL=all requires a loopback APP_ORIGIN (localhost, 127.0.0.0/8 or [::1]), even over https",
+    );
+  }
+
   const rawSecure = env.COOKIE_SECURE;
   if (rawSecure !== undefined && rawSecure !== "true" && rawSecure !== "false") {
     problems.push("COOKIE_SECURE (true or false)");
