@@ -33,6 +33,8 @@ describe("upstreamHeaders", () => {
     Object.assign(process.env, {
       API_BASE_URL: "http://api.invalid",
       APP_ORIGIN: "http://localhost:3000",
+      PORTAL: "all",
+      CICEK_ENVIRONMENT: "development",
       TRUSTED_PROXY_HOPS: "1",
     });
   });
