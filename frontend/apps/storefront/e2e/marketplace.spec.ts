@@ -147,7 +147,7 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await customer.getByLabel(label("City"), { exact: true }).fill("Baku");
   await customer.getByLabel(label("Delivery date")).fill(tomorrow());
   // The access token runs out just before ordering: the order is sent again after the renewal, and placed once.
-  await customer.context().clearCookies({ name: "cicek_at" });
+  await customer.context().clearCookies({ name: "cicek_all_at" });
   const renewed = customer.waitForResponse(
     (r) => r.url().endsWith("/api/auth/refresh") && r.status() === 204,
   );

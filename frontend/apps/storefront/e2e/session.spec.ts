@@ -20,9 +20,9 @@ async function register(page: Page): Promise<string> {
 }
 
 /** What the browser does when the access token's lifetime is over: the cookie is simply gone. */
-const expireAccessToken = (context: BrowserContext) => context.clearCookies({ name: "cicek_at" });
+const expireAccessToken = (context: BrowserContext) => context.clearCookies({ name: "cicek_all_at" });
 
-const sessionCookie = async (context: BrowserContext, name: "cicek_at" | "cicek_rt") =>
+const sessionCookie = async (context: BrowserContext, name: "cicek_all_at" | "cicek_all_rt") =>
   (await context.cookies()).find((cookie) => cookie.name === name);
 
 /** Counts renewal calls, and those that really rotated the tokens (only a rotation sets cookies). */
@@ -66,7 +66,7 @@ test("the requests of one page share one renewal and the user stays signed in", 
   await reloadSeller(page);
 
   await expect.poll(() => renewals.rotations).toBe(1);
-  expect(await sessionCookie(context, "cicek_rt")).toBeDefined();
+  expect(await sessionCookie(context, "cicek_all_rt")).toBeDefined();
   await expect(page).toHaveURL(/\/seller$/);
 });
 
@@ -134,13 +134,13 @@ test("one browser's renewal does not touch another browser's session", async ({ 
   const other = await otherContext.newPage();
   await other.context().addCookies((await context.cookies()).filter((c) => c.name === "cicek_locale"));
   const otherEmail = await register(other);
-  const before = (await sessionCookie(otherContext, "cicek_rt"))!.value;
+  const before = (await sessionCookie(otherContext, "cicek_all_rt"))!.value;
 
   await expireAccessToken(context);
   await openSeller(page);
   await page.goto("/account");
 
-  expect((await sessionCookie(otherContext, "cicek_rt"))!.value).toBe(before);
+  expect((await sessionCookie(otherContext, "cicek_all_rt"))!.value).toBe(before);
   await other.goto("/account");
   await expect(other.getByText(otherEmail)).toBeVisible();
   await otherContext.close();
@@ -148,11 +148,11 @@ test("one browser's renewal does not touch another browser's session", async ({ 
 
 test("replaying a consumed refresh token ends that whole session", async ({ page, context }) => {
   const email = await register(page);
-  const consumed = (await sessionCookie(context, "cicek_rt"))!;
+  const consumed = (await sessionCookie(context, "cicek_all_rt"))!;
   await expireAccessToken(context);
   await page.goto("/account");
   await expect(page.getByText(email)).toBeVisible();
-  const current = (await sessionCookie(context, "cicek_rt"))!;
+  const current = (await sessionCookie(context, "cicek_all_rt"))!;
   expect(current.value).not.toBe(consumed.value);
 
   await context.addCookies([consumed]);
@@ -194,8 +194,8 @@ test("signing out while another tab is renewing leaves the browser signed out", 
 
   expect(order).toEqual(["renewal released", "sign-out sent"]);
   await expect.poll(() => renewalAnswered).toBe(true);
-  expect(await sessionCookie(context, "cicek_rt")).toBeUndefined();
-  expect(await sessionCookie(context, "cicek_at")).toBeUndefined();
+  expect(await sessionCookie(context, "cicek_all_rt")).toBeUndefined();
+  expect(await sessionCookie(context, "cicek_all_at")).toBeUndefined();
   await other.goto("/account");
   await expect(other).toHaveURL(/\/login/);
 });
@@ -210,8 +210,8 @@ test("a sign-out the server could not confirm still ends the session here, and s
   await context.route("**/api/auth/logout", async (route) => {
     // What the real route does on this answer: the session cookies are removed, then the problem is returned.
     // Only the session cookies: clearing the language cookie too would switch the page to the market default language.
-    await context.clearCookies({ name: "cicek_at" });
-    await context.clearCookies({ name: "cicek_rt" });
+    await context.clearCookies({ name: "cicek_all_at" });
+    await context.clearCookies({ name: "cicek_all_rt" });
     await route.fulfill({
       status: 503,
       contentType: "application/problem+json",
@@ -243,7 +243,7 @@ test("a sign-out that never reached the BFF keeps the user signed in and says so
   await expect(page.getByText("you are still signed in", { exact: false })).toBeVisible();
   await expect(page).toHaveURL(/\/account$/);
   await expect(page.getByText(email)).toBeVisible();
-  expect(await sessionCookie(context, "cicek_rt")).toBeDefined();
+  expect(await sessionCookie(context, "cicek_all_rt")).toBeDefined();
 });
 
 test("reloading the page while it is renewing does not sign the user out", async ({ page, context }) => {
@@ -307,11 +307,11 @@ test("one browser served by two storefront processes stays signed in", async ({ 
   });
 
   for (let round = 1; round <= 2; round++) {
-    const before = (await sessionCookie(context, "cicek_rt"))!.value;
+    const before = (await sessionCookie(context, "cicek_all_rt"))!.value;
     await expireAccessToken(context);
     await reloadSeller(page);
     expect(rotations).toBe(round);
-    expect((await sessionCookie(context, "cicek_rt"))!.value).not.toBe(before);
+    expect((await sessionCookie(context, "cicek_all_rt"))!.value).not.toBe(before);
   }
 
   expect(servedBy.size).toBe(2);

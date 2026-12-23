@@ -14,12 +14,16 @@ test("register, view account, sign out", async ({ page, context }) => {
   await expect(page).toHaveURL(/\/account$/);
   await expect(page.getByText(email)).toBeVisible();
 
+  // The stack runs the all-in-one development portal, so its cookies are cicek_all_at / cicek_all_rt (never the pre-portal names).
   const session = (await context.cookies()).filter(
-    (c) => c.name.endsWith("cicek_at") || c.name.endsWith("cicek_rt"),
+    (c) => c.name === "cicek_all_at" || c.name === "cicek_all_rt",
   );
   expect(session).toHaveLength(2);
+  expect(
+    (await context.cookies()).filter((c) => c.name === "cicek_at" || c.name === "cicek_rt"),
+  ).toHaveLength(0);
   expect(session.every((c) => c.httpOnly && c.sameSite === "Lax")).toBe(true);
-  expect(await page.evaluate(() => document.cookie)).not.toContain("cicek_at");
+  expect(await page.evaluate(() => document.cookie)).not.toContain("cicek_all_at");
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/$/);
