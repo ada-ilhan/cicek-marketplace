@@ -1,4 +1,4 @@
-import { portalHome } from "@/lib/portal-policy";
+import { decideRoute, portalHome } from "@/lib/portal-policy";
 import { safeRedirectPath } from "@/lib/security";
 import type { Portal, SinglePortal } from "@/lib/server-config";
 
@@ -43,8 +43,9 @@ export function portalNavigation(config: {
 
   return {
     home: portalHome(portal),
-    customerPages: portal === "customer" || portal === "all",
-    registration: portal !== "admin",
+    // Derived from the route policy itself, so the navigation can never offer a page the portal does not serve.
+    customerPages: decideRoute(portal, "GET", "/products").kind === "allow",
+    registration: decideRoute(portal, "GET", "/register").kind === "allow",
     // The seller and administrator portals never link to each other; only the customer site links outward to both.
     sellerHref: portal === "admin" ? null : single("seller", "/seller"),
     adminHref: portal === "seller" ? null : single("admin", "/admin"),

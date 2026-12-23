@@ -24,7 +24,7 @@ export interface ServerConfig {
   readonly appOrigin: string;
   readonly cookieSecure: boolean;
   readonly trustedProxyHops: number;
-  /** Configured origins of the portals, for later cross-portal navigation. Never derived from request headers. */
+  /** Configured origins of the portals, for cross-portal navigation (portal-navigation.ts). Never derived from request headers. */
   readonly portalOrigins: Readonly<Partial<Record<SinglePortal, string>>>;
 }
 

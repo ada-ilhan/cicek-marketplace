@@ -43,6 +43,19 @@ function expectNotFound(render: () => unknown): void {
   ).toMatch(/NOT_FOUND|;404/);
 }
 
+/** Async variant for server components: the rejection must be the not-found signal, not any other failure. */
+async function expectNotFoundAsync(render: () => Promise<unknown>): Promise<void> {
+  let thrown: unknown;
+  try {
+    await render();
+  } catch (error) {
+    thrown = error;
+  }
+  expect(
+    `${(thrown as Error | undefined)?.message} ${(thrown as { digest?: string } | undefined)?.digest}`,
+  ).toMatch(/NOT_FOUND|;404/);
+}
+
 describe("requirePortal (page layouts)", () => {
   it.each([
     ["customer", "customer", true],
@@ -89,14 +102,14 @@ describe("every page family guards itself", () => {
     for (const portal of ["seller", "admin"] as const) {
       await guardFor(portal);
       const { default: HomePage } = await import("@/app/page");
-      await expect(HomePage(), portal).rejects.toThrow();
+      await expectNotFoundAsync(() => HomePage());
     }
   });
 
   it("the register page is not rendered for the administrator portal", async () => {
     await guardFor("admin");
     const { default: RegisterPage } = await import("@/app/register/page");
-    await expect(RegisterPage()).rejects.toThrow();
+    await expectNotFoundAsync(() => RegisterPage());
   });
 });
 

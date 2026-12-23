@@ -174,7 +174,7 @@ if (!process.env.E2E_BASE_URL) {
   // Measured boundary of the fail-closed behaviour (Next 16.4.6, `next start`): every application page and route
   // handler fails, including the authentication, BFF and media endpoints and the proxy's anonymous redirect. Static
   // framework assets (public bundles, no application code) are the one thing measured to answer; that is recorded
-  // here on purpose, and isolating it is M2/M5 work, not claimed as done. Not measured: /_next/image, public files.
+  // here on purpose, and isolating it is a later (M5) decision, not claimed as done. Not measured: /_next/image, public files.
   test("an invalid configuration fails pages, auth, BFF, media and proxy paths; only static assets answer", async () => {
     test.setTimeout(120_000);
     const json = { "content-type": "application/json", origin: "http://localhost:3000" };
@@ -467,7 +467,7 @@ if (!process.env.E2E_BASE_URL) {
   // Measured boundary of the shared build (Next 16.4.6, `next start`): framework resources under /_next/ are not subject to
   // the proxy. The static chunks are one build shared by all portals, so a seller or customer deployment still serves the
   // administrator screens' client code as public, secret-free bundles. That is recorded here, not hidden; strict isolation
-  // needs separate builds (an owner decision, M5/M6). Server-side data stays behind the API's authorization.
+  // needs separate builds (an optional M5 architecture decision). Server-side data stays behind the API's authorization.
   test("framework resources under /_next/ stay reachable in every portal, without secrets, and /_next/image fetches nothing", async () => {
     test.setTimeout(120_000);
     await withCountingApi("customer", async (server, api) => {
