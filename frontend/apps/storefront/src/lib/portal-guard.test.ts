@@ -72,6 +72,14 @@ describe("every page family guards itself", () => {
     }
   });
 
+  it("the customer home page is not rendered for the seller or administrator portal", async () => {
+    for (const portal of ["seller", "admin"] as const) {
+      await guardFor(portal);
+      const { default: HomePage } = await import("@/app/page");
+      await expect(HomePage(), portal).rejects.toThrow();
+    }
+  });
+
   it("the register page is not rendered for the administrator portal", async () => {
     await guardFor("admin");
     const { default: RegisterPage } = await import("@/app/register/page");

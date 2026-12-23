@@ -17,6 +17,9 @@ export function isSameOriginRequest(method: string, headers: Headers, appOrigin:
 
 const SEGMENT = /^[A-Za-z0-9._~-]+$/;
 
+/** A canonical GUID in either letter case (the form every id in the API and the media route uses). */
+export const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** One plain path segment: unreserved characters only, and never a dot segment. */
 export function isPlainPathSegment(segment: string): boolean {
   return segment !== "." && segment !== ".." && SEGMENT.test(segment);

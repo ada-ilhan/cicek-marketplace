@@ -33,14 +33,7 @@ describe("crossPortalHref", () => {
     "/%2fevil.example",
     "/seller\nx",
   ])("never builds a link from the unsafe path %j", (path) => {
-    const href = crossPortalHref(origins, "seller", path);
-    if (href !== null) {
-      // Whatever is accepted stays on the configured origin and carries no credentials, query or fragment.
-      const url = new URL(href);
-      expect(url.origin).toBe(origins.seller);
-      expect(url.username + url.password + url.search + url.hash).toBe("");
-    }
-    expect(href).toBeNull();
+    expect(crossPortalHref(origins, "seller", path)).toBeNull();
   });
 });
 

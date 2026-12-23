@@ -282,16 +282,15 @@ describe("BFF allow-list (method and path)", () => {
     }
   });
 
-  it("covers the operations the application's screens use, and no other method of the same path", () => {
-    const allMethods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"];
-    for (const [method, path] of operations) {
-      const grantedToSomeone = allMethods.filter((candidate) =>
-        portals.some((portal) => isBffOperationAllowed(portal, candidate, segmentsOf(path))),
+  it("grants each path exactly the methods listed for it, to the portals listed for it, and nothing else", () => {
+    const everyMethod = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"];
+    const listed = new Map<string, Set<string>>();
+    for (const [method, path] of operations) listed.set(path, (listed.get(path) ?? new Set()).add(method));
+    for (const [path, methods] of listed) {
+      const granted = everyMethod.filter((method) =>
+        portals.some((portal) => isBffOperationAllowed(portal, method, segmentsOf(path))),
       );
-      // Every listed (method, path) is granted, and PATCH, HEAD, OPTIONS and TRACE never are.
-      expect(grantedToSomeone).toContain(method);
-      for (const forbidden of ["PATCH", "HEAD", "OPTIONS", "TRACE"])
-        expect(grantedToSomeone).not.toContain(forbidden);
+      expect(new Set(granted), path).toEqual(methods);
     }
   });
 

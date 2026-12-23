@@ -1,9 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clientAddressHeaders } from "@/lib/client-address";
 import { foreignRouteResponse } from "@/lib/portal-guard";
+import { GUID } from "@/lib/security";
 import { serverConfig } from "@/lib/server-config";
-
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Public delivery of uploaded images. The browser asks for /media/{id}; this route streams the bytes from the API

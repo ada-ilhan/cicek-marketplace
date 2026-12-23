@@ -207,9 +207,13 @@ describe("portal boundary in the proxy", () => {
 
   it("fails closed when the configuration is invalid", async () => {
     vi.resetModules();
+    vi.stubEnv("API_BASE_URL", "http://api.invalid");
+    vi.stubEnv("APP_ORIGIN", "http://localhost:3000");
+    vi.stubEnv("CICEK_ENVIRONMENT", "development");
+    vi.stubEnv("COOKIE_SECURE", "false");
     vi.stubEnv("PORTAL", "");
     const { proxy } = await import("./proxy");
-    expect(() => proxy(request("/admin"))).toThrow();
+    expect(() => proxy(request("/admin"))).toThrow(/PORTAL \(required/);
   });
 
   it("matches everything except Next.js's own /_next/ resources", async () => {

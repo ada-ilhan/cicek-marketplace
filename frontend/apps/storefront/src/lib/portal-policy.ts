@@ -1,4 +1,4 @@
-import { isPlainPathSegment, isWellFormedApiPath } from "@/lib/security";
+import { GUID, isPlainPathSegment, isWellFormedApiPath } from "@/lib/security";
 import type { Portal, SinglePortal } from "@/lib/server-config";
 
 /**
@@ -18,7 +18,6 @@ const EVERY_PORTAL: readonly SinglePortal[] = ["customer", "seller", "admin"];
 
 /** ":guid" is a canonical GUID, ":key" one plain segment (an order number or slug); anything else is a literal. */
 type Token = string;
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function matches(pattern: readonly Token[], segments: readonly string[]): boolean {
   if (pattern.length !== segments.length) return false;
@@ -167,7 +166,10 @@ const SESSION_OPERATIONS: readonly OperationRule[] = [
   operation(EVERY_PORTAL, "POST", "/api/auth/logout"),
 ];
 
-/** Uploaded images are public catalog content shared by every portal (a seller previews, an administrator reviews). */
+/**
+ * Uploaded images are public catalog content shared by every portal (a seller previews, an administrator reviews). GET only:
+ * HEAD is refused on purpose, like every other non-page operation, because nothing in the application issues it.
+ */
 const MEDIA_OPERATIONS: readonly OperationRule[] = [operation(EVERY_PORTAL, "GET", "/media/:guid")];
 
 function allowed(
