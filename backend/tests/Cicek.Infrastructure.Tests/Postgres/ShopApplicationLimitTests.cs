@@ -99,6 +99,13 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
             .Where(s => s.Id == shopId).Select(s => s.Status).SingleAsync(Ct);
     }
 
+    private static async Task<int> AuditCountAsync(ServiceProvider services, Guid shopId, string action)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().AuditEntries.AsNoTracking()
+            .CountAsync(a => a.EntityId == shopId.ToString() && a.Action == action, Ct);
+    }
+
     private static async Task<int> ShopCountAsync(ServiceProvider services, Guid user)
     {
         await using var scope = services.CreateAsyncScope();
@@ -333,6 +340,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
         Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, refused.Error!.Code);
         Assert.Equal(ShopStatus.Suspended, await StatusAsync(services, suspended));
         Assert.Equal(ShopStatus.PendingApproval, await StatusAsync(services, pending));
+        Assert.Equal(0, await AuditCountAsync(services, suspended, "shop.reinstate")); // the refused change is not audited either
         Assert.Equal(2, (await SubmissionsAsync(services, user)).Count);
     }
 
@@ -529,6 +537,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
         Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, loser.Error!.Code);
         Assert.Equal(ShopStatus.Suspended, await StatusAsync(services, suspended));
+        Assert.Equal(0, await AuditCountAsync(services, suspended, "shop.reinstate"));
         Assert.Equal(2, (await SubmissionsAsync(services, user)).Count); // the original application and the racing winner; Reinstate wrote none
     }
 
@@ -555,6 +564,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
         Assert.Equal(ShopApplicationErrors.ReinstateConflictCode, loser.Error!.Code);
         Assert.Equal(ShopStatus.Suspended, await StatusAsync(services, shop));
+        Assert.Equal(0, await AuditCountAsync(services, shop, "shop.reinstate"));
     }
     [Fact]
     public async Task Another_applicant_is_not_blocked_by_a_held_applicant_lock()
