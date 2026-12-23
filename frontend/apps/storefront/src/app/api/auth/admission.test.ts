@@ -88,6 +88,7 @@ async function load(portal: Portal) {
     login: (await import("@/app/api/auth/login/route")).POST,
     register: (await import("@/app/api/auth/register/route")).POST,
     refresh: (await import("@/app/api/auth/refresh/route")).POST,
+    logout: (await import("@/app/api/auth/logout/route")).POST,
     bff: await import("@/app/api/bff/[...path]/route"),
   };
 }
@@ -485,5 +486,171 @@ describe("BFF /v1/me admission", () => {
     });
     const response = await bff.GET(request, { params: Promise.resolve({ path: ["v1", "categories"] }) });
     expect(response.status).toBe(404); // the fake API's answer, passed through as it is
+  });
+});
+
+const PORTAL_SESSIONS = {
+  customer: "cicek_customer_at=customer-at; cicek_customer_rt=customer-rt",
+  seller: "cicek_seller_at=seller-at; cicek_seller_rt=seller-rt",
+  admin: "cicek_admin_at=admin-at; cicek_admin_rt=admin-rt",
+} as const;
+const SINGLE_PORTALS = ["customer", "seller", "admin"] as const;
+const pairOf = (portal: Portal) => [`cicek_${portal}_at`, `cicek_${portal}_rt`];
+
+describe("independent portal sessions", () => {
+  it.each(SINGLE_PORTALS)(
+    "the BFF of the %s portal sends no bearer token for another portal's or a legacy cookie",
+    async (portal) => {
+      const { bff } = await load(portal);
+      const foreign = SINGLE_PORTALS.filter((other) => other !== portal)
+        .map((other) => PORTAL_SESSIONS[other])
+        .join("; ");
+      const request = new NextRequest(`${ORIGIN}/api/bff/v1/me`, {
+        method: "GET",
+        headers: {
+          origin: ORIGIN,
+          cookie: `${foreign}; cicek_at=legacy-at; cicek_rt=legacy-rt; cicek_all_at=all-at`,
+        },
+      });
+
+      await bff.GET(request, { params: Promise.resolve({ path: ["v1", "me"] }) });
+
+      expect(calls.map((call) => call.path)).toEqual(["/api/v1/me"]);
+      expect(calls[0]!.authorization).toBeNull();
+    },
+  );
+
+  it.each(SINGLE_PORTALS)(
+    "sign-out of the %s portal with only foreign and legacy cookies revokes nothing and touches no foreign cookie",
+    async (portal) => {
+      const { logout } = await load(portal);
+      const foreign = SINGLE_PORTALS.filter((other) => other !== portal)
+        .map((other) => PORTAL_SESSIONS[other])
+        .join("; ");
+
+      const response = await logout(post("/api/auth/logout", { cookie: `${foreign}; cicek_rt=legacy-rt` }));
+
+      expect(response.status).toBe(204);
+      expect(calls).toEqual([]);
+      const names = setCookieNames(response);
+      expect(names).toEqual(expect.arrayContaining(pairOf(portal)));
+      for (const other of SINGLE_PORTALS.filter((name) => name !== portal)) {
+        for (const name of pairOf(other)) expect(names).not.toContain(name);
+      }
+    },
+  );
+
+  it.each(SINGLE_PORTALS)(
+    "sign-out of the %s portal revokes only its own family and clears only its own pair",
+    async (portal) => {
+      const { logout } = await load(portal);
+      const everything = SINGLE_PORTALS.map((name) => PORTAL_SESSIONS[name]).join("; ");
+
+      const response = await logout(post("/api/auth/logout", { cookie: everything }));
+
+      expect(response.status).toBe(204);
+      expect(logoutCalls().map((call) => call.body)).toEqual([{ refreshToken: `${portal}-rt` }]);
+      const names = setCookieNames(response);
+      expect(names).toEqual(expect.arrayContaining(pairOf(portal)));
+      for (const other of SINGLE_PORTALS.filter((name) => name !== portal)) {
+        for (const name of pairOf(other)) expect(names).not.toContain(name);
+      }
+    },
+  );
+
+  it.each(SINGLE_PORTALS)(
+    "a refresh in the %s portal never reads or changes another portal's session",
+    async (portal) => {
+      const { refresh } = await load(portal);
+      const others = SINGLE_PORTALS.filter((other) => other !== portal)
+        .map((other) => PORTAL_SESSIONS[other])
+        .join("; ");
+
+      const response = await refresh(post("/api/auth/refresh", { cookie: others }));
+
+      expect(response.status).toBe(401);
+      expect(calls).toEqual([]);
+      expect(setCookieNames(response).sort()).toEqual(pairOf(portal).sort());
+    },
+  );
+});
+
+describe("refresh admission in every portal", () => {
+  // Identities that stopped qualifying after sign-in, per portal.
+  const refused: [(typeof SINGLE_PORTALS)[number], Roles][] = [
+    ["customer", ["Customer", "Administrator"]],
+    ["seller", ["FloristOwner", "Support"]],
+    ["admin", ["Customer"]],
+    ["admin", ["Finance"]],
+    ["admin", []],
+  ];
+
+  it.each(refused)(
+    "%s portal, /me shortcut, roles %j: the session ends and the presented token is revoked",
+    async (portal, roles) => {
+      meRoles = roles;
+      const { refresh } = await load(portal);
+
+      const response = await refresh(
+        post("/api/auth/refresh", { cookie: `${PORTAL_SESSIONS[portal]}; ${PORTAL_SESSIONS.customer}` }),
+      );
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: "session.signed_out" });
+      expect(setCookieNames(response).sort()).toEqual(pairOf(portal).sort());
+      expect(calls.map((call) => call.path)).toEqual(["/api/v1/me", "/api/v1/auth/logout"]);
+      expect(logoutCalls()[0]!.body).toEqual({ refreshToken: `${portal}-rt` });
+    },
+  );
+
+  it.each(refused)(
+    "%s portal, rotation, roles %j: the new successor is revoked and the cookies are cleared",
+    async (portal, roles) => {
+      meStatus = 401;
+      sessionRoles = roles;
+      const { refresh } = await load(portal);
+
+      const response = await refresh(post("/api/auth/refresh", { cookie: PORTAL_SESSIONS[portal] }));
+
+      expect(response.status).toBe(401);
+      expect(setCookieNames(response).sort()).toEqual(pairOf(portal).sort());
+      expect(calls.map((call) => call.path)).toEqual([
+        "/api/v1/me",
+        "/api/v1/auth/refresh",
+        "/api/v1/auth/logout",
+      ]);
+      expect(logoutCalls()[0]!.body).toEqual({ refreshToken: NEW_REFRESH });
+    },
+  );
+
+  it("when revoking the denied session fails, retries once with the same token, logs once, and still ends the session", async () => {
+    meRoles = ["Administrator"];
+    logoutBehaviour = "status-500";
+    const { refresh } = await load("customer");
+
+    const response = await refresh(post("/api/auth/refresh", { cookie: PORTAL_SESSIONS.customer }));
+
+    expect(response.status).toBe(401);
+    expect(logoutCalls().map((call) => call.body)).toEqual([
+      { refreshToken: "customer-rt" },
+      { refreshToken: "customer-rt" },
+    ]);
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("customer-rt");
+  });
+
+  it("does not block other BFF operations between refreshes: only /v1/me and the next renewal enforce admission", async () => {
+    const { bff } = await load("customer");
+    meRoles = ["Administrator"]; // the role was added after sign-in
+    const request = new NextRequest(`${ORIGIN}/api/bff/v1/categories`, {
+      method: "GET",
+      headers: { origin: ORIGIN, cookie: PORTAL_SESSIONS.customer },
+    });
+
+    const response = await bff.GET(request, { params: Promise.resolve({ path: ["v1", "categories"] }) });
+
+    // The fake API answers 404 for it; what matters is that the BFF passed the request through (the API still authorizes it).
+    expect(response.status).toBe(404);
+    expect(calls.map((call) => call.path)).toEqual(["/api/v1/categories"]);
   });
 });

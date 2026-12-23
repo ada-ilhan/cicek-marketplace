@@ -228,9 +228,10 @@ if (!process.env.E2E_BASE_URL) {
   // allow-list and the shared framework resources. Strict isolation of the shared build's static bundles is NOT claimed.
   // Session cookies are named per portal (cicek_<portal>_at / _rt); a cookie of another portal or a legacy one grants nothing.
   const SESSIONS = {
-    customer: "cicek_customer_rt=current; cicek_customer_at=token",
-    seller: "cicek_seller_rt=current; cicek_seller_at=token",
-    admin: "cicek_admin_rt=current; cicek_admin_at=token",
+    // Distinct token values per portal, so a test can tell whose session a request or a revocation carried.
+    customer: "cicek_customer_rt=customer-rt; cicek_customer_at=customer-at",
+    seller: "cicek_seller_rt=seller-rt; cicek_seller_at=seller-at",
+    admin: "cicek_admin_rt=admin-rt; cicek_admin_at=admin-at",
   } as const;
   // What the stand-in API reports as the signed-in user, so the BFF's /v1/me admission check sees an identity the portal admits.
   const ROLES = { customer: ["Customer"], seller: ["Customer"], admin: ["Administrator"] } as const;
@@ -258,19 +259,37 @@ if (!process.env.E2E_BASE_URL) {
     },
   } as const;
 
+  interface StandInApi {
+    requests: string[];
+    /** Every request the stand-in saw, with the bearer token and the body it carried. */
+    calls: { url: string; authorization: string | null; body: string }[];
+    /** The roles the stand-in reports for the user in its login answer. */
+    loginRoles: { current: readonly string[] };
+    url: string;
+  }
+
   async function withCountingApi(
     portal: keyof typeof portalEnvironment,
     check: (
       server: Parameters<Parameters<typeof withServer>[1]>[0],
-      api: { requests: string[]; url: string },
+      api: StandInApi,
       headers: Record<string, string>,
     ) => Promise<void>,
-    loginRoles: readonly string[] = ROLES[portal],
   ) {
     const requests: string[] = [];
+    const calls: StandInApi["calls"] = [];
+    const loginRoles = { current: ROLES[portal] as readonly string[] };
     const api = createHttpServer((incoming, outgoing) => {
       requests.push(`${incoming.method} ${incoming.url}`);
-      if (incoming.url === "/api/v1/auth/logout") return void outgoing.writeHead(204).end();
+      const call = {
+        url: incoming.url ?? "",
+        authorization: incoming.headers.authorization ?? null,
+        body: "",
+      };
+      calls.push(call);
+      incoming.on("data", (chunk: Buffer) => (call.body += chunk.toString()));
+      if (incoming.url === "/api/v1/auth/logout")
+        return void incoming.on("end", () => outgoing.writeHead(204).end());
       if (incoming.url === "/api/v1/auth/login") {
         const expires = new Date(Date.now() + 600_000).toISOString();
         return void outgoing.writeHead(200, { "content-type": "application/json" }).end(
@@ -279,7 +298,7 @@ if (!process.env.E2E_BASE_URL) {
             accessTokenExpiresAt: expires,
             refreshToken: "zzrefresh",
             refreshTokenExpiresAt: expires,
-            user: { id: "u", email: "u@example.test", roles: loginRoles, permissions: [] },
+            user: { id: "u", email: "u@example.test", roles: loginRoles.current, permissions: [] },
           }),
         );
       }
@@ -303,7 +322,7 @@ if (!process.env.E2E_BASE_URL) {
         (server) =>
           check(
             server,
-            { requests, url: `http://127.0.0.1:${apiPort}` },
+            { requests, calls, loginRoles, url: `http://127.0.0.1:${apiPort}` },
             { origin: environment.APP_ORIGIN, "content-type": "application/json" },
           ),
       );
@@ -507,44 +526,64 @@ if (!process.env.E2E_BASE_URL) {
   // ---- Portal admission and session cookies (M3) in the real, built server ----------------------------------------------
   // Which identity each portal admits is decided from the roles in the API's own answer; the stand-in API answers the login
   // with the roles under test. A refused identity gets no cookie and its new session is revoked (the stand-in records it).
-  const admissionCases = [
-    ["customer", ["Customer"], true],
-    ["customer", ["Administrator"], false],
-    ["customer", ["Support"], false],
-    ["seller", ["FloristOwner"], true],
-    ["seller", ["Finance"], false],
-    ["admin", ["Administrator"], true],
-    ["admin", ["Support"], true],
-    ["admin", ["Customer"], false],
-    ["admin", ["Finance"], false],
-  ] as const;
-  for (const [portal, roles, admitted] of admissionCases) {
-    test(`the ${portal} portal ${admitted ? "signs in" : "refuses"} roles ${roles.join("+")}`, async () => {
+  const admissionCases = {
+    customer: [
+      [["Customer"], true],
+      [["Administrator"], false],
+      [["Support"], false],
+    ],
+    seller: [
+      [["FloristOwner"], true],
+      [["Finance"], false],
+    ],
+    admin: [
+      [["Administrator"], true],
+      [["Support"], true],
+      [["Customer"], false],
+      [["Finance"], false],
+    ],
+  } as const;
+  for (const portal of ["customer", "seller", "admin"] as const) {
+    test(`the ${portal} portal signs in the identities it admits and refuses the others`, async () => {
       test.setTimeout(120_000);
-      await withCountingApi(
-        portal,
-        async (server, api, json) => {
+      await withCountingApi(portal, async (server, api, json) => {
+        for (const [roles, admitted] of admissionCases[portal]) {
+          const label = `${portal} ${roles.join("+")}`;
+          api.requests.length = 0;
+          api.calls.length = 0;
+          api.loginRoles.current = roles;
           const response = await server.request("/api/auth/login", {
             method: "POST",
             headers: json,
             body: JSON.stringify({ email: "u@example.test", password: "Password-12345" }),
           });
-          expect(response.body).not.toContain("zzaccess");
-          expect(response.body).not.toContain("zzrefresh");
+          expect(response.body, label).not.toContain("zzaccess");
+          expect(response.body, label).not.toContain("zzrefresh");
           const names = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
           if (admitted) {
-            expect(response.status).toBe(200);
-            expect(names).toEqual(expect.arrayContaining([`cicek_${portal}_at`, `cicek_${portal}_rt`]));
-            expect(api.requests).toEqual(["POST /api/v1/auth/login"]);
+            expect(response.status, label).toBe(200);
+            // This portal's pair plus the four dead pre-portal names, and no cookie of any other portal.
+            expect([...names].sort(), label).toEqual(
+              [
+                `cicek_${portal}_at`,
+                `cicek_${portal}_rt`,
+                "cicek_at",
+                "cicek_rt",
+                "__Host-cicek_at",
+                "__Host-cicek_rt",
+              ].sort(),
+            );
+            expect(api.requests, label).toEqual(["POST /api/v1/auth/login"]);
           } else {
-            expect(response.status).toBe(401);
-            expect(names).toEqual([]);
-            expect(JSON.parse(response.body)).toMatchObject({ code: "auth.invalid_credentials" });
-            expect(api.requests).toEqual(["POST /api/v1/auth/login", "POST /api/v1/auth/logout"]);
+            expect(response.status, label).toBe(401);
+            expect(names, label).toEqual([]);
+            expect(JSON.parse(response.body), label).toMatchObject({ code: "auth.invalid_credentials" });
+            expect(api.requests, label).toEqual(["POST /api/v1/auth/login", "POST /api/v1/auth/logout"]);
+            // The session that was just created is the one revoked.
+            expect(JSON.parse(api.calls[1]!.body), label).toEqual({ refreshToken: "zzrefresh" });
           }
-        },
-        roles,
-      );
+        }
+      });
     });
   }
 
@@ -564,10 +603,12 @@ if (!process.env.E2E_BASE_URL) {
           expect(response.status, `${portal} ${cookie}`).toBe(307);
           expect(response.location).toContain("/login?next=");
         }
-        const bff = await server.request("/api/bff/v1/me", { headers: { cookie: foreign.join("; ") } });
-        // No cookie of this portal: the request reaches the API without a token (the stand-in answers; nothing is sent as a bearer).
-        expect(bff.status).toBeLessThan(500);
-        expect(api.requests.every((request) => !request.includes("auth/refresh"))).toBe(true);
+        // No cookie of this portal: the request must reach the API without any bearer token.
+        api.calls.length = 0;
+        const legacyAndForeign = [...foreign, "cicek_rt=legacy-rt; cicek_at=legacy-at"].join("; ");
+        await server.request("/api/bff/v1/me", { headers: { cookie: legacyAndForeign } });
+        expect(api.calls.map((call) => call.url)).toEqual(["/api/v1/me"]);
+        expect(api.calls.every((call) => call.authorization === null)).toBe(true);
       });
     }
   });
@@ -585,8 +626,10 @@ if (!process.env.E2E_BASE_URL) {
         expect.arrayContaining(["cicek_seller_at", "cicek_seller_rt", "cicek_rt", "cicek_at"]),
       );
       expect(names).not.toContain("cicek_admin_rt");
-      expect(names).not.toContain("cicek_customer_rt");
+      expect(names).not.toContain("cicek_admin_at");
       expect(api.requests).toEqual(["POST /api/v1/auth/logout"]);
+      // Only the seller's own session family is revoked; the administrator session in the same browser is not touched.
+      expect(JSON.parse(api.calls[0]!.body)).toEqual({ refreshToken: "seller-rt" });
     });
   });
 
