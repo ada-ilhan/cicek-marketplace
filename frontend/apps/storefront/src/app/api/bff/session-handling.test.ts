@@ -3,12 +3,14 @@ import { NextRequest } from "next/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let upstreamStatus = 200;
+let upstreamHeaders: Record<string, string> = {};
+let upstreamBody: Record<string, unknown> = {};
 let calls: string[] = [];
 
 async function fakeApi(target: Request | URL | string, init?: RequestInit): Promise<Response> {
   const request = target instanceof Request ? target : new Request(target, init);
   calls.push(new URL(request.url).pathname);
-  return Response.json({}, { status: upstreamStatus });
+  return Response.json(upstreamBody, { status: upstreamStatus, headers: upstreamHeaders });
 }
 
 // The portal allow-list admits GET only on reads and POST only on writes, so each method uses an operation it allows.
@@ -40,6 +42,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   upstreamStatus = 200;
+  upstreamHeaders = {};
+  upstreamBody = {};
   calls = [];
 });
 
@@ -83,4 +87,17 @@ describe("the data proxy and the session", () => {
       expect(calls).toEqual([operations.POST.upstream]);
     },
   );
+
+  it("forwards Retry-After and the problem code of a limit refusal, and no other upstream header", async () => {
+    upstreamStatus = 429;
+    upstreamHeaders = { "retry-after": "3600", "x-internal-detail": "must-not-leak" };
+    upstreamBody = { code: "shop.application_limit_reached", status: 429 };
+
+    const response = await call("POST", "cicek_all_at=current; cicek_all_rt=current");
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("3600");
+    expect(response.headers.get("x-internal-detail")).toBeNull();
+    expect(await response.json()).toMatchObject({ code: "shop.application_limit_reached" });
+  });
 });

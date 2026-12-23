@@ -39,6 +39,8 @@ public sealed class AppDbContext : IdentityDbContext<AppUser, AppRole, Guid>, IA
 
     public DbSet<ShopMember> ShopMembers => Set<ShopMember>();
 
+    public DbSet<ShopSubmission> ShopSubmissions => Set<ShopSubmission>();
+
     public DbSet<Category> Categories => Set<Category>();
 
     public DbSet<Product> Products => Set<Product>();

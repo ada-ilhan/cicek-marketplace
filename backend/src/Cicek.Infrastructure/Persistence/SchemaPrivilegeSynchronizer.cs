@@ -18,13 +18,13 @@ public sealed class SchemaAccessException(string code, string message) : Invalid
 /// </summary>
 /// <remarks>
 /// Policy: USAGE on the schema (never CREATE); SELECT on the EF Core history table; SELECT and INSERT only on the
-/// append-only audit and status-history tables; SELECT, INSERT, UPDATE and DELETE on every other table. Nothing else.
+/// append-only audit, status-history and shop-submission tables; SELECT, INSERT, UPDATE and DELETE on every other table. Nothing else.
 /// </remarks>
 public sealed partial class SchemaPrivilegeSynchronizer(AppDbContext db)
 {
     public const string HistoryTable = "__ef_migrations_history";
 
-    private static readonly FrozenSet<string> AppendOnlyTables = new[] { "aud_audit_entries", "ord_order_status_history" }.ToFrozenSet(StringComparer.Ordinal);
+    private static readonly FrozenSet<string> AppendOnlyTables = new[] { "aud_audit_entries", "ord_order_status_history", "shp_shop_submissions" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly string[] ReadWrite = ["DELETE", "INSERT", "SELECT", "UPDATE"];
     private static readonly string[] AppendOnly = ["INSERT", "SELECT"];

@@ -119,6 +119,7 @@ public sealed class ProductionSafetyTests
             // Valid baseline so the setting under test is the only reason to fail.
             builder.UseSetting("Auth:Jwt:SigningKey", new string('k', 40));
             builder.UseSetting("Database:Password", "x");
+            builder.UseSetting("ReverseProxy:KnownNetworks:0", "10.20.0.0/24");
             foreach (var (key, value) in overrides)
             {
                 builder.UseSetting(key, value);

@@ -155,7 +155,10 @@ public sealed class PostgresMarketplaceTests(PostgresTestDatabase database)
     [InlineData("UPDATE cicek.ord_order_status_history SET reason = 'tampered'")]
     [InlineData("DELETE FROM cicek.ord_order_status_history")]
     [InlineData("TRUNCATE cicek.ord_order_status_history")]
-    public async Task Audit_and_order_history_are_append_only_for_the_runtime_user(string sql)
+    [InlineData("UPDATE cicek.shp_shop_submissions SET submitted_at = now()")]
+    [InlineData("DELETE FROM cicek.shp_shop_submissions")]
+    [InlineData("TRUNCATE cicek.shp_shop_submissions")]
+    public async Task Audit_order_history_and_shop_submissions_are_append_only_for_the_runtime_user(string sql)
     {
         database.SkipIfUnavailable();
         await using var app = new NpgsqlConnection(database.RequiredSettings.AppConnectionString());

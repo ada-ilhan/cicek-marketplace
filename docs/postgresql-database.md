@@ -28,7 +28,7 @@ Runtime privileges are synchronized by the DbMigrator after every migration run 
 
 - `USAGE` on the schema `cicek`, never `CREATE`;
 - `SELECT` only on `__ef_migrations_history`;
-- `SELECT` and `INSERT` only on `aud_audit_entries` and `ord_order_status_history` (append-only, including no `TRUNCATE`);
+- `SELECT` and `INSERT` only on `aud_audit_entries`, `ord_order_status_history` and `shp_shop_submissions` (append-only, including no `TRUNCATE`; the last one is the shop application history behind the per-applicant limits. This protects against the runtime role only, not against the database owner. Deploy in order: migrate, then synchronise privileges. The migration's `Down` drops the table and destroys that history: it is not a recovery strategy);
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE` on every other table.
 
 No stored code (PL/pgSQL) is used; business rules live in the application and in `CHECK` constraints.
