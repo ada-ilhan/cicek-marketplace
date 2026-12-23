@@ -255,7 +255,7 @@ if (!process.env.E2E_BASE_URL) {
     portal: keyof typeof portalEnvironment,
     check: (
       server: Parameters<Parameters<typeof withServer>[1]>[0],
-      api: { requests: string[] },
+      api: { requests: string[]; url: string },
       headers: Record<string, string>,
     ) => Promise<void>,
   ) {
@@ -276,7 +276,11 @@ if (!process.env.E2E_BASE_URL) {
           API_BASE_URL: `http://127.0.0.1:${apiPort}`,
         },
         (server) =>
-          check(server, { requests }, { origin: environment.APP_ORIGIN, "content-type": "application/json" }),
+          check(
+            server,
+            { requests, url: `http://127.0.0.1:${apiPort}` },
+            { origin: environment.APP_ORIGIN, "content-type": "application/json" },
+          ),
       );
     } finally {
       await new Promise<void>((resolve) => api.close(() => resolve()));
@@ -476,6 +480,24 @@ if (!process.env.E2E_BASE_URL) {
         expect(response.body).not.toMatch(
           /Bearer\s+[A-Za-z0-9._-]{20,}|API_BASE_URL|COOKIE_SECURE|TRUSTED_PROXY_HOPS/,
         );
+      }
+      // Source maps are not shipped, and none is served for a chunk.
+      const everything = readdirSync(path.join(process.cwd(), ".next", "static"), { recursive: true }).map(
+        String,
+      );
+      expect(everything.filter((name) => name.endsWith(".map"))).toEqual([]);
+      expect((await server.request(`/_next/static/chunks/${assets[0]}.map`)).status).toBe(404);
+      // The private API address never reaches a public bundle, and no cookie value reaches a document or an RSC payload.
+      for (const asset of assets) {
+        expect((await server.request(`/_next/static/chunks/${asset}`)).body, asset).not.toContain(api.url);
+      }
+      const secrets = { cookie: "cicek_rt=zzrefreshsecret; cicek_at=zzaccesssecret" };
+      for (const headers of [secrets, { ...secrets, rsc: "1" }]) {
+        const document = await server.request("/login", { headers });
+        expect(document.status).toBe(200);
+        for (const forbidden of [api.url, "zzrefreshsecret", "zzaccesssecret", "API_BASE_URL"]) {
+          expect(document.body).not.toContain(forbidden);
+        }
       }
       const image = await server.request("/_next/image?url=%2Fnothing.png&w=64&q=75");
       expect(image.status).not.toBe(200);
