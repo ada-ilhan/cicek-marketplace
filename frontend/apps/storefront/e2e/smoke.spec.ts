@@ -145,7 +145,9 @@ if (!process.env.E2E_BASE_URL) {
   test("an invalid configuration fails pages, auth, BFF and media endpoints; only the proxy redirect and static assets answer", async () => {
     test.setTimeout(120_000);
     const json = { "content-type": "application/json", origin: "http://localhost:3000" };
-    await withServer(invalidConfigurations[0].configuration, async (server) => {
+    const missingPortal = invalidConfigurations.find((scenario) => scenario.name === "PORTAL is missing");
+    expect(missingPortal).toBeDefined();
+    await withServer(missingPortal?.configuration ?? {}, async (server) => {
       const failing: [string, RequestInit][] = [
         ["/", {}],
         ["/login", {}],
