@@ -13,6 +13,7 @@ interface Call {
   path: string;
   body: unknown;
   authorization: string | null;
+  correlation: string | null;
 }
 
 let calls: Call[] = [];
@@ -22,6 +23,7 @@ let meStatus = 200;
 let loginStatus = 200;
 let refreshStatus = 200;
 let logoutBehaviour: "ok" | "throw" | "status-500" = "ok";
+let logoutScript: number[] = []; // when not empty: one status per logout call, in order
 
 function sessionBody(roles: Roles) {
   const expires = new Date(Date.now() + 600_000).toISOString();
@@ -42,6 +44,7 @@ async function fakeApi(target: Request | URL | string, init?: RequestInit): Prom
     path,
     body: text ? (JSON.parse(text) as unknown) : undefined,
     authorization: request.headers.get("authorization"),
+    correlation: request.headers.get("x-correlation-id"),
   });
   if (path === "/api/v1/me") {
     if (meStatus !== 200) return Response.json({}, { status: meStatus });
@@ -49,6 +52,8 @@ async function fakeApi(target: Request | URL | string, init?: RequestInit): Prom
     return Response.json({ id: "u", email: "u@example.test", roles: meRoles, permissions: [] });
   }
   if (path === "/api/v1/auth/logout") {
+    const scripted = logoutScript.shift();
+    if (scripted !== undefined) return new Response(null, { status: scripted });
     if (logoutBehaviour === "throw") throw new Error(`network down (${text})`);
     return new Response(null, { status: logoutBehaviour === "ok" ? 204 : 500 });
   }
@@ -120,6 +125,7 @@ beforeEach(() => {
   loginStatus = 200;
   refreshStatus = 200;
   logoutBehaviour = "ok";
+  logoutScript = [];
   vi.stubGlobal("fetch", fakeApi);
   errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -242,6 +248,39 @@ describe("login admission", () => {
     expect(response.headers.getSetCookie()).toEqual([]);
     // Only the denied family is revoked, never the one in the request's cookies.
     expect(logoutCalls().map((call) => call.body)).toEqual([{ refreshToken: NEW_REFRESH }]);
+  });
+
+  it.each([
+    { name: "a failed first attempt followed by success", script: [500, 204], calls: 2, logged: 0 },
+    {
+      name: "an answer of 400 (nothing to revoke) is confirmed, no retry",
+      script: [400],
+      calls: 1,
+      logged: 0,
+    },
+    {
+      name: "an answer of 401 is not a confirmation, so it is retried",
+      script: [401, 401],
+      calls: 2,
+      logged: 1,
+    },
+  ])("revocation confirmation: $name", async ({ script, calls: expectedCalls, logged }) => {
+    sessionRoles = ["Administrator"];
+    logoutScript = [...script];
+    const { login } = await load("customer");
+
+    const response = await login(post("/api/auth/login", { body: CREDENTIALS }));
+
+    expect(response.status).toBe(401);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(logoutCalls()).toHaveLength(expectedCalls);
+    // Every attempt carries the same correlation id, the one a log line would name.
+    expect(new Set(logoutCalls().map((call) => call.correlation)).size).toBe(1);
+    expect(logoutCalls()[0]!.correlation).toBeTruthy();
+    expect(errorLog).toHaveBeenCalledTimes(logged);
+    if (logged > 0) {
+      expect(JSON.stringify(errorLog.mock.calls)).toContain(logoutCalls()[0]!.correlation!);
+    }
   });
 
   it.each(["throw", "status-500"] as const)(
@@ -542,6 +581,26 @@ describe("independent portal sessions", () => {
 
       expect(calls.map((call) => call.path)).toEqual(["/api/v1/me"]);
       expect(calls[0]!.authorization).toBeNull();
+    },
+  );
+
+  it.each(SINGLE_PORTALS)(
+    "the BFF of the %s portal sends its own bearer token, and only that one, next to foreign and legacy cookies",
+    async (portal) => {
+      const { bff } = await load(portal);
+      const everything = [
+        ...SINGLE_PORTALS.map((other) => PORTAL_SESSIONS[other]),
+        "cicek_at=legacy-at; cicek_rt=legacy-rt",
+      ];
+      const request = new NextRequest(`${ORIGIN}/api/bff/v1/me`, {
+        method: "GET",
+        headers: { origin: ORIGIN, cookie: everything.join("; ") },
+      });
+
+      await bff.GET(request, { params: Promise.resolve({ path: ["v1", "me"] }) });
+
+      expect(calls.map((call) => call.path)).toEqual(["/api/v1/me"]);
+      expect(calls[0]!.authorization).toBe(`Bearer ${portal}-at`);
     },
   );
 

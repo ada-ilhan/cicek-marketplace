@@ -215,10 +215,13 @@ public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
 
         await NewLogoutAsync(services, token).WaitAsync(Bound, Ct);
         Assert.Equal(RefreshSessionRevocationReason.LoggedOut, await ReasonOfAsync(services, token));
+        var revokedAt = await RevokedAtOfAsync(services, token);
+        Assert.NotNull(revokedAt);
 
         await NewLogoutAsync(services, token).WaitAsync(Bound, Ct); // the repeat after an answer that never arrived
 
         Assert.Equal(RefreshSessionRevocationReason.LoggedOut, await ReasonOfAsync(services, token)); // the first reason is kept
+        Assert.Equal(revokedAt, await RevokedAtOfAsync(services, token)); // and so is the first revocation time: nothing was rewritten
         Assert.Equal(1, await UsableSessionsAsync(services, user)); // only the other family is left
         Assert.True((await NewRefreshAsync(services, otherFamily)).IsSuccess);
         Assert.Equal(AuthErrors.InvalidRefreshToken, (await NewRefreshAsync(services, token)).Error);
@@ -233,15 +236,22 @@ public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
         var original = await SignInAsync(services, user);
         var head = (await NewRefreshAsync(services, original)).Value.RefreshToken; // original is consumed, head is current
 
+        var rotatedAt = await RevokedAtOfAsync(services, original);
+
         await NewLogoutAsync(services, original).WaitAsync(Bound, Ct); // presenting the consumed token still names the family
+        var headRevokedAt = await RevokedAtOfAsync(services, head);
+        Assert.NotNull(headRevokedAt);
         await NewLogoutAsync(services, original).WaitAsync(Bound, Ct);
         await NewLogoutAsync(services, head).WaitAsync(Bound, Ct);
+        Assert.Equal(headRevokedAt, await RevokedAtOfAsync(services, head)); // the repeats changed nothing
+        Assert.Equal(rotatedAt, await RevokedAtOfAsync(services, original));
 
         Assert.Equal(0, await UsableSessionsAsync(services, user));
         Assert.Equal(RefreshSessionRevocationReason.Rotated, await ReasonOfAsync(services, original)); // history is not rewritten
         Assert.Equal(RefreshSessionRevocationReason.LoggedOut, await ReasonOfAsync(services, head));
         Assert.Equal(AuthErrors.InvalidRefreshToken, (await NewRefreshAsync(services, head)).Error);
     }
+
     // ---- infrastructure ----
 
     private ServiceProvider Services() => PostgresTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration());
@@ -302,6 +312,14 @@ public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
         var hash = RefreshTokenSecrets.Hash(token);
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshSessions
             .Where(s => s.TokenHash == hash).Select(s => s.RevocationReason).SingleAsync(Ct);
+    }
+
+    private static async Task<DateTimeOffset?> RevokedAtOfAsync(ServiceProvider services, string token)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var hash = RefreshTokenSecrets.Hash(token);
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshSessions
+            .Where(s => s.TokenHash == hash).Select(s => s.RevokedAt).SingleAsync(Ct);
     }
 
     private static async Task<Guid> FamilyOfAsync(ServiceProvider services, string token)
