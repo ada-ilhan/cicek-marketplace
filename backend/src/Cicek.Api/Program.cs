@@ -29,6 +29,8 @@ if (isOpenApiGeneration)
     {
         ["Database:Password"] = "openapi-generation-placeholder",
         ["Auth:Jwt:SigningKey"] = "openapi-generation-placeholder-not-a-real-signing-key",
+        // Documentation range (RFC 5737); this host never serves traffic. Production still refuses to start without a real declaration.
+        ["ReverseProxy:KnownNetworks:0"] = "192.0.2.0/24",
     });
 }
 
