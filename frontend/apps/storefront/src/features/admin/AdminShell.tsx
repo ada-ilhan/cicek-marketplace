@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { isNotAdmitted, useCurrentUser } from "@/features/auth/api";
-import { SignOutButton } from "@/features/auth/SignOutButton";
+import { NotAdmittedNotice } from "@/features/auth/NotAdmittedNotice";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { adminPermissions } from "./permissions";
 
@@ -30,13 +30,7 @@ export function AdminShell({ permission, children }: { permission: string; child
   }
 
   if (isNotAdmitted(me.error)) {
-    return (
-      <EmptyState
-        title={messages.account.notAdmittedTitle}
-        description={messages.account.notAdmittedDescription}
-        action={<SignOutButton redirectTo="/login" />}
-      />
-    );
+    return <NotAdmittedNotice redirectTo="/login" />;
   }
 
   if (me.isError && !(me.error instanceof ApiError && me.error.kind === "unauthorized")) {

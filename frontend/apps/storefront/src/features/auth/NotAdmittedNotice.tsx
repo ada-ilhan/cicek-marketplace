@@ -1,0 +1,41 @@
+"use client";
+
+import { EmptyState } from "@cicek/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { renewSession } from "@/lib/session-coordinator";
+import { SignOutButton } from "./SignOutButton";
+
+/**
+ * Shown when the BFF says this portal does not admit the signed-in identity (`portal.not_admitted`). Nothing privileged is
+ * rendered, and the session is ended instead of left lingering: one coordinated renewal makes the refresh route re-check
+ * admission, which revokes the session family and clears this portal's cookies when the identity is still refused. A session
+ * that turns out to be admitted after all (a transient answer) is simply kept. The button remains for a manual sign-out.
+ */
+export function NotAdmittedNotice({ redirectTo }: { redirectTo: string }) {
+  const { messages } = useI18n();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void renewSession().then((outcome) => {
+      if (outcome !== "signed_out") return;
+      // The cookies are gone (or no renewal is possible in this browser): drop what was cached for the refused identity.
+      queryClient.clear();
+      router.refresh();
+    });
+  }, [queryClient, router]);
+
+  return (
+    <EmptyState
+      title={messages.account.notAdmittedTitle}
+      description={messages.account.notAdmittedDescription}
+      action={<SignOutButton redirectTo={redirectTo} />}
+    />
+  );
+}

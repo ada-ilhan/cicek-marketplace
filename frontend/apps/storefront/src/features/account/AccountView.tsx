@@ -5,6 +5,7 @@ import { Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { isNotAdmitted, useCurrentUser } from "@/features/auth/api";
+import { NotAdmittedNotice } from "@/features/auth/NotAdmittedNotice";
 import { SignOutButton } from "@/features/auth/SignOutButton";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { permissionLabel, roleLabel } from "@/lib/labels";
@@ -30,13 +31,7 @@ export function AccountView() {
   }
 
   if (isNotAdmitted(error)) {
-    return (
-      <EmptyState
-        title={t.notAdmittedTitle}
-        description={t.notAdmittedDescription}
-        action={<SignOutButton redirectTo="/" />}
-      />
-    );
+    return <NotAdmittedNotice redirectTo="/" />;
   }
 
   if (error) {
