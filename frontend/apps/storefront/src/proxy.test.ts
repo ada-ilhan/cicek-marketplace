@@ -108,7 +108,7 @@ describe("portal boundary in the proxy", () => {
   it("lets a served private page through when a session cookie is present", async () => {
     const { proxy } = await proxyFor("seller");
     expect(continues(proxy(request("/seller", { cookie: "cicek_rt=current" })))).toBe(true);
-    expect(continues(proxy(request(`/seller/shops/${SHOP}`, { cookie: "__Host-cicek_rt=current" })))).toBe(
+    expect(continues(proxy(request(`/seller/shops/${SHOP}`, { cookie: "cicek_rt=current" })))).toBe(
       true,
     );
   });
