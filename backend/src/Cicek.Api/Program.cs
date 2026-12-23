@@ -104,6 +104,7 @@ builder.Services.AddOpenApi("v1", options =>
 {
     options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
     options.AddOperationTransformer<BearerSecuritySchemeTransformer>();
+    options.AddOperationTransformer<RetryAfterHeaderTransformer>();
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = "Çiçek Marketplace API";

@@ -18,22 +18,36 @@ internal static class ShopMapping
         shop.CreatedAt, shop.ApprovedAt, shop.Members.FirstOrDefault(m => m.UserId == viewerId)?.Role, version);
 }
 
-/// <summary>Any signed-in user can apply to open a shop; it stays hidden until an administrator approves it.</summary>
-public sealed class ApplyForShopHandler(IAppDbContext db, TimeProvider time, MediaReferenceValidator media)
+/// <summary>
+/// Any signed-in user can apply to open a shop; it stays hidden until an administrator approves it. The application policy
+/// (one pending application, three submissions per rolling 24 hours) is checked under the applicant's lock in the same
+/// transaction that records the shop, its owner and the submission, so a refused or failed request consumes nothing.
+/// </summary>
+public sealed class ApplyForShopHandler(IAppDbContext db, MediaReferenceValidator media, ShopApplicationGate gate)
 {
     public async Task<Result<ShopManagementDto>> HandleAsync(Guid userId, ShopProfileRequest request, CancellationToken ct)
     {
-        // No shop exists yet, so no uploaded platform image can legitimately belong to it.
+        // No shop exists yet, so no uploaded platform image can legitimately belong to it. Read-only and outside the lock.
         var images = await media.ValidateAsync(null, [request.ImageUrl], ct);
         if (!images.IsSuccess)
         {
             return images.Error;
         }
 
+        await using var scope = await gate.BeginAsync(userId, ct);
+        var allowed = await gate.CheckAsync(scope, ct);
+        if (!allowed.IsSuccess)
+        {
+            return allowed.Error;
+        }
+
+        // After the lock, so two requests of one applicant cannot pick the same slug; the unique index remains the final guard.
         var slug = await UniqueSlugAsync(SearchText.Slugify(request.Name, Shop.SlugMaxLength - 4), ct);
-        var shop = Shop.Apply(userId, slug, request.ToProfile(), time.GetUtcNow());
+        var shop = Shop.Apply(userId, slug, request.ToProfile(), scope.Now);
         db.Shops.Add(shop);
+        db.ShopSubmissions.Add(new ShopSubmission(userId, shop.Id, ShopSubmissionKind.Application, scope.Now));
         await db.SaveChangesAsync(ct);
+        await scope.CommitAsync(ct);
         return shop.ToManagementDto(userId, db.GetVersion(shop));
     }
 
@@ -224,10 +238,39 @@ public enum AdminShopAction
     Reinstate,
 }
 
-/// <summary>Approve / suspend / reinstate, each recorded in the audit log in the same transaction.</summary>
-public sealed class AdminShopActionHandler(IAppDbContext db, TimeProvider time)
+/// <summary>
+/// Approve / suspend / reinstate, each recorded in the audit log in the same transaction. Reinstating a never-approved
+/// suspended shop makes it a pending application again, so it takes the owner's applicant lock first and is refused (409) while
+/// the owner has another pending application; it is not a user submission and never consumes the submission quota. Every other
+/// action only leaves or does not change the pending state and needs no applicant lock.
+/// </summary>
+public sealed class AdminShopActionHandler(IAppDbContext db, TimeProvider time, ShopApplicationGate gate)
 {
     public async Task<Result<ShopManagementDto>> HandleAsync(Guid shopId, Guid adminId, AdminShopAction action, string? reason, CancellationToken ct)
+    {
+        if (action == AdminShopAction.Reinstate
+            && await gate.FindOwnerOfNeverApprovedSuspendedShopAsync(shopId, ct) is { } owner)
+        {
+            await using var scope = await gate.BeginAsync(owner, ct);
+            var allowed = await gate.CheckPendingAsync(owner, ct);
+            if (!allowed.IsSuccess)
+            {
+                return allowed.Error;
+            }
+
+            var reinstated = await ApplyAsync(shopId, adminId, action, reason, scope.Now, ct);
+            if (reinstated.IsSuccess)
+            {
+                await scope.CommitAsync(ct);
+            }
+
+            return reinstated;
+        }
+
+        return await ApplyAsync(shopId, adminId, action, reason, time.GetUtcNow(), ct);
+    }
+
+    private async Task<Result<ShopManagementDto>> ApplyAsync(Guid shopId, Guid adminId, AdminShopAction action, string? reason, DateTimeOffset now, CancellationToken ct)
     {
         var shop = await db.Shops.Include(s => s.Members).SingleOrDefaultAsync(s => s.Id == shopId, ct);
         if (shop is null)
@@ -235,7 +278,6 @@ public sealed class AdminShopActionHandler(IAppDbContext db, TimeProvider time)
             return ShopAccess.NotFound;
         }
 
-        var now = time.GetUtcNow();
         switch (action)
         {
             case AdminShopAction.Approve:
@@ -280,19 +322,33 @@ public sealed class SetShopCommissionHandler(IAppDbContext db, TimeProvider time
     }
 }
 
-/// <summary>Owner sends a rejected application back to review after correcting the profile (approval is never bypassed).</summary>
-public sealed class ResubmitShopHandler(ShopAccess access, IAppDbContext db, TimeProvider time)
+/// <summary>
+/// Owner sends a rejected application back to review after correcting the profile (approval is never bypassed). It counts as
+/// a submission: the applicant lock is taken first, the shop is loaded and authorised after it, the domain rule (the shop must
+/// be rejected) comes before the pending and quota checks, and the shop change and the submission commit together.
+/// </summary>
+public sealed class ResubmitShopHandler(ShopAccess access, IAppDbContext db, ShopApplicationGate gate)
 {
     public async Task<Result<ShopManagementDto>> HandleAsync(Guid shopId, Guid userId, CancellationToken ct)
     {
+        await using var scope = await gate.BeginAsync(userId, ct);
         var shop = await access.RequireAsync(shopId, userId, ShopPermission.ManageProfile, ct);
         if (!shop.IsSuccess)
         {
             return shop.Error;
         }
 
-        shop.Value.Resubmit(time.GetUtcNow());
+        shop.Value.Resubmit(scope.Now);
+        var allowed = await gate.CheckAsync(scope, ct);
+        if (!allowed.IsSuccess)
+        {
+            db.ChangeTracker.Clear(); // the in-memory status change is discarded: nothing may be saved after a refusal
+            return allowed.Error;
+        }
+
+        db.ShopSubmissions.Add(new ShopSubmission(userId, shop.Value.Id, ShopSubmissionKind.Resubmission, scope.Now));
         await db.SaveChangesAsync(ct);
+        await scope.CommitAsync(ct);
         return shop.Value.ToManagementDto(userId, db.GetVersion(shop.Value));
     }
 }

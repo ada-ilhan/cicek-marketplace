@@ -38,20 +38,8 @@ internal sealed class ShopStatusLock(AppDbContext db) : IShopStatusLock
         var transaction = db.Database.CurrentTransaction?.GetDbTransaction() as NpgsqlTransaction
             ?? throw new InvalidOperationException("The shop status lock requires an open transaction; the lock is held until it ends.");
 
-        // is_local = true: reverts at the end of this transaction, so no pooled connection keeps it and no global setting changes.
-        // The same statement reports the isolation level: "a fresh statement sees what a suspension committed before it" holds
-        // only under READ COMMITTED, so a stricter server default must fail closed instead of silently weakening the check.
-        await using (var timeout = new NpgsqlCommand(
-            "SELECT set_config('lock_timeout', @ms, true), current_setting('transaction_isolation')", connection, transaction))
-        {
-            timeout.Parameters.AddWithValue("ms", ((long)LockTimeout.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture));
-            await using var reader = await timeout.ExecuteReaderAsync(cancellationToken);
-            await reader.ReadAsync(cancellationToken);
-            if (!string.Equals(reader.GetString(1), "read committed", StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("The shop status lock requires a READ COMMITTED transaction.");
-            }
-        }
+        // Transaction-local lock_timeout and the READ COMMITTED check ("a fresh statement sees what a suspension committed before it").
+        await TransactionLockPreamble.EnterAsync(connection, transaction, LockTimeout, "shop status", cancellationToken);
 
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("id", shopId);

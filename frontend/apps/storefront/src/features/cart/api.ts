@@ -54,6 +54,16 @@ export function errorMessage(error: unknown, t: Messages["market"]): string {
       return t.checkout.errors.invalidDeliveryDate;
     case "conflict.concurrent_update":
       return t.common.conflict;
+    case "shop.application_pending":
+      return t.common.shopApplicationPending;
+    case "shop.application_limit_reached":
+      return t.common.shopApplicationLimit;
+    case "shop.reinstate_pending_conflict":
+      return t.common.shopReinstateConflict;
+    case "rate_limited":
+      return t.common.rateLimited;
+    case "service.busy":
+      return t.common.busy;
     case "media.invalid_reference":
       return t.media.errors.invalidReference;
     case "media.unsupported_type":

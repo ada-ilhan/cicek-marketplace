@@ -14,11 +14,17 @@ internal static class RateLimitPolicies
     public const string Auth = "auth";
     public const string Upload = "upload";
 
+    /// <summary>Shared by new shop applications and resubmissions: one counter per client IP across both operations.</summary>
+    public const string ShopApplication = "shop-application";
+
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         var authPermitsPerMinute = configuration.GetValue("RateLimiting:AuthPermitsPerMinute", 10);
         var uploadPermitsPerMinute = configuration.GetValue("RateLimiting:UploadPermitsPerMinute", 30);
         var globalPermitsPerMinute = configuration.GetValue("RateLimiting:GlobalPermitsPerMinute", 600);
+
+        // Initial owner-selected operational value (not usage-derived): 20 attempts, successful or not, per client IP per 10 minutes.
+        var shopApplicationPermits = configuration.GetValue("RateLimiting:ShopApplicationPermitsPer10Minutes", 20);
 
         services.AddRateLimiter(options =>
         {
@@ -52,6 +58,14 @@ internal static class RateLimitPolicies
                 {
                     PermitLimit = authPermitsPerMinute,
                     Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
+
+            options.AddPolicy(ShopApplication, http =>
+                RateLimitPartition.GetFixedWindowLimiter(ClientKey(http), _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = shopApplicationPermits,
+                    Window = TimeSpan.FromMinutes(10),
                     QueueLimit = 0,
                 }));
 

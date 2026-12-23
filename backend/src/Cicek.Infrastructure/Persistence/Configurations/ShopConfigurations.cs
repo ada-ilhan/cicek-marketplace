@@ -58,3 +58,24 @@ internal sealed class ShopMemberConfiguration : IEntityTypeConfiguration<ShopMem
         builder.HasOne<AppUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+internal sealed class ShopSubmissionConfiguration : IEntityTypeConfiguration<ShopSubmission>
+{
+    public void Configure(EntityTypeBuilder<ShopSubmission> builder)
+    {
+        builder.ToTable("shp_shop_submissions", table =>
+            table.HasCheckConstraint("ck_shp_shop_submissions_kind", CheckConstraints.InList("KIND", Enum.GetNames<ShopSubmissionKind>(), allowNull: false)));
+
+        builder.HasKey(s => s.Id);
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.Property(s => s.Kind).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+
+        // Serves the applicant's rolling-window query (newest first) and the Retry-After lookup.
+        builder.HasIndex(s => new { s.ApplicantUserId, s.SubmittedAt });
+        builder.HasIndex(s => s.ShopId);
+
+        // RESTRICT: history is never removed by deleting its shop or account (the runtime role cannot delete the rows either).
+        builder.HasOne<Shop>().WithMany().HasForeignKey(s => s.ShopId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<AppUser>().WithMany().HasForeignKey(s => s.ApplicantUserId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

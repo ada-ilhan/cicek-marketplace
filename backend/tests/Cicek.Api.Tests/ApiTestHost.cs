@@ -39,6 +39,7 @@ public sealed class ApiTestHost : IAsyncLifetime
         settings["RateLimiting:AuthPermitsPerMinute"] = "10000";
         settings["RateLimiting:GlobalPermitsPerMinute"] = "100000";
         settings["RateLimiting:UploadPermitsPerMinute"] = "10000"; // all test clients share one address; the limiter itself has its own tests
+        settings["RateLimiting:ShopApplicationPermitsPer10Minutes"] = "100000"; // same reason; the shop-application limiter has its own tests
         settings["Marketplace:Currency"] = "AZN"; // the market defaults (explicit multi-currency behaviour is covered by Money/PostgreSQL tests)
         settings["Marketplace:TimeZone"] = "Asia/Baku";
         settings["Marketplace:AllowAnyExternalImageHost"] = "true";

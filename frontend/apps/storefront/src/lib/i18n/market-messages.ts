@@ -30,6 +30,14 @@ export const marketTr = {
     conflict:
       "Bu kayıt siz düzenlerken başka biri tarafından değiştirildi. Sayfayı yenileyip tekrar deneyin.",
     genericError: "İşlem tamamlanamadı. Lütfen tekrar deneyin.",
+    shopApplicationPending:
+      "Onay bekleyen bir mağaza başvurunuz zaten var. Sonuçlanana kadar yeni başvuru yapamazsınız.",
+    shopApplicationLimit:
+      "Son 24 saatte çok sayıda mağaza başvurusu yaptınız. Lütfen daha sonra tekrar deneyin.",
+    rateLimited: "Bu ağdan çok sayıda istek geldi. Lütfen birkaç dakika sonra tekrar deneyin.",
+    busy: "Sistem şu anda yoğun. Lütfen birkaç saniye sonra tekrar deneyin.",
+    shopReinstateConflict:
+      "Mağaza sahibinin onay bekleyen başka bir başvurusu var. Önce o başvuru sonuçlandırılmalıdır.",
     invalidValue: "Bu değer geçerli değil.",
     signInRequired: "Bu işlem için giriş yapmalısınız.",
   },
@@ -309,6 +317,14 @@ export const marketEn: MarketMessages = {
     reference: "Support reference",
     conflict: "Someone else changed this record while you were editing. Reload and try again.",
     genericError: "The action could not be completed. Please try again.",
+    shopApplicationPending:
+      "You already have a shop application waiting for approval. You can apply again once it has been decided.",
+    shopApplicationLimit:
+      "You have submitted too many shop applications in the last 24 hours. Please try again later.",
+    rateLimited: "Too many requests came from this network. Please try again in a few minutes.",
+    busy: "The service is busy right now. Please try again in a few seconds.",
+    shopReinstateConflict:
+      "The shop owner already has another application waiting for approval. That application must be decided first.",
     invalidValue: "This value is not valid.",
     signInRequired: "Please sign in to do this.",
   },

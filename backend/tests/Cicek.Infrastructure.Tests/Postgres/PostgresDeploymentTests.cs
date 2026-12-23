@@ -146,6 +146,7 @@ public sealed class PostgresDeploymentTests(PostgresTestDatabase database)
         Assert.Contains("__ef_migrations_history:SELECT", granted);
         Assert.Equal(4, granted.Count(p => p.StartsWith("idn_users:", StringComparison.Ordinal)));
         Assert.Equal(["aud_audit_entries:INSERT", "aud_audit_entries:SELECT"], granted.Where(p => p.StartsWith("aud_audit_entries:", StringComparison.Ordinal)));
+        Assert.Equal(["shp_shop_submissions:INSERT", "shp_shop_submissions:SELECT"], granted.Where(p => p.StartsWith("shp_shop_submissions:", StringComparison.Ordinal)));
         Assert.Empty(publicGrants);
     }
 
@@ -195,6 +196,8 @@ public sealed class PostgresDeploymentTests(PostgresTestDatabase database)
                      "ALTER TABLE cicek.cat_products ADD COLUMN should_not_exist integer",
                      "DROP TABLE cicek.cat_products",
                      "TRUNCATE cicek.cat_products",
+                     "ALTER TABLE cicek.shp_shop_submissions ADD COLUMN should_not_exist integer",
+                     "DROP TABLE cicek.shp_shop_submissions",
                      "SET ROLE cicek_owner",
                      "CREATE ROLE should_not_exist",
                  })
@@ -243,6 +246,26 @@ public sealed class PostgresDeploymentTests(PostgresTestDatabase database)
         Assert.Equal(
             tables.SelectMany(t => SchemaPrivilegeSynchronizer.DesiredPrivileges(t).Select(p => $"{t}:{p}")).Order(StringComparer.Ordinal),
             await TablePrivilegesAsync(role));
+    }
+
+    [Fact]
+    public async Task Privilege_synchronization_removes_rewrite_rights_from_the_shop_submission_history()
+    {
+        database.SkipIfUnavailable();
+        var role = database.RequiredSettings.RuntimeRole;
+        await ExecuteOwnerAsync($"GRANT UPDATE, DELETE, TRUNCATE ON cicek.shp_shop_submissions TO {role}");
+        await using var services = PostgresTestDatabase.CreateServices(database.RequiredSettings.OwnerConfiguration());
+        await using var scope = services.CreateAsyncScope();
+        var synchronizer = scope.ServiceProvider.GetRequiredService<SchemaPrivilegeSynchronizer>();
+
+        var repaired = await synchronizer.SyncAsync(role, Ct);
+        var again = await synchronizer.SyncAsync(role, Ct);
+
+        Assert.Equal(3, repaired);
+        Assert.Equal(0, again);
+        Assert.Equal(
+            ["shp_shop_submissions:INSERT", "shp_shop_submissions:SELECT"],
+            (await TablePrivilegesAsync(role)).Where(p => p.StartsWith("shp_shop_submissions:", StringComparison.Ordinal)));
     }
 
     [Theory]

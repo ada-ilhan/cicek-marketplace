@@ -28,6 +28,14 @@ export const marketAz: MarketMessages = {
     conflict:
       "Bu qeyd siz redaktə edərkən başqası tərəfindən dəyişdirildi. Səhifəni yeniləyib yenidən cəhd edin.",
     genericError: "Əməliyyat tamamlanmadı. Zəhmət olmasa yenidən cəhd edin.",
+    shopApplicationPending:
+      "Təsdiq gözləyən mağaza müraciətiniz artıq var. Nəticələnənə qədər yeni müraciət edə bilməzsiniz.",
+    shopApplicationLimit:
+      "Son 24 saatda çoxlu mağaza müraciəti göndərmisiniz. Zəhmət olmasa sonra yenidən cəhd edin.",
+    rateLimited: "Bu şəbəkədən çoxlu sorğu gəldi. Zəhmət olmasa bir neçə dəqiqə sonra yenidən cəhd edin.",
+    busy: "Xidmət hazırda yüklənib. Zəhmət olmasa bir neçə saniyə sonra yenidən cəhd edin.",
+    shopReinstateConflict:
+      "Mağaza sahibinin təsdiq gözləyən başqa müraciəti var. Əvvəlcə həmin müraciət nəticələndirilməlidir.",
     invalidValue: "Bu dəyər etibarlı deyil.",
     signInRequired: "Bu əməliyyat üçün daxil olmalısınız.",
   },

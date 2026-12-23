@@ -20,6 +20,8 @@ public interface IAppDbContext
 
     DbSet<ShopMember> ShopMembers { get; }
 
+    DbSet<ShopSubmission> ShopSubmissions { get; }
+
     DbSet<Category> Categories { get; }
 
     DbSet<Product> Products { get; }

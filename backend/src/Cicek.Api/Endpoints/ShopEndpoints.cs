@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Cicek.Api.Auth;
+using Cicek.Api.RateLimiting;
 using Cicek.Application.Authorization;
 using Cicek.Application.Catalog;
 using Cicek.Application.Common;
@@ -23,10 +24,15 @@ internal static class ShopEndpoints
         api.MapPost("/shops", async (ShopProfileRequest request, ClaimsPrincipal user, ApplyForShopHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(user.RequiredUserId(), request, ct)).ToCreated(s => $"/api/v1/my/shops/{s.Id}"))
             .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.ShopApplication)
             .Validate<ShopProfileRequest>()
             .WithTags("Seller: Shop").WithName("ApplyForShop")
-            .WithSummary("Apply to open a shop; it stays PendingApproval (not public) until an administrator approves it.")
-            .Produces<ShopManagementDto>(StatusCodes.Status201Created);
+            .WithSummary("Apply to open a shop; it stays PendingApproval (not public) until an administrator approves it. "
+                + "At most one application may wait for approval (409 shop.application_pending) and at most three submissions "
+                + "(applications and resubmissions) are accepted per rolling 24 hours (429 shop.application_limit_reached with Retry-After).")
+            .Produces<ShopManagementDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         var mine = api.MapGroup("/my/shops").RequireAuthorization();
 
@@ -46,8 +52,11 @@ internal static class ShopEndpoints
 
         mine.MapPost("/{shopId:guid}/resubmit", async (Guid shopId, ClaimsPrincipal user, ResubmitShopHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(shopId, user.RequiredUserId(), ct)).ToHttp())
+            .RequireRateLimiting(RateLimitPolicies.ShopApplication)
             .WithTags("Seller: Shop").WithName("ResubmitMyShop").WithSummary("Owner sends a rejected application back to review (Rejected → PendingApproval).")
-            .Produces<ShopManagementDto>().ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .Produces<ShopManagementDto>().ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         mine.MapPost("/{shopId:guid}/open", async (Guid shopId, ClaimsPrincipal user, SetShopOpenHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(shopId, user.RequiredUserId(), open: true, ct)).ToHttp())
@@ -143,7 +152,7 @@ internal static class ShopEndpoints
 
         admin.MapPost("/{shopId:guid}/reinstate", async (Guid shopId, ClaimsPrincipal user, AdminShopActionHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(shopId, user.RequiredUserId(), AdminShopAction.Reinstate, null, ct)).ToHttp())
-            .WithName("ReinstateShop").Produces<ShopManagementDto>();
+            .WithName("ReinstateShop").Produces<ShopManagementDto>().ProducesProblem(StatusCodes.Status409Conflict);
 
         admin.MapPut("/{shopId:guid}/commission", async (Guid shopId, SetCommissionRequest request, ClaimsPrincipal user, SetShopCommissionHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(shopId, user.RequiredUserId(), request.CommissionRateBps, ct)).ToHttp())

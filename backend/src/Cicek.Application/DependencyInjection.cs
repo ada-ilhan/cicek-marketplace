@@ -25,6 +25,7 @@ public static class DependencyInjection
 
         services.AddScoped<AuthSessionIssuer>();
         services.AddScoped<ShopAccess>();
+        services.AddScoped<ShopApplicationGate>();
         services.AddScoped<Media.MediaReferenceValidator>();
         services.AddScoped<CartPricer>();
         services.AddScoped<OrderReader>();
