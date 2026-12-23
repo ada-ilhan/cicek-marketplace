@@ -372,7 +372,8 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
     }
 
     /// <summary>
-    /// The holder takes the applicant lock and runs its write; the competitor starts, is observed waiting on that lock, and only
+    /// The waiter runs under the real 5 s lock timeout: a runner stalled for longer than that between the observation and the commit
+    /// would fail a test with SQLSTATE 55P03 instead of a policy outcome (not a policy failure). The holder takes the applicant lock and runs its write; the competitor starts, is observed waiting on that lock, and only
     /// then does the holder commit. The competitor therefore re-evaluates against what the holder committed.
     /// </summary>
     private async Task<T> RaceAsync<T>(ServiceProvider services, Guid applicant, Func<Session, ShopApplicationScope, Task> holderWork, Func<Session, Task<T>> competitor)
@@ -629,6 +630,7 @@ public sealed class ShopApplicationLimitTests(PostgresTestDatabase database)
 
     private async Task<int> RunMigrationBackfillAsync()
     {
+        // The migration's only SQL operation is the backfill; revisit this helper if another one is ever added.
         var statements = new AddShopSubmissions().UpOperations.OfType<SqlOperation>().Select(o => o.Sql).ToList();
         Assert.NotEmpty(statements);
         await using var owner = new NpgsqlConnection(database.RequiredSettings.OwnerConnectionString());

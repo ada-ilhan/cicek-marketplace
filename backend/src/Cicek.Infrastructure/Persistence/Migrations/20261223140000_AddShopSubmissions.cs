@@ -46,8 +46,9 @@ namespace Cicek.Infrastructure.Persistence.Migrations
             // owner membership is created only together with the shop (Shop.Apply), there is no transfer path, and created_at is
             // set once, so owner = applicant and created_at = submission time. Resubmissions before this migration left no trace
             // and are NOT reconstructed. Shops without an Owner member are skipped. Only INSERT ... SELECT: existing rows are never
-            // changed, and the NOT EXISTS makes a repeated run insert nothing. Runs after the table exists, inside the migration
-            // transaction that already holds the table locks, so it cannot miss a concurrently committed shop.
+            // changed, and the NOT EXISTS makes a repeated run insert nothing. Runs after the table exists, in the migration
+            // transaction. The foreign keys briefly block concurrent writes to shp_shops and idn_users; deploy with the previous API
+            // version stopped, otherwise a shop created while the migration runs could be missed (a repeated run would add it).
             migrationBuilder.Sql(
                 """
                 INSERT INTO cicek.shp_shop_submissions (id, applicant_user_id, shop_id, kind, submitted_at)
