@@ -99,7 +99,7 @@ export interface paths {
         /** Active shops, optionally filtered by name. */
         get: operations["ListShops"];
         put?: never;
-        /** Apply to open a shop; it stays PendingApproval (not public) until an administrator approves it. */
+        /** Apply to open a shop; it stays PendingApproval (not public) until an administrator approves it. At most one application may wait for approval (409 shop.application_pending) and at most three submissions (applications and resubmissions) are accepted per rolling 24 hours (429 shop.application_limit_reached with Retry-After). */
         post: operations["ApplyForShop"];
         delete?: never;
         options?: never;
@@ -1604,6 +1604,26 @@ export interface operations {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before the request may succeed. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     UploadShopImage: {
@@ -2096,9 +2116,29 @@ export interface operations {
                     "application/json": components["schemas"]["ShopManagementDto"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before the request may succeed. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2752,6 +2792,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShopManagementDto"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
