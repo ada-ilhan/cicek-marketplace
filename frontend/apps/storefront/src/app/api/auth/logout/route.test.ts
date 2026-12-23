@@ -34,12 +34,20 @@ async function signOut(cookie: string, origin = "http://localhost:3000") {
   );
 }
 
-const BOTH = "cicek_at=access-secret; cicek_rt=refresh-secret";
+const BOTH = "cicek_all_at=access-secret; cicek_all_rt=refresh-secret";
 
 function expectCookiesCleared(response: Response) {
   const cookies = response.headers.getSetCookie();
-  expect(cookies).toHaveLength(2);
-  for (const name of ["cicek_at", "cicek_rt"]) {
+  // This portal's pair, plus the four dead names of the pre-portal shared cookies (expired as cleanup).
+  expect(cookies).toHaveLength(6);
+  for (const name of [
+    "cicek_all_at",
+    "cicek_all_rt",
+    "cicek_at",
+    "cicek_rt",
+    "__Host-cicek_at",
+    "__Host-cicek_rt",
+  ]) {
     const cookie = cookies.find((value) => value.startsWith(`${name}=;`));
     expect(cookie, name).toBeDefined();
     expect(cookie).toMatch(/Max-Age=0/i);
@@ -74,7 +82,7 @@ describe("POST /api/auth/logout", () => {
   });
 
   it("clears the cookies and answers 204 when there is no refresh token to revoke", async () => {
-    const response = await signOut("cicek_at=leftover");
+    const response = await signOut("cicek_all_at=leftover");
 
     expect(response.status).toBe(204);
     expectCookiesCleared(response);

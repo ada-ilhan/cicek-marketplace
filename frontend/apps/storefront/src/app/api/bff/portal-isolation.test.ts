@@ -19,10 +19,24 @@ async function fakeApi(target: Request | URL | string, init?: RequestInit): Prom
     url: request.url,
     authorization: request.headers.get("authorization"),
   });
+  // /v1/me carries the identity's roles, which the BFF re-checks against the portal: answer with one this portal admits.
+  if (new URL(request.url).pathname === "/api/v1/me" && upstreamStatus === 200) {
+    return Response.json({
+      id: "u",
+      email: "u@example.test",
+      roles: [activePortal === "admin" ? "Administrator" : "Customer"],
+      permissions: [],
+    });
+  }
   return Response.json({ ok: true }, { status: upstreamStatus });
 }
 
+// The portal under test: session cookies are named per portal (cicek_<portal>_at/_rt), so the fixtures below write the generic
+// names cicek_at / cicek_rt and `call` renames them for the active portal.
+let activePortal: Portal = "customer";
+
 async function handlersFor(portal: Portal) {
+  activePortal = portal;
   vi.resetModules(); // serverConfig() caches its first result
   vi.stubEnv("API_BASE_URL", "http://api.invalid");
   vi.stubEnv("APP_ORIGIN", ORIGIN);
@@ -41,7 +55,7 @@ function call(
   init: { cookie?: string; headers?: Record<string, string>; search?: string } = {},
 ) {
   const headers = new Headers({ origin: ORIGIN, ...init.headers });
-  if (init.cookie) headers.set("cookie", init.cookie);
+  if (init.cookie) headers.set("cookie", init.cookie.replace(/cicek_(at|rt)\b/g, `cicek_${activePortal}_$1`));
   const request = new NextRequest(`${ORIGIN}/api/bff/${segments.join("/")}${init.search ?? ""}`, {
     method,
     headers,

@@ -16,3 +16,10 @@ export const SESSION_REFRESH_SUPERSEDED = "session.refresh_superseded";
 export const SESSION_LOGOUT_UNCONFIRMED = "session.logout_unconfirmed";
 
 export const SESSION_REFRESH_PATH = "/api/auth/refresh";
+
+/**
+ * This portal does not admit the signed-in identity (for example an administrator account opened on the customer portal).
+ * BFF-only code, like `csrf.rejected`: it is not part of the API's OpenAPI document. The session is not touched; no role or
+ * account information is in the answer.
+ */
+export const PORTAL_NOT_ADMITTED = "portal.not_admitted";

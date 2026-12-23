@@ -51,7 +51,11 @@ describe("portal boundary in the proxy", () => {
 
   it.each(foreign)("%s portal answers 404 for %s, with or without a session cookie", async (portal, path) => {
     const { proxy } = await proxyFor(portal);
-    for (const cookie of [undefined, "cicek_rt=current", "__Host-cicek_rt=current; cicek_at=x"]) {
+    for (const cookie of [
+      undefined,
+      `cicek_${portal}_rt=current`,
+      `__Host-cicek_${portal}_rt=current; cicek_${portal}_at=x`,
+    ]) {
       const response = proxy(request(path, { cookie }));
       expect(response.status, `${portal} ${path} ${cookie ?? "(no cookie)"}`).toBe(404);
       // A 404 decided before authentication: no login redirect, no cookie change, nothing cacheable.
@@ -74,7 +78,7 @@ describe("portal boundary in the proxy", () => {
         "/api/other",
         "/seller/shops/x",
       ]) {
-        const response = proxy(request(path, { cookie: "cicek_rt=current" }));
+        const response = proxy(request(path, { cookie: `cicek_${portal}_rt=current` }));
         expect(response.status, `${portal} ${path}`).toBe(404);
       }
     }
@@ -107,19 +111,47 @@ describe("portal boundary in the proxy", () => {
 
   it("lets a served private page through when a session cookie is present", async () => {
     const { proxy } = await proxyFor("seller");
-    expect(continues(proxy(request("/seller", { cookie: "cicek_rt=current" })))).toBe(true);
-    expect(continues(proxy(request(`/seller/shops/${SHOP}`, { cookie: "cicek_rt=current" })))).toBe(true);
+    expect(continues(proxy(request("/seller", { cookie: "cicek_seller_rt=current" })))).toBe(true);
+    expect(continues(proxy(request(`/seller/shops/${SHOP}`, { cookie: "cicek_seller_rt=current" })))).toBe(
+      true,
+    );
   });
 
   it("accepts only the session cookie name this deployment sets", async () => {
     const plain = await proxyFor("seller");
-    expect(plain.proxy(request("/seller", { cookie: "__Host-cicek_rt=current" })).status).toBe(307);
+    expect(plain.proxy(request("/seller", { cookie: "__Host-cicek_seller_rt=current" })).status).toBe(307);
     vi.stubEnv("COOKIE_SECURE", "true");
     vi.resetModules();
     vi.stubEnv("PORTAL", "seller");
     const secure = await import("./proxy");
-    expect(secure.proxy(request("/seller", { cookie: "cicek_rt=current" })).status).toBe(307);
-    expect(continues(secure.proxy(request("/seller", { cookie: "__Host-cicek_rt=current" })))).toBe(true);
+    expect(secure.proxy(request("/seller", { cookie: "cicek_seller_rt=current" })).status).toBe(307);
+    expect(continues(secure.proxy(request("/seller", { cookie: "__Host-cicek_seller_rt=current" })))).toBe(
+      true,
+    );
+  });
+
+  it("accepts only this portal's session cookie: another portal's and the legacy shared names grant nothing", async () => {
+    for (const [portal, path] of [
+      ["customer", "/account"],
+      ["seller", "/seller"],
+      ["admin", "/admin"],
+      ["all", "/admin"],
+    ] as const) {
+      const { proxy } = await proxyFor(portal);
+      const others = (["customer", "seller", "admin", "all"] as const).filter((other) => other !== portal);
+      for (const cookie of [
+        ...others.map((other) => `cicek_${other}_rt=current`),
+        "cicek_rt=current",
+        "__Host-cicek_rt=current",
+      ]) {
+        const response = proxy(request(path, { cookie }));
+        expect(response.status, `${portal} ${path} ${cookie}`).toBe(307);
+        expect(response.headers.get("location")).toContain("/login?next=");
+      }
+      expect(continues(proxy(request(path, { cookie: `cicek_${portal}_rt=current` }))), `${portal} own`).toBe(
+        true,
+      );
+    }
   });
 
   it("answers percent-encoded and traversal BFF paths with 404", async () => {
@@ -161,7 +193,7 @@ describe("portal boundary in the proxy", () => {
       request("/admin?portal=admin", {
         base: "http://admin.localhost:3000",
         headers: spoof,
-        cookie: "portal=admin; cicek_rt=current",
+        cookie: "portal=admin; cicek_customer_rt=current",
       }),
     );
     expect(response.status).toBe(404);
@@ -181,27 +213,34 @@ describe("portal boundary in the proxy", () => {
   it("serves no page to a POST (a Server Action) and no foreign handler or BFF operation", async () => {
     const { proxy } = await proxyFor("seller");
     const action = proxy(
-      request("/seller", { method: "POST", headers: { "next-action": "abc" }, cookie: "cicek_rt=current" }),
+      request("/seller", {
+        method: "POST",
+        headers: { "next-action": "abc" },
+        cookie: "cicek_seller_rt=current",
+      }),
     );
     expect(action.status).toBe(404);
     expect(continues(proxy(request("/api/auth/register", { method: "POST" })))).toBe(true); // served here
     const admin = await proxyFor("admin");
     expect(admin.proxy(request("/api/auth/register", { method: "POST" })).status).toBe(404); // no admin registration
-    expect(admin.proxy(request("/api/bff/v1/cart", { cookie: "cicek_rt=current" })).status).toBe(404);
+    expect(admin.proxy(request("/api/bff/v1/cart", { cookie: "cicek_admin_rt=current" })).status).toBe(404);
   });
 
   it("answers RSC and prefetch requests exactly like the document request", async () => {
     const customer = await proxyFor("customer");
     const rsc = { rsc: "1", "next-router-prefetch": "1", "next-router-state-tree": "x", purpose: "prefetch" };
     expect(
-      customer.proxy(request("/admin?_rsc=abc", { headers: rsc, cookie: "cicek_rt=current" })).status,
+      customer.proxy(request("/admin?_rsc=abc", { headers: rsc, cookie: "cicek_customer_rt=current" }))
+        .status,
     ).toBe(404);
     expect(
-      continues(customer.proxy(request("/account?_rsc=abc", { headers: rsc, cookie: "cicek_rt=current" }))),
+      continues(
+        customer.proxy(request("/account?_rsc=abc", { headers: rsc, cookie: "cicek_customer_rt=current" })),
+      ),
     ).toBe(true);
     const admin = await proxyFor("admin");
     expect(
-      admin.proxy(request("/account?_rsc=abc", { headers: rsc, cookie: "cicek_rt=current" })).status,
+      admin.proxy(request("/account?_rsc=abc", { headers: rsc, cookie: "cicek_admin_rt=current" })).status,
     ).toBe(404);
   });
 

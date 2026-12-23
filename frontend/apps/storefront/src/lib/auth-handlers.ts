@@ -2,16 +2,40 @@ import "server-only";
 import type { AuthSession } from "@cicek/api-client";
 import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
+import { isUserAdmitted } from "./portal-admission";
 import { isSameOriginRequest } from "./security";
 import { serverConfig } from "./server-config";
-import { setSessionCookies } from "./session";
-import { bffProblem, newCorrelationId, unavailableProblem } from "./upstream";
+import { expireLegacySessionCookies, setSessionCookies } from "./session";
+import { bffProblem, newCorrelationId, revokeDeniedSession, unavailableProblem } from "./upstream";
 
 type UpstreamResult = { data?: AuthSession; error?: unknown; response: Response };
 
 /**
+ * The answer for an identity this portal does not admit. It is the API's own "wrong email or password" answer (same status,
+ * title, detail, code and headers), so a caller who authenticated correctly learns nothing about the account, its roles or the
+ * portal policy. No cookie is set and none is cleared: an existing session of this portal stays as it was.
+ */
+function admissionDeniedProblem(correlationId: string): NextResponse {
+  return NextResponse.json(
+    {
+      type: "https://tools.ietf.org/html/rfc9110#section-15.5.2",
+      title: "Unauthorized",
+      status: 401,
+      detail: "The email or password is incorrect, or the account is temporarily locked.",
+      code: "auth.invalid_credentials",
+      traceId: correlationId,
+    },
+    { status: 401, headers: { "Content-Type": "application/problem+json", "Cache-Control": "no-store" } },
+  );
+}
+
+/**
  * Shared flow for the login and register BFF routes: CSRF check → schema validation (same rules as the
- * API, which validates again) → API call → tokens into HttpOnly cookies. Only the user is returned to JS.
+ * API, which validates again) → API call → portal admission → tokens into HttpOnly cookies. Only the user is returned to JS.
+ *
+ * Admission is decided from the roles in the API's answer, after the API created the session: the API cannot yet refuse a
+ * portal itself. A denied identity therefore gets no cookie, and the session family the API just created for it is revoked
+ * (the tokens never leave this function). Registration goes through the same path, so it is not a way around admission.
  */
 export async function handleCredentialsRequest<T>(
   request: NextRequest,
@@ -49,10 +73,14 @@ export async function handleCredentialsRequest<T>(
     });
   }
 
-  const response = NextResponse.json(
-    { user: result.data.user },
-    { headers: { "Cache-Control": "no-store" } },
-  );
-  setSessionCookies(response, result.data, config.cookieSecure);
+  const session = result.data;
+  if (!isUserAdmitted(config.portal, session.user)) {
+    await revokeDeniedSession(session.refreshToken, request);
+    return admissionDeniedProblem(correlationId);
+  }
+
+  const response = NextResponse.json({ user: session.user }, { headers: { "Cache-Control": "no-store" } });
+  setSessionCookies(response, session, config);
+  expireLegacySessionCookies(response, config);
   return response;
 }

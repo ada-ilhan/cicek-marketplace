@@ -21,8 +21,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL(decision.location, server.appOrigin));
   if (!decision.sessionRequired) return NextResponse.next();
 
-  // Only the cookie name this deployment sets: a plain-named cookie must not satisfy a secure (__Host-) deployment.
-  if (request.cookies.has(cookieNames(server.cookieSecure).refresh)) return NextResponse.next();
+  // Only the cookie name this deployment and portal set: a plain-named cookie must not satisfy a secure (__Host-) deployment, and another portal's or a legacy cookie satisfies nothing.
+  if (request.cookies.has(cookieNames(server).refresh)) return NextResponse.next();
 
   const login = new URL("/login", server.appOrigin);
   login.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);

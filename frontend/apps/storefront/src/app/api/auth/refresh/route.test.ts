@@ -10,7 +10,11 @@ async function fakeApi(target: Request | URL | string, init?: RequestInit): Prom
   const request = target instanceof Request ? target : new Request(target, init);
   const path = new URL(request.url).pathname;
   calls.push(path);
-  if (path === "/api/v1/me") return Response.json({}, { status: probeStatus });
+  if (path === "/api/v1/me") {
+    return probeStatus === 200
+      ? Response.json({ id: "u", email: "u@example.test", roles: [], permissions: [] })
+      : Response.json({}, { status: probeStatus });
+  }
   if (refreshAnswer.status !== 200) {
     return Response.json({ code: refreshAnswer.code }, { status: refreshAnswer.status });
   }
@@ -53,7 +57,7 @@ beforeEach(() => {
 
 describe("POST /api/auth/refresh", () => {
   it("rejects a cross-site request without touching the session", async () => {
-    const response = await renew("cicek_rt=old", "https://elsewhere.example");
+    const response = await renew("cicek_all_rt=old", "https://elsewhere.example");
 
     expect(response.status).toBe(403);
     expect(response.headers.getSetCookie()).toEqual([]);
@@ -61,12 +65,12 @@ describe("POST /api/auth/refresh", () => {
   });
 
   it("stores the new session in HttpOnly cookies and returns no token", async () => {
-    const response = await renew("cicek_rt=old");
+    const response = await renew("cicek_all_rt=old");
 
     expect(response.status).toBe(204);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.text()).toBe("");
-    expect(response.cookies.get("cicek_rt")?.value).toBe("new-refresh");
+    expect(response.cookies.get("cicek_all_rt")?.value).toBe("new-refresh");
     expect(response.headers.getSetCookie().every((cookie) => /HttpOnly/i.test(cookie))).toBe(true);
     expect(calls).toEqual(["/api/v1/auth/refresh"]);
   });
@@ -74,7 +78,7 @@ describe("POST /api/auth/refresh", () => {
   it("rotates nothing while the access token is still accepted", async () => {
     probeStatus = 200;
 
-    const response = await renew("cicek_at=current; cicek_rt=current");
+    const response = await renew("cicek_all_at=current; cicek_all_rt=current");
 
     expect(response.status).toBe(204);
     expect(response.headers.getSetCookie()).toEqual([]);
@@ -82,35 +86,35 @@ describe("POST /api/auth/refresh", () => {
   });
 
   it("rotates when the access token is no longer accepted", async () => {
-    const response = await renew("cicek_at=stale; cicek_rt=old");
+    const response = await renew("cicek_all_at=stale; cicek_all_rt=old");
 
     expect(response.status).toBe(204);
     expect(calls).toEqual(["/api/v1/me", "/api/v1/auth/refresh"]);
   });
 
   it("answers signed out, and clears nothing it should keep, when there is no refresh cookie", async () => {
-    const response = await renew("cicek_at=leftover");
+    const response = await renew("cicek_all_at=leftover");
 
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ code: "session.signed_out" });
-    expect(response.cookies.get("cicek_at")?.value).toBe("");
+    expect(response.cookies.get("cicek_all_at")?.value).toBe("");
     expect(calls).toEqual([]);
   });
 
   it.each([400, 401])("ends the session when the API says the token is unusable (%i)", async (status) => {
     refreshAnswer = { status, code: "auth.invalid_refresh_token" };
 
-    const response = await renew("cicek_rt=old");
+    const response = await renew("cicek_all_rt=old");
 
     expect(response.status).toBe(401);
-    expect(response.cookies.get("cicek_rt")?.value).toBe("");
-    expect(response.cookies.get("cicek_at")?.value).toBe("");
+    expect(response.cookies.get("cicek_all_rt")?.value).toBe("");
+    expect(response.cookies.get("cicek_all_at")?.value).toBe("");
   });
 
   it("leaves the cookies alone when another request won the rotation", async () => {
     refreshAnswer = { status: 409, code: "auth.refresh_superseded" };
 
-    const response = await renew("cicek_rt=old");
+    const response = await renew("cicek_all_rt=old");
 
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "session.refresh_superseded" });
@@ -125,7 +129,7 @@ describe("POST /api/auth/refresh", () => {
   ])("keeps the session when the refresh got no answer about the token (%i %s)", async (status, code) => {
     refreshAnswer = { status, ...(code ? { code } : {}) };
 
-    const response = await renew("cicek_rt=old");
+    const response = await renew("cicek_all_rt=old");
 
     expect(response.status).toBe(503);
     expect(response.headers.getSetCookie()).toEqual([]);
@@ -134,7 +138,7 @@ describe("POST /api/auth/refresh", () => {
   it.each([429, 500])("does not rotate when the session check itself fails (%i)", async (status) => {
     probeStatus = status;
 
-    const response = await renew("cicek_at=unknown; cicek_rt=old");
+    const response = await renew("cicek_all_at=unknown; cicek_all_rt=old");
 
     expect(response.status).toBe(503);
     expect(calls).toEqual(["/api/v1/me"]);
