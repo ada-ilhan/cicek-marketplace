@@ -56,6 +56,7 @@ public sealed class TrustedProxySafetyTests
     [InlineData("ReverseProxy:KnownNetworks:0", "10.0.0.0/8")]
     [InlineData("ReverseProxy:KnownNetworks:0", "::/1")]
     [InlineData("ReverseProxy:KnownNetworks:0", "fd00::/32")]
+    [InlineData("ReverseProxy:KnownNetworks:0", "::ffff:0.0.0.0/96")]
     [InlineData("ReverseProxy:KnownNetworks:0", "not-a-network")]
     [InlineData("ReverseProxy:KnownProxies:0", "0.0.0.0")]
     [InlineData("ReverseProxy:KnownProxies:0", "::")]

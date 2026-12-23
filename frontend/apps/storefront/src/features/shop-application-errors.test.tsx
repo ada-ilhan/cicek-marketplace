@@ -88,6 +88,7 @@ describe("seller application form shows the localized refusal", () => {
     const expected = getMessages("az").market.common[key];
     expect(await screen.findByText(expected)).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(expected);
+    expect(screen.getByRole("alert").textContent).not.toMatch(/\b60\b/); // Retry-After is forwarded but never shown
   });
 });
 

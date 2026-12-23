@@ -41,7 +41,8 @@ internal sealed class TrustedPeers(IReadOnlyList<IPAddress> proxies, IReadOnlyLi
 
     // A wide range would let any host in it choose its own client address with X-Forwarded-For.
     private static int MinimumPrefix(System.Net.IPNetwork network) =>
-        network.BaseAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 16 : 48;
+        network.BaseAddress.IsIPv4MappedToIPv6 ? 96 + 16 // an IPv4 range written in IPv6 form keeps the IPv4 minimum
+        : network.BaseAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 16 : 48;
 
     public bool Contains(IPAddress? address)
     {
