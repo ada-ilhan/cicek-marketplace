@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { AdminNavLink } from "@/components/AdminNavLink";
+import { SignOutButton } from "@/features/auth/SignOutButton";
 import { LocaleSwitcher } from "@/components/LocaleSwitcher";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { PortalNavigation } from "@/lib/portal-navigation";
@@ -95,11 +96,16 @@ export function SiteNav({ signedIn, navigation }: { signedIn: boolean; navigatio
               </li>
             )}
             <AdminNavLink href={navigation.adminHref} />
-            {navigation.customerPages && (
+            {navigation.customerPages ? (
               <li>
                 <Link href="/account" className={linkClass}>
                   {messages.nav.account}
                 </Link>
+              </li>
+            ) : (
+              // The seller and administrator portals have no account page: sign-out lives in the navigation.
+              <li className="px-3 py-1 md:p-0">
+                <SignOutButton redirectTo="/login" />
               </li>
             )}
           </>

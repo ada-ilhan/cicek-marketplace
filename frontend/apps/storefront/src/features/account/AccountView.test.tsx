@@ -89,3 +89,31 @@ describe("AccountView sign-out", () => {
     expect(screen.getByRole("button", { name: messages.account.signOut })).toBeEnabled();
   });
 });
+
+describe("AccountView not-admitted identity", () => {
+  it("offers only the sign-out when the portal refuses the identity, without a retry", async () => {
+    const fetchMock = vi.fn((path: string) =>
+      Promise.resolve(
+        path.endsWith("/me")
+          ? new Response(JSON.stringify({ status: 403, code: "portal.not_admitted" }), {
+              status: 403,
+              headers: { "Content-Type": "application/problem+json" },
+            })
+          : new Response(null, { status: 204 }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <I18nProvider locale="en" messages={messages}>
+        <QueryClientProvider client={new QueryClient()}>
+          <AccountView />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText(messages.account.notAdmittedTitle)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: messages.account.signOut })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: messages.account.retry })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

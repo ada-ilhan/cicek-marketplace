@@ -83,6 +83,9 @@ const tr = {
     reference: "Destek referansı",
     signOut: "Çıkış yap",
     signOutFailed: "Çıkış yapılamadı; oturumunuz hâlâ açık. Lütfen tekrar deneyin.",
+    notAdmittedTitle: "Bu hesap bu portalı kullanamaz",
+    notAdmittedDescription:
+      "Bu hesapla bu portalda oturum açılamaz. Çıkış yapıp uygun bir hesapla tekrar giriş yapın.",
   },
   sessionNotice: {
     signOutUnconfirmedTitle: "Bu cihazdaki oturumunuz kapatıldı",
@@ -179,6 +182,9 @@ const en: Messages = {
     reference: "Support reference",
     signOut: "Sign out",
     signOutFailed: "Sign-out did not go through and you are still signed in. Please try again.",
+    notAdmittedTitle: "This account cannot use this portal",
+    notAdmittedDescription:
+      "This account cannot be signed in to this portal. Sign out and sign in again with a suitable account.",
   },
   sessionNotice: {
     signOutUnconfirmedTitle: "You were signed out on this device",

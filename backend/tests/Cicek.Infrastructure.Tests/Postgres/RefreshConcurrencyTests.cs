@@ -204,6 +204,54 @@ public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
         Assert.Equal(1, await UsableSessionsAsync(services, user));
     }
 
+    [Fact]
+    public async Task Revoking_the_same_family_twice_succeeds_both_times_changes_nothing_the_second_time_and_spares_other_families()
+    {
+        database.SkipIfUnavailable();
+        await using var services = Services();
+        var user = await CustomerAsync(services);
+        var token = await SignInAsync(services, user);
+        var otherFamily = await SignInAsync(services, user); // another sign-in of the same account: a family of its own
+
+        await NewLogoutAsync(services, token).WaitAsync(Bound, Ct);
+        Assert.Equal(RefreshSessionRevocationReason.LoggedOut, await ReasonOfAsync(services, token));
+        var revokedAt = await RevokedAtOfAsync(services, token);
+        Assert.NotNull(revokedAt);
+
+        await NewLogoutAsync(services, token).WaitAsync(Bound, Ct); // the repeat after an answer that never arrived
+
+        Assert.Equal(RefreshSessionRevocationReason.LoggedOut, await ReasonOfAsync(services, token)); // the first reason is kept
+        Assert.Equal(revokedAt, await RevokedAtOfAsync(services, token)); // and so is the first revocation time: nothing was rewritten
+        Assert.Equal(1, await UsableSessionsAsync(services, user)); // only the other family is left
+        Assert.True((await NewRefreshAsync(services, otherFamily)).IsSuccess);
+        Assert.Equal(AuthErrors.InvalidRefreshToken, (await NewRefreshAsync(services, token)).Error);
+    }
+
+    [Fact]
+    public async Task Revoking_with_an_already_rotated_token_revokes_the_current_successor_and_a_repeat_is_harmless()
+    {
+        database.SkipIfUnavailable();
+        await using var services = Services();
+        var user = await CustomerAsync(services);
+        var original = await SignInAsync(services, user);
+        var head = (await NewRefreshAsync(services, original)).Value.RefreshToken; // original is consumed, head is current
+
+        var rotatedAt = await RevokedAtOfAsync(services, original);
+
+        await NewLogoutAsync(services, original).WaitAsync(Bound, Ct); // presenting the consumed token still names the family
+        var headRevokedAt = await RevokedAtOfAsync(services, head);
+        Assert.NotNull(headRevokedAt);
+        await NewLogoutAsync(services, original).WaitAsync(Bound, Ct);
+        await NewLogoutAsync(services, head).WaitAsync(Bound, Ct);
+        Assert.Equal(headRevokedAt, await RevokedAtOfAsync(services, head)); // the repeats changed nothing
+        Assert.Equal(rotatedAt, await RevokedAtOfAsync(services, original));
+
+        Assert.Equal(0, await UsableSessionsAsync(services, user));
+        Assert.Equal(RefreshSessionRevocationReason.Rotated, await ReasonOfAsync(services, original)); // history is not rewritten
+        Assert.Equal(RefreshSessionRevocationReason.LoggedOut, await ReasonOfAsync(services, head));
+        Assert.Equal(AuthErrors.InvalidRefreshToken, (await NewRefreshAsync(services, head)).Error);
+    }
+
     // ---- infrastructure ----
 
     private ServiceProvider Services() => PostgresTestDatabase.CreateServices(database.RequiredSettings.AppConfiguration());
@@ -264,6 +312,14 @@ public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
         var hash = RefreshTokenSecrets.Hash(token);
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshSessions
             .Where(s => s.TokenHash == hash).Select(s => s.RevocationReason).SingleAsync(Ct);
+    }
+
+    private static async Task<DateTimeOffset?> RevokedAtOfAsync(ServiceProvider services, string token)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var hash = RefreshTokenSecrets.Hash(token);
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshSessions
+            .Where(s => s.TokenHash == hash).Select(s => s.RevokedAt).SingleAsync(Ct);
     }
 
     private static async Task<Guid> FamilyOfAsync(ServiceProvider services, string token)

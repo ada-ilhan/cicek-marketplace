@@ -24,7 +24,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const { locale, messages } = await getRequestI18n();
   // Presence of the HttpOnly refresh cookie only drives navigation; the API authorizes every request.
   const config = serverConfig();
-  const signedIn = Boolean(readSessionTokens(await cookies(), config.cookieSecure).refreshToken);
+  const signedIn = Boolean(readSessionTokens(await cookies(), config).refreshToken);
   const navigation = portalNavigation(config);
 
   return (

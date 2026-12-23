@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isUserAdmitted } from "@/lib/portal-admission";
 import { isBffOperationAllowed } from "@/lib/portal-policy";
 import { isSameOriginRequest, toUpstreamApiPath } from "@/lib/security";
 import { serverConfig } from "@/lib/server-config";
 import { readSessionTokens } from "@/lib/session";
-import { SESSION_REFRESH_REQUIRED } from "@/lib/session-contract";
+import { PORTAL_NOT_ADMITTED, SESSION_REFRESH_REQUIRED } from "@/lib/session-contract";
 import { bffProblem, newCorrelationId, unavailableProblem, upstreamHeaders } from "@/lib/upstream";
 
 type RouteContext = { params: Promise<{ path: string[] }> };
@@ -33,7 +34,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
   }
 
   const correlationId = newCorrelationId();
-  const tokens = readSessionTokens(request.cookies, config.cookieSecure);
+  const tokens = readSessionTokens(request.cookies, config);
   const body = request.method === "GET" ? undefined : await request.arrayBuffer();
 
   try {
@@ -42,7 +43,18 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
       return bffProblem(401, "The session needs to be renewed.", SESSION_REFRESH_REQUIRED);
     }
 
-    const response = new NextResponse(upstream.status === 204 ? null : upstream.body, {
+    let answerBody: BodyInit | null = upstream.status === 204 ? null : upstream.body;
+    if (isCurrentUserRequest(request.method, path) && upstream.ok) {
+      // The one answer that carries the identity's roles: re-check admission on it (fail closed on anything unreadable). This
+      // never changes cookies; ending the session is the refresh route's job.
+      const text = await upstream.text();
+      if (!isUserAdmitted(config.portal, parseJson(text))) {
+        return bffProblem(403, "This account cannot use this portal.", PORTAL_NOT_ADMITTED);
+      }
+      answerBody = text;
+    }
+
+    const response = new NextResponse(answerBody, {
       status: upstream.status,
     });
     for (const name of FORWARDED_RESPONSE_HEADERS) {
@@ -55,6 +67,19 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
     return unavailableProblem();
   }
 }
+
+function isCurrentUserRequest(method: string, path: string[]): boolean {
+  return method === "GET" && path.length === 2 && path[0] === "v1" && path[1] === "me";
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 function forward(
   request: NextRequest,
   path: string,

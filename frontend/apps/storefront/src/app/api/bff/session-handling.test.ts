@@ -45,9 +45,9 @@ beforeEach(() => {
 
 describe("the data proxy and the session", () => {
   it.each([
-    ["GET", "cicek_rt=current"],
-    ["GET", "cicek_at=stale; cicek_rt=current"],
-    ["POST", "cicek_rt=current"],
+    ["GET", "cicek_all_rt=current"],
+    ["GET", "cicek_all_at=stale; cicek_all_rt=current"],
+    ["POST", "cicek_all_rt=current"],
   ] as const)(
     "asks the browser to renew and never exchanges the refresh token (%s %s)",
     async (method, cookie) => {
@@ -76,7 +76,7 @@ describe("the data proxy and the session", () => {
     async (status) => {
       upstreamStatus = status;
 
-      const response = await call("POST", "cicek_at=current; cicek_rt=current");
+      const response = await call("POST", "cicek_all_at=current; cicek_all_rt=current");
 
       expect(response.status).toBe(status);
       expect(response.headers.getSetCookie()).toEqual([]);

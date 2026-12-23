@@ -5,7 +5,8 @@ import { Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useCurrentUser } from "@/features/auth/api";
+import { isNotAdmitted, useCurrentUser } from "@/features/auth/api";
+import { NotAdmittedNotice } from "@/features/auth/NotAdmittedNotice";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { adminPermissions } from "./permissions";
 
@@ -26,6 +27,10 @@ export function AdminShell({ permission, children }: { permission: string; child
         <Spinner label={messages.market.common.loading} />
       </Card>
     );
+  }
+
+  if (isNotAdmitted(me.error)) {
+    return <NotAdmittedNotice redirectTo="/login" />;
   }
 
   if (me.isError && !(me.error instanceof ApiError && me.error.kind === "unauthorized")) {
