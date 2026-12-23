@@ -13,12 +13,14 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  // Validated before anything else (and outside the try below, which would turn a configuration error into a 502).
+  const config = serverConfig();
   const { id } = await context.params;
   if (!GUID.test(id)) return new NextResponse(null, { status: 404 });
 
   let upstream: Response;
   try {
-    upstream = await fetch(new URL(`/api/v1/media/${id.toLowerCase()}`, serverConfig().apiBaseUrl), {
+    upstream = await fetch(new URL(`/api/v1/media/${id.toLowerCase()}`, config.apiBaseUrl), {
       headers: { Accept: "image/*", ...clientAddressHeaders(request.headers) },
       cache: "no-store",
     });

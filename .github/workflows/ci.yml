@@ -108,6 +108,8 @@ jobs:
     env:
       API_BASE_URL: http://localhost:5080
       APP_ORIGIN: http://localhost:3000
+      PORTAL: all
+      CICEK_ENVIRONMENT: development
       COOKIE_SECURE: "false"
       NEXT_PUBLIC_DEFAULT_LOCALE: az
     steps:

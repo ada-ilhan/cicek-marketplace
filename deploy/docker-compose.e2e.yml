@@ -9,6 +9,8 @@ services:
     environment:
       API_BASE_URL: http://api:8080
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      PORTAL: ${PORTAL:-all}
+      CICEK_ENVIRONMENT: ${CICEK_ENVIRONMENT:-development}
       COOKIE_SECURE: "false"
       NEXT_PUBLIC_DEFAULT_LOCALE: az
     ports:
