@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clientAddressHeaders } from "@/lib/client-address";
+import { foreignRouteResponse } from "@/lib/portal-guard";
 import { serverConfig } from "@/lib/server-config";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,6 +16,8 @@ export async function GET(
 ): Promise<NextResponse> {
   // Validated before anything else (and outside the try below, which would turn a configuration error into a 502).
   const config = serverConfig();
+  const foreign = foreignRouteResponse(request);
+  if (foreign) return foreign;
   const { id } = await context.params;
   if (!GUID.test(id)) return new NextResponse(null, { status: 404 });
 

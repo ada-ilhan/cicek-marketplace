@@ -4,9 +4,11 @@ import { FlowerGlyph } from "@/components/SafeImage";
 import { ProductGrid } from "@/features/catalog/ProductCard";
 import { ShopGrid } from "@/features/catalog/ShopCard";
 import { getRequestI18n } from "@/lib/i18n/server";
+import { requirePortal } from "@/lib/portal-page-guard";
 import { load, publicApi } from "@/lib/public-api";
 
 export default async function HomePage() {
+  requirePortal("customer"); // the seller and administrator portals redirect "/" to their own home in proxy.ts
   const { messages } = await getRequestI18n();
   const t = messages.home;
   const api = publicApi();

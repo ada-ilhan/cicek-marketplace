@@ -11,13 +11,20 @@ async function fakeApi(target: Request | URL | string, init?: RequestInit): Prom
   return Response.json({}, { status: upstreamStatus });
 }
 
+// The portal allow-list admits GET only on reads and POST only on writes, so each method uses an operation it allows.
+const operations = {
+  GET: { segments: ["v1", "cart"], upstream: "/api/v1/cart" },
+  POST: { segments: ["v1", "checkout"], upstream: "/api/v1/checkout" },
+} as const;
+
 async function call(method: "GET" | "POST", cookie: string) {
   const handlers = await import("@/app/api/bff/[...path]/route");
-  const request = new NextRequest("http://localhost:3000/api/bff/v1/checkout", {
+  const { segments } = operations[method];
+  const request = new NextRequest(`http://localhost:3000/api/bff/${segments.join("/")}`, {
     method,
     headers: { cookie, origin: "http://localhost:3000" },
   });
-  return handlers[method](request, { params: Promise.resolve({ path: ["v1", "checkout"] }) });
+  return handlers[method](request, { params: Promise.resolve({ path: [...segments] }) });
 }
 
 beforeAll(() => {
@@ -51,7 +58,7 @@ describe("the data proxy and the session", () => {
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({ code: "session.refresh_required" });
       expect(response.headers.getSetCookie()).toEqual([]);
-      expect(calls).toEqual(["/api/v1/checkout"]);
+      expect(calls).toEqual([operations[method].upstream]);
     },
   );
 
@@ -73,7 +80,7 @@ describe("the data proxy and the session", () => {
 
       expect(response.status).toBe(status);
       expect(response.headers.getSetCookie()).toEqual([]);
-      expect(calls).toEqual(["/api/v1/checkout"]);
+      expect(calls).toEqual([operations.POST.upstream]);
     },
   );
 });
