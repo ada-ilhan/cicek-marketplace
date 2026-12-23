@@ -1,7 +1,7 @@
 /**
  * Runs once when the server process starts (`next start`, the standalone server and `next dev`), never during
- * `next build`. An invalid configuration makes the process exit before it accepts a request, so a misconfigured
- * portal cannot serve traffic. The edge runtime (proxy) holds no server configuration and is skipped.
+ * `next build`. Next holds every request until this succeeds and exits the process (code 1) when it throws, so a
+ * misconfigured portal never serves traffic. The edge runtime (proxy) holds no server configuration and is skipped.
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;

@@ -3,8 +3,9 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 // Startup validation of the real server: the built application must exit with code 1 at startup (instead of serving
-// requests) when the portal configuration is invalid. Each child gets an explicit configuration, not the job's.
-// PORTAL and CICEK_ENVIRONMENT are set to "" (not deleted) so a developer's .env.local cannot fill them in.
+// requests) when the portal configuration is invalid. Next binds the port first and holds every request until
+// instrumentation succeeds, so the proof is the exit code and the message, not a closed port. Each child gets an
+// explicit configuration, not the job's.
 const CONFIGURATION_VARIABLES = [
   "PORTAL",
   "CICEK_ENVIRONMENT",
@@ -27,13 +28,9 @@ async function startServer(configuration: Record<string, string>) {
     NO_COLOR: "1",
     NEXT_TELEMETRY_DISABLED: "1",
   };
-  for (const name of CONFIGURATION_VARIABLES) delete env[name];
-  Object.assign(env, {
-    PORTAL: "",
-    CICEK_ENVIRONMENT: "",
-    API_BASE_URL: "http://localhost:5080",
-    ...configuration,
-  });
+  // Blank (not delete) every setting: Next fills a variable that is absent from the environment from .env.local.
+  for (const name of CONFIGURATION_VARIABLES) env[name] = "";
+  Object.assign(env, { API_BASE_URL: "http://localhost:5080", ...configuration });
 
   const next = path.join(process.cwd(), "..", "..", "node_modules", "next", "dist", "bin", "next");
   const child = spawn(process.execPath, [next, "start", "--port", STARTUP_PORT], {
@@ -102,7 +99,6 @@ for (const scenario of invalidStartups) {
     expect(exit).toBe(1);
     expect(output).toContain(scenario.expected);
     expect(output).not.toContain("topsecret");
-    expect(output).not.toMatch(/Ready in|started server/i);
   });
 }
 

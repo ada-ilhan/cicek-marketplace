@@ -99,7 +99,7 @@ export function parseServerConfig(env: Environment): ServerConfig {
     return checked.origin;
   };
 
-  const appOrigin = env.APP_ORIGIN === undefined ? undefined : origin("APP_ORIGIN", env.APP_ORIGIN);
+  const appOrigin = origin("APP_ORIGIN", env.APP_ORIGIN);
   if (env.APP_ORIGIN === undefined) problems.push("APP_ORIGIN (required)");
 
   const rawSecure = env.COOKIE_SECURE;
