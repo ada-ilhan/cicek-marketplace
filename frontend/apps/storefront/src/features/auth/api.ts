@@ -2,7 +2,7 @@ import type { CurrentUser } from "@cicek/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@cicek/api-client";
 import { bffFetch } from "@/lib/bff-client";
-import { SESSION_LOGOUT_UNCONFIRMED } from "@/lib/session-contract";
+import { PORTAL_NOT_ADMITTED, SESSION_LOGOUT_UNCONFIRMED } from "@/lib/session-contract";
 import { withSessionLock } from "@/lib/session-coordinator";
 import type { LoginValues, RegisterValues } from "./schemas";
 
@@ -41,6 +41,11 @@ export const authApi = {
   logout,
   currentUser: () => bffFetch<CurrentUser>("/api/bff/v1/me"),
 };
+
+/** The BFF refused the answer because this portal does not admit the signed-in identity (nothing to retry). */
+export function isNotAdmitted(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && error.code === PORTAL_NOT_ADMITTED;
+}
 
 /** Server state for the signed-in user. Retries only transient failures. */
 export function useCurrentUser() {

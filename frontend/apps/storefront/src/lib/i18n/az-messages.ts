@@ -80,6 +80,9 @@ export const azMessages: Messages = {
     reference: "Dəstək istinadı",
     signOut: "Çıxış",
     signOutFailed: "Çıxış alınmadı və sessiyanız hələ də açıqdır. Yenidən cəhd edin.",
+    notAdmittedTitle: "Bu hesab bu portaldan istifadə edə bilməz",
+    notAdmittedDescription:
+      "Bu hesabla bu portala daxil olmaq mümkün deyil. Çıxış edin və uyğun hesabla yenidən daxil olun.",
   },
   sessionNotice: {
     signOutUnconfirmedTitle: "Bu cihazda sessiyanız bağlandı",

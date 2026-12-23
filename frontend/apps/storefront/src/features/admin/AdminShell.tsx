@@ -5,7 +5,8 @@ import { Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useCurrentUser } from "@/features/auth/api";
+import { isNotAdmitted, useCurrentUser } from "@/features/auth/api";
+import { SignOutButton } from "@/features/auth/SignOutButton";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { adminPermissions } from "./permissions";
 
@@ -25,6 +26,16 @@ export function AdminShell({ permission, children }: { permission: string; child
       <Card className="flex justify-center py-16">
         <Spinner label={messages.market.common.loading} />
       </Card>
+    );
+  }
+
+  if (isNotAdmitted(me.error)) {
+    return (
+      <EmptyState
+        title={messages.account.notAdmittedTitle}
+        description={messages.account.notAdmittedDescription}
+        action={<SignOutButton redirectTo="/login" />}
+      />
     );
   }
 

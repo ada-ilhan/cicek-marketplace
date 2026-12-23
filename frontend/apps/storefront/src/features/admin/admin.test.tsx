@@ -10,6 +10,7 @@ import { AdminShopDetail } from "./AdminShops";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/shops",
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -44,6 +45,24 @@ describe("AdminShell access control (UX layer; the API enforces the same permiss
 
     expect(await screen.findByText(t.accessDenied.title)).toBeInTheDocument();
     expect(screen.queryByText("secret admin content")).not.toBeInTheDocument();
+  });
+
+  it("shows a not-admitted state with a sign-out, and no content or retry loop, when the portal refuses the identity (403)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      json(403, {
+        status: 403,
+        code: "portal.not_admitted",
+        title: "This account cannot use this portal.",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<AdminShell permission={adminPermissions.shops}>secret admin content</AdminShell>);
+
+    expect(await screen.findByText(messages.account.notAdmittedTitle)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: messages.account.signOut })).toBeInTheDocument();
+    expect(screen.queryByText("secret admin content")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: messages.market.common.retry })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("shows access denied when the session is gone (401)", async () => {
