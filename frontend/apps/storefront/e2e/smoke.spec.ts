@@ -494,7 +494,8 @@ if (!process.env.E2E_BASE_URL) {
       const secrets = { cookie: "cicek_rt=zzrefreshsecret; cicek_at=zzaccesssecret" };
       for (const headers of [secrets, { ...secrets, rsc: "1" }]) {
         const document = await server.request("/login", { headers });
-        expect(document.status).toBe(200);
+        // Next itself answers an RSC request without its router hash with a redirect; only the document must be 200.
+        expect("rsc" in headers ? [200, 307] : [200]).toContain(document.status);
         for (const forbidden of [api.url, "zzrefreshsecret", "zzaccesssecret", "API_BASE_URL"]) {
           expect(document.body).not.toContain(forbidden);
         }
