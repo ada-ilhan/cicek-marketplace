@@ -184,7 +184,9 @@ let cached: ServerConfig | undefined;
 
 /**
  * Validated, immutable server-only configuration, read once from the process environment (never from a request).
- * It is evaluated at server start (see instrumentation.ts) and again on first use as defense in depth.
+ * It is evaluated by instrumentation.ts (in production when the first request is prepared, not at process start) and
+ * again on first use as defense in depth; a failure is not cached, so every call keeps failing until the environment
+ * is valid.
  */
 export function serverConfig(): ServerConfig {
   return (cached ??= parseServerConfig(process.env));
