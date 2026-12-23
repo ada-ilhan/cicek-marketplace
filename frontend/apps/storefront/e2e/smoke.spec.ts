@@ -320,6 +320,13 @@ if (!process.env.E2E_BASE_URL) {
       const rsc = { rsc: "1", "next-router-prefetch": "1", cookie: SESSION };
       expect((await server.request("/admin?_rsc=abc", { headers: rsc })).status).toBe(404);
       expect((await server.request("/seller?_rsc=abc", { headers: rsc })).status).toBe(404);
+      // The cross-portal links come from the configured origins, never from the request.
+      const page = await server.request("/login", { headers: { "x-forwarded-host": "evil.example" } });
+      expect(page.body).toContain('href="http://seller.localhost:3001/seller"');
+      expect(page.body).not.toContain("evil.example");
+
+      // BFF: allowed reaches the API, foreign never does.
+      expect((await server.request("/api/bff/v1/me", { headers: { cookie: SESSION } })).status).toBe(200);
       expect(api.requests).toEqual(["GET /api/v1/me"]);
       for (const [method, pathname] of [
         ["GET", "/api/bff/v1/admin/overview"],
