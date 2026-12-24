@@ -362,7 +362,11 @@ const pages: { role: Role; path: (w: World) => string; name: string }[] = [
   { role: "admin", path: () => "/admin/users", name: "admin-users" },
 ];
 
-/** Pages captured as review screenshots when E2E_SCREENSHOT_DIR is set (customer, seller and administrator shells). */
+/**
+ * Pages captured as review screenshots when E2E_SCREENSHOT_DIR is set (customer, seller and administrator shells). CI uploads
+ * them as an artifact of a PUBLIC repository: keep this list to pages that show only this suite's synthetic data, and review
+ * the rendered result before adding a page.
+ */
 const SCREENSHOT_PAGES: ReadonlySet<string> = new Set([
   "home",
   "products",
