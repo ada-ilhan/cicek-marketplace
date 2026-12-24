@@ -3520,7 +3520,8 @@
       "LoginCommand": {
         "required": [
           "email",
-          "password"
+          "password",
+          "portal"
         ],
         "type": "object",
         "properties": {
@@ -3528,6 +3529,14 @@
             "type": "string"
           },
           "password": {
+            "type": "string"
+          },
+          "portal": {
+            "enum": [
+              "customer",
+              "seller",
+              "admin"
+            ],
             "type": "string"
           }
         }
@@ -4343,11 +4352,20 @@
       },
       "RefreshTokensCommand": {
         "required": [
-          "refreshToken"
+          "refreshToken",
+          "portal"
         ],
         "type": "object",
         "properties": {
           "refreshToken": {
+            "type": "string"
+          },
+          "portal": {
+            "enum": [
+              "customer",
+              "seller",
+              "admin"
+            ],
             "type": "string"
           }
         }
@@ -4355,7 +4373,8 @@
       "RegisterCustomerCommand": {
         "required": [
           "email",
-          "password"
+          "password",
+          "portal"
         ],
         "type": "object",
         "properties": {
@@ -4363,6 +4382,13 @@
             "type": "string"
           },
           "password": {
+            "type": "string"
+          },
+          "portal": {
+            "enum": [
+              "customer",
+              "seller"
+            ],
             "type": "string"
           }
         }
