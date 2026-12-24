@@ -1,8 +1,10 @@
 import { ApiError } from "@cicek/api-client";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { createAppQueryClient, resetOnRestoredPage } from "./query-client";
 import { useCurrentUser } from "@/features/auth/api";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const unauthorized = () => new ApiError({ kind: "unauthorized", status: 401, message: "no session" });
 
@@ -121,7 +123,6 @@ describe("query cache and the end of a session", () => {
     const firstGone = seen.indexOf("nobody");
     expect(firstGone).toBeGreaterThanOrEqual(0);
     expect(seen.slice(firstGone)).not.toContain("a@example.com");
-    vi.unstubAllGlobals();
   });
 });
 
@@ -144,5 +145,34 @@ describe("restored pages", () => {
 
     stop();
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe("a session that stays refused", () => {
+  it("starts one reset, not a storm, while an active view keeps answering 401 next to one that succeeds", async () => {
+    const client = createAppQueryClient();
+    let okCalls = 0;
+    let badCalls = 0;
+    const ok = new QueryObserver(client, {
+      queryKey: ["ok"],
+      queryFn: () => Promise.resolve(++okCalls),
+      retry: false,
+    });
+    const bad = new QueryObserver(client, {
+      queryKey: ["bad"],
+      queryFn: () => {
+        badCalls += 1;
+        return Promise.reject(unauthorized());
+      },
+      retry: false,
+    });
+    const stops = [ok.subscribe(() => undefined), bad.subscribe(() => undefined)];
+
+    await waitFor(() => expect(badCalls).toBeGreaterThanOrEqual(2)); // first load, then the reset's reload
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stops.forEach((stop) => stop());
+
+    expect(badCalls).toBeLessThanOrEqual(3);
+    expect(okCalls).toBeLessThanOrEqual(3);
   });
 });

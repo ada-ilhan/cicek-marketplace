@@ -15,12 +15,15 @@ import { retryTransientOnly } from "./query-retry";
  *  - Signing in always ends in a full page load (see hardNavigate), which starts with an empty cache; sign-out clears it.
  */
 export function createAppQueryClient(): QueryClient {
+  // One reset at a time: a 401 that keeps coming back during the reload of the active views must not start another reset.
+  let resetting = false;
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({
       onError: (error) => {
-        if (error instanceof ApiError && error.kind === "unauthorized" && holdsData(client)) {
+        if (error instanceof ApiError && error.kind === "unauthorized" && !resetting && holdsData(client)) {
+          resetting = true;
           // Not synchronously: this runs inside the cache's own notification.
-          queueMicrotask(() => void client.resetQueries());
+          queueMicrotask(() => void client.resetQueries().finally(() => (resetting = false)));
         }
       },
     }),

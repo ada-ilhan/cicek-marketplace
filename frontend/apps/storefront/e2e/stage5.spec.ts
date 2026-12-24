@@ -451,6 +451,8 @@ test("the customer purchase screens fit 320 px and their primary controls are to
   }
   expect(overflowing).toEqual([]);
   for (const [name, height] of Object.entries(heights)) expect(height, name).toBeGreaterThanOrEqual(43.5);
+  // Later tests share this page: give it back its desktop viewport.
+  await page.setViewportSize({ width: 1280, height: 800 });
 });
 
 test("the mobile menu opens, exposes its state and closes with Escape", async () => {

@@ -135,8 +135,8 @@ public sealed class PlaceCheckoutHandler(
 
         // The cart as it is now, inside the transaction. If it no longer holds exactly what was priced (another request already
         // consumed or changed it), nothing is reserved: replay the same key's order if there is one, otherwise ask for a review.
-        var cart = await db.Carts.Include(c => c.Items).SingleAsync(c => c.CustomerId == customerId, ct);
-        if (!SameLines(cart, lines))
+        var cart = await db.Carts.Include(c => c.Items).SingleOrDefaultAsync(c => c.CustomerId == customerId, ct);
+        if (cart is null || !SameLines(cart, lines))
         {
             await transaction.RollbackAsync(ct);
             if (await FindExistingAsync(customerId, key, ct) is { } replayed)
