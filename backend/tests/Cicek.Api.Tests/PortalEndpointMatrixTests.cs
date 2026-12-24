@@ -257,6 +257,7 @@ public sealed class PortalEndpointMatrixTests(ApiTestHost host)
         var response = await client.GetAsync(path, Ct);
 
         Assert.NotEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.True((int)response.StatusCode < 500 && response.StatusCode != HttpStatusCode.NotFound, $"{path} answered {(int)response.StatusCode}");
         if (response.StatusCode == HttpStatusCode.Forbidden)
         {
             Assert.NotEqual("auth.portal_forbidden", await CodeOf(response));

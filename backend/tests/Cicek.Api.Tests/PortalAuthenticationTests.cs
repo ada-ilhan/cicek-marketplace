@@ -77,8 +77,7 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
 
         var response = await client.GetAsync(OwnEndpoint(audience), Ct); // (/me answers 401 itself for an account that does not exist)
 
-        Assert.NotEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     public static TheoryData<string, string[]> UnacceptableAudiences => new()
@@ -105,7 +104,7 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
         var token = TestTokens.Mint(ApiTestHost.SigningKey, DateTime.UtcNow.AddMinutes(5), audiences, [Roles.Administrator]);
         using var client = ClientWithToken(token);
 
-        foreach (var path in new[] { MePath, "/api/v1/admin/overview", "/api/v1/me/orders", "/api/v1/my/shops" })
+        foreach (var path in new[] { "/api/v1/admin/overview", "/api/v1/me/orders", "/api/v1/my/shops" })
         {
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path, Ct)).StatusCode);
         }
@@ -132,11 +131,17 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
             ["not a jwt"] = "not-a-jwt",
         };
 
+        using (var control = ClientWithToken(TestTokens.Valid(TestTokens.CustomerAudience, Roles.Customer)))
+        {
+            // Positive control on the same probe path: without it the rejections below would prove nothing.
+            Assert.Equal(HttpStatusCode.OK, (await control.GetAsync("/api/v1/me/orders", Ct)).StatusCode);
+        }
+
         foreach (var (name, token) in candidates)
         {
             using var client = ClientWithToken(token);
             Assert.True(
-                (await client.GetAsync(MePath, Ct)).StatusCode == HttpStatusCode.Unauthorized,
+                (await client.GetAsync("/api/v1/me/orders", Ct)).StatusCode == HttpStatusCode.Unauthorized,
                 $"'{name}' was not rejected");
         }
     }
@@ -151,8 +156,8 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
         using var good = factory.CreateClient();
         good.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Valid(TestTokens.CustomerAudience, Roles.Customer));
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(MePath, Ct)).StatusCode);
-        Assert.NotEqual(HttpStatusCode.Unauthorized, (await good.GetAsync("/api/v1/me/orders", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me/orders", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await good.GetAsync("/api/v1/me/orders", Ct)).StatusCode);
     }
 
     // ---- Issued tokens ---------------------------------------------------------------------------------------------
@@ -182,7 +187,7 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
         var customer = handler.ReadJsonWebToken((await host.SignInAsUserWithRolesAsync(Portal.Customer, Roles.Customer)).AccessToken);
         var seller = handler.ReadJsonWebToken((await host.SignInAsUserWithRolesAsync(Portal.Seller, Roles.Customer)).AccessToken);
 
-        Assert.True(admin.ValidTo - admin.ValidFrom <= TimeSpan.FromMinutes(5));
+        Assert.Equal(TimeSpan.FromMinutes(5), admin.ValidTo - admin.ValidFrom); // the default 10 minutes is capped, not zeroed
         Assert.Equal(TimeSpan.FromMinutes(10), customer.ValidTo - customer.ValidFrom); // the configured default is untouched
         Assert.Equal(TimeSpan.FromMinutes(10), seller.ValidTo - seller.ValidFrom);
     }
@@ -430,8 +435,9 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
         var email = await host.CreateUserWithRolesAsync(Roles.Customer);
         var session = await host.LoginAsync(email, Portal.Customer);
         using var client = host.CreateClient();
-        var rotated = (await (await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(session.RefreshToken, "customer"), Ct))
-            .Content.ReadFromJsonAsync<AuthSessionDto>(Ct))!;
+        var first = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(session.RefreshToken, "customer"), Ct);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var rotated = (await first.Content.ReadFromJsonAsync<AuthSessionDto>(Ct))!;
 
         var replay = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(session.RefreshToken, "seller"), Ct);
         var successor = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(rotated.RefreshToken, "customer"), Ct);

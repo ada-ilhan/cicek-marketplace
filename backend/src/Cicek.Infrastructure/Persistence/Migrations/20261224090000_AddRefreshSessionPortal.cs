@@ -12,7 +12,7 @@ namespace Cicek.Infrastructure.Persistence.Migrations
         {
             // Both statements below take ACCESS EXCLUSIVE on idn_refresh_sessions (adding a nullable column without a default
             // rewrites nothing; adding the check constraint scans the table once). Fail fast instead of queueing every session
-            // query behind a long transaction. Transaction-local, so it ends with the migration. Deploy with the API stopped.
+            // query behind a long transaction. Transaction-local, so it ends with the migration, and only effective while the migration runs inside its transaction (the EF default: never suppress it for this migration). Deploy with the API stopped.
             migrationBuilder.Sql("SET LOCAL lock_timeout = '15s';");
 
             // Nullable, permanently: rows written before portal binding keep a null portal. They stay revocable, are reported as
