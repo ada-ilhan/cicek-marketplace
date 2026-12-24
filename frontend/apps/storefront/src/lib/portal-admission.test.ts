@@ -103,6 +103,8 @@ describe("shared admission fixture", () => {
     expect([...fixture.roleNames].sort()).toEqual([...ROLES].sort());
     expect([...fixture.portals].sort()).toEqual(["admin", "customer", "seller"]);
     expect(fixture.subsets).toHaveLength(64);
+    // Every role of every subset is one of the six real names, so a misspelt role cannot leave a real subset untested.
+    for (const entry of fixture.subsets) for (const role of entry.roles) expect(fixture.roleNames).toContain(role);
     expect(new Set(fixture.subsets.map((entry) => [...entry.roles].sort().join("|"))).size).toBe(64);
     expect(fixture.edgeCases.length).toBeGreaterThan(0);
   });

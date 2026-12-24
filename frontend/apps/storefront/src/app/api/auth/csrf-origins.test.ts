@@ -97,7 +97,7 @@ describe("exact-origin CSRF protection between sibling portals", () => {
 
     const answer = await logout(request("/api/auth/logout", { origin: OWN }));
 
-    expect(answer.status).not.toBe(403); // the fake API fails the revocation (503 unconfirmed), which proves it was reached
+    expect(answer.status).toBe(503); // the fake API fails the revocation (503 unconfirmed), which proves it was reached
     expect(upstreamCalls).toBe(1);
   });
 });

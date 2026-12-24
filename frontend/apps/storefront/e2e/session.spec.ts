@@ -1,6 +1,7 @@
 import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 import {
   CUSTOMER_B_URL,
+  EXTERNAL_STACK,
   PORTAL_URLS,
   newPortalContext,
   sessionCookieNames,
@@ -312,6 +313,9 @@ test("where tabs cannot be coordinated, the user signs in again instead of riski
 // Origin header and cookies (they are host-only, and a port is not part of the host). The suite re-routes the requests;
 // a page on the second port would send another Origin, which is rejected (negative control below), so it is not used.
 test("one browser served by two storefront processes stays signed in", async ({ page, context }) => {
+  // Against the Compose stack the second process always exists: a missing address is a broken setup and must fail, not skip.
+  if (EXTERNAL_STACK && !CUSTOMER_B_URL)
+    throw new Error("E2E_CUSTOMER_B_URL is required with E2E_EXTERNAL_STACK.");
   test.skip(!CUSTOMER_B_URL, "Requires a second customer process (E2E_CUSTOMER_B_URL).");
   const secondPort = new URL(CUSTOMER_B_URL!).port;
   const canonicalOrigin = PORTAL_URLS.customer;

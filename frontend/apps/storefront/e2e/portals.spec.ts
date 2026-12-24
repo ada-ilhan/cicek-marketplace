@@ -181,6 +181,11 @@ test("cookies of the removed combined portal and of the pre-portal names are nev
   const email = uniqueEmail("legacy");
   const setup = await newPortalPage(browser, "customer");
   await register(setup, "customer", email);
+  // Real, valid tokens of this account (read here only to plant them under the dead names): if the BFF ever read a legacy
+  // cookie as a credential, the protected page below would open instead of redirecting.
+  const issued = await setup.context().cookies(PORTAL_URLS.customer);
+  const realAccess = issued.find((cookie) => cookie.name === "cicek_customer_at")!.value;
+  const realRefresh = issued.find((cookie) => cookie.name === "cicek_customer_rt")!.value;
   await setup.context().close();
 
   const page = await newPortalPage(browser, "customer");
@@ -189,7 +194,7 @@ test("cookies of the removed combined portal and of the pre-portal names are nev
   await page.context().addCookies(
     legacy.map((name) => ({
       name,
-      value: "not-a-credential",
+      value: name.endsWith("_at") ? realAccess : realRefresh,
       domain: host,
       path: "/",
       httpOnly: true,

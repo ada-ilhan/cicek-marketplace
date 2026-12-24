@@ -90,6 +90,8 @@ public sealed class PortalAdmissionTests
         Assert.Equal(1 << names.Length, subsets.Length);
         var distinct = subsets.Select(s => string.Join('|', s.GetProperty("roles").EnumerateArray().Select(e => e.GetString()!).Order(StringComparer.Ordinal)));
         Assert.Equal(subsets.Length, distinct.Distinct(StringComparer.Ordinal).Count());
+        // Every role of every subset is one of the six real names, so a misspelt role cannot leave a real subset untested.
+        Assert.All(subsets, s => Assert.All(s.GetProperty("roles").EnumerateArray().Select(e => e.GetString()!), role => Assert.Contains(role, names)));
 
         var cases = subsets.Concat(root.GetProperty("edgeCases").EnumerateArray()).ToArray();
         Assert.True(cases.Length > subsets.Length);
