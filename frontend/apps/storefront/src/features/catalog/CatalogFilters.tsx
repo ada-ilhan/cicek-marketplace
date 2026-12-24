@@ -1,7 +1,8 @@
 import type { Category } from "@cicek/api-client";
-import { SelectField, TextField } from "@cicek/ui";
+import { buttonClasses, SelectField, TextField } from "@cicek/ui";
+import Link from "next/link";
 import type { Messages } from "@/lib/i18n/messages";
-import { productSorts, type ProductFilters } from "./search-params";
+import { hasActiveFilters, productSorts, type ProductFilters } from "./search-params";
 
 /** Plain GET form: filtering works without client-side JavaScript. */
 export function CatalogFilters({
@@ -18,7 +19,7 @@ export function CatalogFilters({
     <form
       method="get"
       action="/products"
-      className="grid gap-4 rounded-2xl bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-6"
+      className="grid gap-4 rounded-card bg-surface p-4 shadow-card sm:grid-cols-2 lg:grid-cols-6"
     >
       <div className="lg:col-span-2">
         <TextField
@@ -73,11 +74,13 @@ export function CatalogFilters({
         />
         {messages.inStockOnly}
       </label>
-      <div className="lg:col-span-4 lg:text-right">
-        <button
-          type="submit"
-          className="min-h-11 rounded-lg bg-brand-600 px-5 font-semibold text-white hover:bg-brand-700"
-        >
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4 lg:justify-end">
+        {hasActiveFilters(filters) ? (
+          <Link href="/products" className={buttonClasses("ghost")}>
+            {messages.clearFilters}
+          </Link>
+        ) : null}
+        <button type="submit" className={buttonClasses("primary")}>
           {messages.apply}
         </button>
       </div>

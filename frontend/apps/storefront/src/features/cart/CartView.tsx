@@ -1,7 +1,7 @@
 "use client";
 
 import type { CartLine } from "@cicek/api-client";
-import { Alert, Button, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
+import { Alert, Button, buttonClasses, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import Link from "next/link";
 import { format, formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -40,7 +40,7 @@ export function CartView() {
         title={t.cart.emptyTitle}
         description={t.cart.emptyDescription}
         action={
-          <Link href="/products" className="font-medium text-brand-700 hover:underline">
+          <Link href="/products" className={buttonClasses("primary")}>
             {t.cart.browse}
           </Link>
         }
@@ -52,9 +52,17 @@ export function CartView() {
   const money = (amount: number) => formatMoney(amount, currency, t.intlLocale);
   const mutationError = setItem.error ?? removeItem.error;
   const busy = setItem.isPending || removeItem.isPending;
+  // Polite announcement of the re-priced total after a successful change (the visible totals update silently for screen readers).
+  const announcement =
+    (setItem.isSuccess || removeItem.isSuccess) && !busy && !mutationError
+      ? format(t.cart.updated, { total: money(cart.data.total) })
+      : "";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6" aria-busy={busy}>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
       {mutationError ? <Alert tone="error">{errorMessage(mutationError, t)}</Alert> : null}
       {cart.data.canCheckout ? null : <Alert tone="error">{t.cart.issuesAlert}</Alert>}
       {cart.data.shops.length > 1 ? <Alert tone="info">{t.cart.splitNotice}</Alert> : null}
@@ -90,10 +98,7 @@ export function CartView() {
           {t.cart.grandTotal}: <strong>{money(cart.data.total)}</strong>
         </p>
         {cart.data.canCheckout ? (
-          <Link
-            href="/checkout"
-            className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-5 font-semibold text-white hover:bg-brand-700"
-          >
+          <Link href="/checkout" className={buttonClasses("primary")}>
             {t.cart.checkout}
           </Link>
         ) : (
@@ -137,7 +142,8 @@ function CartLineRow({
       <label className="flex items-center gap-2 text-sm">
         <span>{t.cart.quantity}</span>
         <select
-          className="min-h-11 rounded-lg border border-ink-200 bg-white px-2"
+          aria-label={format(t.cart.quantityFor, { name: line.productName })}
+          className="min-h-11 rounded-control border border-border-strong bg-surface px-2"
           value={line.quantity}
           disabled={busy}
           onChange={(e) => onQuantity(Number(e.target.value))}
@@ -150,7 +156,12 @@ function CartLineRow({
         </select>
       </label>
       <p className="w-28 text-right font-semibold">{money(line.lineTotal)}</p>
-      <Button variant="ghost" onClick={onRemove} disabled={busy}>
+      <Button
+        variant="ghost"
+        onClick={onRemove}
+        disabled={busy}
+        aria-label={format(t.cart.removeFor, { name: line.productName })}
+      >
         {t.cart.remove}
       </Button>
     </li>

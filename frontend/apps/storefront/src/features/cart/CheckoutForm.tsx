@@ -1,14 +1,23 @@
 "use client";
 
 import { ApiError, type CheckoutResult } from "@cicek/api-client";
-import { Alert, Button, Card, TextAreaField, TextField } from "@cicek/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  ErrorSummary,
+  TextAreaField,
+  TextField,
+  type ErrorSummaryItem,
+} from "@cicek/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { localizeFieldErrors } from "@/lib/field-errors";
 import { format } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import type { Messages } from "@/lib/i18n/messages";
 import { cartApi, cartKey, errorMessage } from "./api";
 
 /** Mirrors the API's CheckoutRequestValidator; the server validates again (including the delivery window). */
@@ -41,12 +50,22 @@ export function CheckoutForm() {
   // One key per checkout attempt: resubmitting (double click, retry after a network error) returns the same orders.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string[]>>>({});
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<{ message: string; reviewCart: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CheckoutResult | null>(null);
+  const [invalidAttempts, setInvalidAttempts] = useState(0);
+  // Synchronous guard: two submit events in the same tick would both see `submitting === false`. Held until the request settles.
+  const inFlight = useRef(false);
+  const successHeading = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (result) successHeading.current?.focus();
+  }, [result]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     setFormError(null);
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<FieldName, string>;
     const parsed = checkoutSchema.safeParse(values);
@@ -58,6 +77,8 @@ export function CheckoutForm() {
         (errors[field] ??= []).push(t.checkout.errors[key] ?? issue.message);
       }
       setFieldErrors(errors);
+      setInvalidAttempts((n) => n + 1);
+      inFlight.current = false;
       return;
     }
 
@@ -83,10 +104,12 @@ export function CheckoutForm() {
         Object.keys(error.fieldErrors).length > 0
       ) {
         setFieldErrors(localizeFieldErrors<FieldName>(error.fieldErrors, t.common.invalidValue));
+        setInvalidAttempts((n) => n + 1);
       } else {
-        setFormError(errorMessage(error, t));
+        setFormError({ message: checkoutErrorMessage(error, t), reviewCart: needsCartReview(error) });
       }
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -94,9 +117,12 @@ export function CheckoutForm() {
   if (result) {
     return (
       <Card className="flex flex-col gap-4">
-        <Alert tone="success" title={t.checkout.successTitle}>
-          {format(t.checkout.successDescription, { count: result.orders.length })}
-        </Alert>
+        <div ref={successHeading} tabIndex={-1} className="outline-none">
+          <Alert tone="success" title={t.checkout.successTitle}>
+            {format(t.checkout.successDescription, { count: result.orders.length })}
+          </Alert>
+        </div>
+        <Alert tone="info">{t.checkout.successPaymentNote}</Alert>
         <ul className="list-inside list-disc">
           {result.orders.map((order) => (
             <li key={order.orderNumber}>
@@ -110,20 +136,40 @@ export function CheckoutForm() {
             </li>
           ))}
         </ul>
+        <Link href="/account/orders" className="font-medium text-brand-700 hover:underline">
+          {t.checkout.viewOrders}
+        </Link>
       </Card>
     );
   }
 
+  const summaryItems: ErrorSummaryItem[] = (Object.keys(fieldErrors) as FieldName[]).flatMap((name) => {
+    const message = fieldErrors[name]?.[0];
+    return message ? [{ field: name, message }] : [];
+  });
   const field = (name: FieldName) => ({ name, errors: fieldErrors[name] });
   return (
     <Card>
-      <form onSubmit={onSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
+      <form onSubmit={onSubmit} noValidate aria-busy={submitting} className="grid gap-5 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <Alert tone="info">{t.checkout.paymentNotice}</Alert>
         </div>
+        <div className="sm:col-span-2 empty:hidden">
+          <ErrorSummary title={t.checkout.errorSummary} items={summaryItems} focusSignal={invalidAttempts} />
+        </div>
         {formError ? (
           <div className="sm:col-span-2">
-            <Alert tone="error">{formError}</Alert>
+            <Alert tone="error">
+              {formError.message}
+              {formError.reviewCart ? (
+                <>
+                  {" "}
+                  <Link href="/cart" className="font-semibold underline">
+                    {t.checkout.reviewCart}
+                  </Link>
+                </>
+              ) : null}
+            </Alert>
           </div>
         ) : null}
         <TextField
@@ -172,5 +218,29 @@ export function CheckoutForm() {
         </div>
       </form>
     </Card>
+  );
+}
+
+/**
+ * A network failure or a 5xx after the request left the browser does not tell us whether the order was created. Say so,
+ * and tell the customer that resending the same form is safe (the Idempotency-Key makes the server return the original orders).
+ */
+export function checkoutErrorMessage(error: unknown, t: Messages["market"]): string {
+  if (error instanceof ApiError && isUncertain(error)) return t.checkout.uncertain;
+  return errorMessage(error, t);
+}
+
+function isUncertain(error: ApiError): boolean {
+  if (error.code === "service.busy" || error.code === "rate_limited") return false;
+  return error.kind === "network" || error.kind === "unavailable";
+}
+
+/** Conflicts that are resolved in the cart (price, stock, availability), not in this form. */
+function needsCartReview(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    ["checkout.price_changed", "checkout.insufficient_stock", "checkout.items_unavailable"].includes(
+      error.code ?? "",
+    )
   );
 }

@@ -33,6 +33,18 @@ export function parseProductFilters(params: RawParams): ProductFilters {
   };
 }
 
+/** True when any narrowing filter or non-default sort is applied (page is not a filter). */
+export function hasActiveFilters(filters: ProductFilters): boolean {
+  return Boolean(
+    filters.q ||
+    filters.categoryId ||
+    filters.minPrice ||
+    filters.maxPrice ||
+    filters.inStock ||
+    filters.sort !== "Newest",
+  );
+}
+
 export function filtersToQuery(filters: ProductFilters, overrides: Partial<ProductFilters> = {}): string {
   const merged = { ...filters, ...overrides };
   const query = new URLSearchParams();

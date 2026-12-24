@@ -1,6 +1,6 @@
 import type { Cart } from "@cicek/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
@@ -85,6 +85,26 @@ describe("CartView", () => {
     expect(screen.getAllByText(/230\.00/).length).toBeGreaterThan(0);
   });
 
+  it("gives each line a product-specific quantity and remove name and announces the re-priced total", async () => {
+    const afterChange = { ...cart, total: 330, canCheckout: true };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, cart))
+      .mockResolvedValue(json(200, afterChange));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CartView />);
+
+    await screen.findByText("Gül Bahçesi");
+    const quantity = screen.getByRole("combobox", { name: `${t.cart.quantity}: Roses` });
+    expect(screen.getByRole("button", { name: `${t.cart.remove} Roses` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `${t.cart.remove} Orchid` })).toBeInTheDocument();
+
+    await userEvent.selectOptions(quantity, "3");
+    const status = await screen.findByText(/Cart updated/);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveTextContent(/330\.00/);
+  });
+
   it("renders the empty state", async () => {
     vi.stubGlobal(
       "fetch",
@@ -122,9 +142,73 @@ describe("CheckoutForm", () => {
     await userEvent.type(screen.getByLabelText(new RegExp(t.checkout.recipientPhone)), "abc");
     await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
 
-    expect(screen.getByText(t.checkout.errors.invalidPhone)).toBeInTheDocument();
-    expect(screen.getAllByText(t.checkout.errors.required).length).toBeGreaterThan(0);
+    // Each message appears next to its field and once in the error summary, which receives focus.
+    expect(screen.getAllByText(t.checkout.errors.invalidPhone)).toHaveLength(2);
+    expect(screen.getAllByText(t.checkout.errors.required).length).toBeGreaterThan(1);
+    expect(screen.getByText(t.checkout.errorSummary).closest("[role=alert]")).toHaveFocus();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends one request for repeated submit events and keeps the form busy until the request settles", async () => {
+    let resolveCheckout!: (response: Response) => void;
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(() => new Promise<Response>((resolve) => (resolveCheckout = resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = wrap(<CheckoutForm />);
+    await fillValid();
+    const form = container.querySelector("form")!;
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(form).toHaveAttribute("aria-busy", "true"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveCheckout(
+        json(200, {
+          checkoutId: "c1",
+          total: 230,
+          currency: "TRY",
+          replayed: false,
+          orders: [{ orderNumber: "CS261013-AB12CD", shopName: "Gül Bahçesi" }],
+        }),
+      );
+    });
+    expect(await screen.findByText(t.checkout.successTitle)).toBeInTheDocument();
+    // Order creation is not payment: the confirmation says so and links to the orders.
+    expect(screen.getByText(t.checkout.successPaymentNote)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: t.checkout.viewOrders })).toHaveAttribute(
+      "href",
+      "/account/orders",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the outcome is uncertain after a network failure instead of claiming the order failed", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("network down")));
+    wrap(<CheckoutForm />);
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+
+    expect(await screen.findByText(t.checkout.uncertain)).toBeInTheDocument();
+    expect(screen.queryByText(t.checkout.errors.itemsUnavailable)).not.toBeInTheDocument();
+    // The form stays usable: resending with the same Idempotency-Key is safe.
+    expect(screen.getByRole("button", { name: t.checkout.submit })).toBeEnabled();
+  });
+
+  it("points to the cart for stock, price and availability conflicts", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(json(409, { code: "checkout.insufficient_stock", status: 409, title: "x" })),
+    );
+    wrap(<CheckoutForm />);
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+
+    expect(await screen.findByText(t.checkout.errors.insufficientStock)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: t.checkout.reviewCart })).toHaveAttribute("href", "/cart");
   });
 
   it("reuses the same idempotency key when the submission is retried", async () => {
