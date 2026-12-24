@@ -1,14 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text;
 using System.Text.Json;
 using Cicek.Application.Auth;
 using Cicek.Application.Authorization;
 using Cicek.Application.SystemStatus;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
 
 namespace Cicek.Api.Tests;
 
@@ -51,12 +47,52 @@ public sealed class AuthorizationTests(ApiTestHost host)
     public async Task System_status_requires_the_status_permission(string role, HttpStatusCode expected)
     {
         host.SkipIfUnavailable();
-        var session = await host.SignInAsUserWithRolesAsync(role);
-        using var client = ClientWithToken(session.AccessToken);
+        // Administrator and Support sign in at the admin portal; the ordinary roles sign in at the customer portal (a real,
+        // portal-forbidden credential); Finance is admitted nowhere, so only a minted credential can reach the permission check.
+        var token = role == Roles.Finance
+            ? TestTokens.Valid(TestTokens.AdminAudience, role)
+            : (await host.SignInAsUserWithRolesAsync(role)).AccessToken;
+        using var client = ClientWithToken(token);
 
         var response = await client.GetAsync(StatusPath, Ct);
 
         Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(Roles.Customer)]
+    [InlineData(Roles.FloristOwner)]
+    [InlineData(Roles.FloristStaff)]
+    [InlineData(Roles.Finance)]
+    public async Task Admin_portal_credential_without_the_permission_gets_the_generic_forbidden_not_a_portal_error(string role)
+    {
+        host.SkipIfUnavailable();
+        using var client = ClientWithToken(TestTokens.Valid(TestTokens.AdminAudience, role));
+
+        var response = await client.GetAsync(StatusPath, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.NotEqual("auth.portal_forbidden", await MarketplaceCode(response));
+    }
+
+    [Theory]
+    [InlineData(TestTokens.CustomerAudience)]
+    [InlineData(TestTokens.SellerAudience)]
+    public async Task Administrator_role_in_a_non_admin_portal_credential_is_refused_with_portal_forbidden(string audience)
+    {
+        host.SkipIfUnavailable();
+        using var client = ClientWithToken(TestTokens.Valid(audience, Roles.Administrator));
+
+        var response = await client.GetAsync(StatusPath, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("auth.portal_forbidden", await MarketplaceCode(response));
+    }
+
+    private static async Task<string?> MarketplaceCode(HttpResponseMessage response)
+    {
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        return doc.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
     }
 
     [Fact]
@@ -115,23 +151,23 @@ public sealed class AuthorizationTests(ApiTestHost host)
         using var client = host.CreateClient();
         var email = $"flow.{Guid.NewGuid():N}@example.com";
 
-        var registered = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterCustomerCommand(email, ApiTestHost.Password), Ct);
+        var registered = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterCustomerCommand(email, ApiTestHost.Password, PortalNames.Customer), Ct);
         Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
         Assert.Equal("no-store", registered.Headers.CacheControl?.ToString());
         var session = (await registered.Content.ReadFromJsonAsync<AuthSessionDto>(Ct))!;
         Assert.Equal([Roles.Customer], session.User.Roles);
 
-        var duplicate = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterCustomerCommand(email, ApiTestHost.Password), Ct);
+        var duplicate = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterCustomerCommand(email, ApiTestHost.Password, PortalNames.Customer), Ct);
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
 
-        var refreshed = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(session.RefreshToken), Ct);
+        var refreshed = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(session.RefreshToken, PortalNames.Customer), Ct);
         Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
         var rotated = (await refreshed.Content.ReadFromJsonAsync<AuthSessionDto>(Ct))!;
 
         var logout = await client.PostAsJsonAsync("/api/v1/auth/logout", new LogoutCommand(rotated.RefreshToken), Ct);
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
 
-        var afterLogout = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(rotated.RefreshToken), Ct);
+        var afterLogout = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokensCommand(rotated.RefreshToken, PortalNames.Customer), Ct);
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
     }
 
@@ -141,7 +177,7 @@ public sealed class AuthorizationTests(ApiTestHost host)
         host.SkipIfUnavailable();
         using var client = host.CreateClient();
 
-        var response = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterCustomerCommand("nope", "short"), Ct);
+        var response = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterCustomerCommand("nope", "short", PortalNames.Customer), Ct);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -160,19 +196,6 @@ public sealed class AuthorizationTests(ApiTestHost host)
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready", Ct)).StatusCode);
     }
 
-    private static string CreateToken(string key, DateTime expires, params string[] roles)
-    {
-        var claims = new List<Claim> { new("sub", Guid.NewGuid().ToString()) };
-        claims.AddRange(roles.Select(r => new Claim("role", r)));
-        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-        {
-            Issuer = "cicek-api",
-            Audience = "cicek-clients",
-            Subject = new ClaimsIdentity(claims),
-            NotBefore = expires.AddMinutes(-20),
-            IssuedAt = expires.AddMinutes(-20),
-            Expires = expires,
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256),
-        });
-    }
+    private static string CreateToken(string key, DateTime expires, params string[] roles) =>
+        TestTokens.Mint(key, expires, [TestTokens.AdminAudience], roles);
 }

@@ -9,7 +9,7 @@ public sealed class NullCharacterGuardTests
     [Fact]
     public void Plain_ordinary_and_unicode_text_is_accepted()
     {
-        var request = new RegisterCustomerCommand("əhməd.şəkərçi@nümunə.az", "Çiçək-Ğüöıİ 🌸 with \t tab and \n newline");
+        var request = new RegisterCustomerCommand("əhməd.şəkərçi@nümunə.az", "Çiçək-Ğüöıİ 🌸 with \t tab and \n newline", "customer");
 
         Assert.Empty(NullCharacterGuard.FindIn(request));
         Assert.False(NullCharacterGuard.Contains("Gül \u0001 \uFFFD \u200B"));
@@ -20,7 +20,7 @@ public sealed class NullCharacterGuardTests
     [Fact]
     public void A_null_character_is_found_in_the_property_that_holds_it()
     {
-        var request = new LoginCommand("a\0b@example.com", "fine");
+        var request = new LoginCommand("a\0b@example.com", "fine", "customer");
 
         Assert.Equal(["email"], NullCharacterGuard.FindIn(request));
     }

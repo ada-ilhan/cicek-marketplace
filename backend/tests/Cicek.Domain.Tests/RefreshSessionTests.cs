@@ -12,7 +12,7 @@ public sealed class RefreshSessionTests
     private static string Hash(char c) => new(c, RefreshSession.TokenHashLength);
 
     private static RefreshSession NewSession() =>
-        RefreshSession.StartFamily(Guid.NewGuid(), Hash('a'), Now, TokenLifetime, FamilyLifetime);
+        RefreshSession.StartFamily(Guid.NewGuid(), Portal.Customer, Hash('a'), Now, TokenLifetime, FamilyLifetime);
 
     [Fact]
     public void New_session_is_active_until_it_expires()
@@ -85,13 +85,64 @@ public sealed class RefreshSessionTests
     [InlineData("short")]
     public void Invalid_hash_is_rejected(string hash)
     {
-        Assert.Throws<DomainException>(() => RefreshSession.StartFamily(Guid.NewGuid(), hash, Now, TokenLifetime, FamilyLifetime));
+        Assert.Throws<DomainException>(() => RefreshSession.StartFamily(Guid.NewGuid(), Portal.Customer, hash, Now, TokenLifetime, FamilyLifetime));
     }
 
     [Fact]
     public void Token_lifetime_may_not_exceed_family_lifetime()
     {
         Assert.Throws<DomainException>(() =>
-            RefreshSession.StartFamily(Guid.NewGuid(), Hash('a'), Now, TimeSpan.FromDays(40), FamilyLifetime));
+            RefreshSession.StartFamily(Guid.NewGuid(), Portal.Customer, Hash('a'), Now, TimeSpan.FromDays(40), FamilyLifetime));
+    }
+
+    [Theory]
+    [InlineData(Portal.Customer)]
+    [InlineData(Portal.Seller)]
+    [InlineData(Portal.Admin)]
+    public void A_family_starts_bound_to_its_portal_and_rotation_copies_it(Portal portal)
+    {
+        var session = RefreshSession.StartFamily(Guid.NewGuid(), portal, Hash('a'), Now, TokenLifetime, FamilyLifetime);
+
+        var successor = session.Rotate(Hash('b'), Now, TokenLifetime);
+
+        Assert.Equal(portal, session.Portal);
+        Assert.Equal(portal, successor.Portal);
+        Assert.True(session.IsFor(portal));
+        Assert.All(Enum.GetValues<Portal>().Where(p => p != portal), other => Assert.False(session.IsFor(other)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(-1)]
+    public void A_family_cannot_start_without_a_valid_portal(int undefined)
+    {
+        var ex = Assert.Throws<DomainException>(() =>
+            RefreshSession.StartFamily(Guid.NewGuid(), (Portal)undefined, Hash('a'), Now, TokenLifetime, FamilyLifetime));
+
+        Assert.Equal("identity.refresh.portal_required", ex.Code);
+    }
+
+    [Fact]
+    public void A_legacy_session_without_a_portal_matches_no_portal_and_cannot_be_rotated()
+    {
+        var session = NewSession();
+        typeof(RefreshSession).GetProperty(nameof(RefreshSession.Portal))!.SetValue(session, null); // a row from before portal binding
+
+        Assert.All(Enum.GetValues<Portal>(), portal => Assert.False(session.IsFor(portal)));
+        var ex = Assert.Throws<DomainException>(() => session.Rotate(Hash('b'), Now, TokenLifetime));
+        Assert.Equal("identity.refresh.portal_required", ex.Code);
+        Assert.Null(session.ReplacedBySessionId);
+    }
+
+    [Fact]
+    public void A_legacy_session_can_still_be_revoked()
+    {
+        var session = NewSession();
+        typeof(RefreshSession).GetProperty(nameof(RefreshSession.Portal))!.SetValue(session, null);
+
+        session.Revoke(RefreshSessionRevocationReason.LoggedOut, Now);
+
+        Assert.Equal(RefreshSessionState.Revoked, session.GetState(Now));
     }
 }

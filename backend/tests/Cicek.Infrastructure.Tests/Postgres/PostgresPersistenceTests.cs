@@ -46,9 +46,9 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
         var userId = await CreateUserAsync(db);
         var hash = RandomHash();
 
-        db.RefreshSessions.Add(RefreshSession.StartFamily(userId, hash, Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
+        db.RefreshSessions.Add(RefreshSession.StartFamily(userId, Portal.Customer, hash, Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
         await db.SaveChangesAsync(Ct);
-        db.RefreshSessions.Add(RefreshSession.StartFamily(userId, hash, Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
+        db.RefreshSessions.Add(RefreshSession.StartFamily(userId, Portal.Customer, hash, Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
 
         var failure = scope.ServiceProvider.GetRequiredService<IDatabaseErrorClassifier>().Classify(exception);
@@ -64,7 +64,7 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        db.RefreshSessions.Add(RefreshSession.StartFamily(Guid.NewGuid(), RandomHash(), Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
+        db.RefreshSessions.Add(RefreshSession.StartFamily(Guid.NewGuid(), Portal.Customer, RandomHash(), Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
 
         var failure = scope.ServiceProvider.GetRequiredService<IDatabaseErrorClassifier>().Classify(exception);
@@ -101,7 +101,7 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
         {
             var db = setup.ServiceProvider.GetRequiredService<AppDbContext>();
             var userId = await CreateUserAsync(db);
-            db.RefreshSessions.Add(RefreshSession.StartFamily(userId, hash, Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
+            db.RefreshSessions.Add(RefreshSession.StartFamily(userId, Portal.Customer, hash, Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2)));
             await db.SaveChangesAsync(Ct);
         }
 
@@ -135,7 +135,7 @@ public sealed class PostgresPersistenceTests(PostgresTestDatabase database)
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var userId = await CreateUserAsync(db);
-            var session = RefreshSession.StartFamily(userId, RandomHash(), Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2));
+            var session = RefreshSession.StartFamily(userId, Portal.Customer, RandomHash(), Now, TimeSpan.FromDays(1), TimeSpan.FromDays(2));
             db.RefreshSessions.Add(session);
             await db.SaveChangesAsync(Ct);
             sessionId = session.Id;
