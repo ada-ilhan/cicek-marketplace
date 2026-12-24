@@ -52,9 +52,58 @@ public sealed class PortalAdmissionTests
     }
 
     [Fact]
-    public void Finance_is_admitted_by_no_portal()
+    public void Finance_alone_is_admitted_by_no_portal()
     {
         Assert.All(PortalNames.All, portal => Assert.False(PortalAdmission.IsAdmitted(portal, [Roles.Finance])));
+    }
+
+    [Fact]
+    public void Finance_next_to_an_admin_role_follows_the_admin_rule_and_never_widens_the_ordinary_portals()
+    {
+        // Admin portal: Administrator or Support decides; a Finance role beside it changes nothing.
+        Assert.True(PortalAdmission.IsAdmitted(Portal.Admin, [Roles.Administrator, Roles.Finance]));
+        Assert.True(PortalAdmission.IsAdmitted(Portal.Admin, [Roles.Support, Roles.Finance]));
+        // Ordinary portals: any backoffice role (Finance included) keeps the account out.
+        Assert.False(PortalAdmission.IsAdmitted(Portal.Customer, [Roles.Customer, Roles.Finance]));
+        Assert.False(PortalAdmission.IsAdmitted(Portal.Seller, [Roles.FloristOwner, Roles.Finance]));
+        Assert.False(PortalAdmission.IsAdmitted(Portal.Customer, [Roles.Administrator, Roles.Finance]));
+    }
+
+    /// <summary>
+    /// The matrix shared with the BFF (contracts/portal-admission.fixture.json, executed there by Vitest independently): every
+    /// one of the 64 subsets of the six roles at all three portals, plus edge cases. The expected values are authored in the
+    /// file, not computed from either implementation.
+    /// </summary>
+    [Fact]
+    public void The_shared_fixture_covers_every_role_subset_at_every_portal_and_matches()
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "portal-admission.fixture.json")));
+        var root = document.RootElement;
+
+        var names = root.GetProperty("roleNames").EnumerateArray().Select(e => e.GetString()!).ToArray();
+        Assert.Equal(Roles.All.Order(StringComparer.Ordinal), names.Order(StringComparer.Ordinal));
+        Assert.Equal(PortalNames.All.Select(PortalNames.ToWire).Order(StringComparer.Ordinal),
+            root.GetProperty("portals").EnumerateArray().Select(e => e.GetString()!).Order(StringComparer.Ordinal));
+
+        var subsets = root.GetProperty("subsets").EnumerateArray().ToArray();
+        Assert.Equal(1 << names.Length, subsets.Length);
+        var distinct = subsets.Select(s => string.Join('|', s.GetProperty("roles").EnumerateArray().Select(e => e.GetString()!).Order(StringComparer.Ordinal)));
+        Assert.Equal(subsets.Length, distinct.Distinct(StringComparer.Ordinal).Count());
+
+        var cases = subsets.Concat(root.GetProperty("edgeCases").EnumerateArray()).ToArray();
+        Assert.True(cases.Length > subsets.Length);
+        foreach (var entry in cases)
+        {
+            var roles = entry.GetProperty("roles").EnumerateArray().Select(e => e.GetString()!).ToArray();
+            foreach (var portal in PortalNames.All)
+            {
+                var expected = entry.GetProperty(PortalNames.ToWire(portal)).GetBoolean();
+                Assert.True(
+                    expected == PortalAdmission.IsAdmitted(portal, roles),
+                    $"{PortalNames.ToWire(portal)} with [{string.Join(", ", roles)}]: the fixture says {expected}.");
+            }
+        }
     }
 }
 

@@ -30,6 +30,10 @@ internal sealed class MarketplaceDriver(ApiTestHost host)
         return client;
     }
 
+    /// <summary>A client that presents ONE portal's credential on every request (for deliberate cross-portal negative tests).</summary>
+    public Task<HttpClient> ClientWithCredentialOfAsync(Cicek.Domain.Identity.Portal credentialPortal, params string[] roles) =>
+        host.CreateClientWithCredentialOfAsync(credentialPortal, roles);
+
     public Task<HttpClient> CustomerAsync() => ClientAsync(Roles.Customer);
 
     public Task<HttpClient> AdminAsync() => ClientAsync(Roles.Administrator);

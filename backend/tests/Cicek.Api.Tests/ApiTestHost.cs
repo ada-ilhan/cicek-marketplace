@@ -153,12 +153,26 @@ public sealed class ApiTestHost : IAsyncLifetime
 
         return (Factory!.CreateDefaultClient(new PortalRoutingHandler(tokens)), first);
     }
+
+    /// <summary>
+    /// A client that sends the access token of ONE portal on every request, whatever the path. It exists for deliberate
+    /// cross-portal negative tests: the caller names the portal whose credential is presented, the account must be admitted at
+    /// that portal (a real sign-in), and nothing is chosen on the caller's behalf.
+    /// </summary>
+    public async Task<HttpClient> CreateClientWithCredentialOfAsync(Portal credentialPortal, params string[] roles)
+    {
+        var session = await LoginAsync(await CreateUserWithRolesAsync(roles), credentialPortal);
+        return Factory!.CreateDefaultClient(new FixedCredentialHandler(session.AccessToken));
+    }
 }
 
 /// <summary>
 /// Attaches the access token of the portal that owns the request path. The routing table is test-owned and independent of the
 /// production endpoint metadata: <c>/api/v1/admin/**</c> is the administrator portal, <c>/api/v1/my/**</c> and <c>POST /api/v1/shops</c>
-/// are the seller portal, everything else the customer portal (falling back to whichever session exists).
+/// are the seller portal, everything else the customer portal. There is deliberately NO fallback to some other held session: a
+/// request whose owning portal has no session in this client fails the test loudly, so a test can never pass (or fail) because
+/// a credential was silently substituted. A cross-portal negative test must say so with
+/// <see cref="ApiTestHost.CreateClientWithCredentialOfAsync"/>.
 /// </summary>
 internal sealed class PortalRoutingHandler(IReadOnlyDictionary<Portal, string> tokens) : DelegatingHandler
 {
@@ -173,13 +187,26 @@ internal sealed class PortalRoutingHandler(IReadOnlyDictionary<Portal, string> t
 
         if (!tokens.TryGetValue(wanted, out var token))
         {
-            token = tokens.Values.First();
+            throw new InvalidOperationException(
+                $"This test client holds no {wanted} session for {request.Method} {path}. Use a client whose account is admitted at that portal, " +
+                "or CreateClientWithCredentialOfAsync to present another portal's credential on purpose.");
         }
 
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         return base.SendAsync(request, cancellationToken);
     }
 }
+
+/// <summary>Presents one fixed access token on every request (see <see cref="ApiTestHost.CreateClientWithCredentialOfAsync"/>).</summary>
+internal sealed class FixedCredentialHandler(string accessToken) : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        return base.SendAsync(request, cancellationToken);
+    }
+}
+
 [CollectionDefinition(Name)]
 public sealed class ApiCollection : ICollectionFixture<ApiTestHost>
 {
