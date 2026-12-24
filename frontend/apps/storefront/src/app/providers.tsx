@@ -1,9 +1,9 @@
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
-import { retryTransientOnly } from "@/lib/query-retry";
+import { createAppQueryClient, resetOnRestoredPage } from "@/lib/query-client";
 import type { Locale, Messages } from "@/lib/i18n/messages";
 
 export function Providers({
@@ -15,14 +15,8 @@ export function Providers({
   messages: Messages;
   children: ReactNode;
 }) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: retryTransientOnly },
-        },
-      }),
-  );
+  const [queryClient] = useState(createAppQueryClient);
+  useEffect(() => resetOnRestoredPage(queryClient, window), [queryClient]);
 
   return (
     <I18nProvider locale={locale} messages={messages}>

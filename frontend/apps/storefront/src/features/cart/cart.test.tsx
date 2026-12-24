@@ -1,6 +1,6 @@
 import type { Cart } from "@cicek/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
@@ -108,6 +108,35 @@ describe("CartView", () => {
     expect(url).toBe("/api/bff/v1/cart/items/p1");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(String(init.body))).toEqual({ quantity: 3 });
+  });
+
+  it("offers at most the server-reported quantity (never a list as long as the stock) and keeps the server quantity when a change is refused", async () => {
+    // The API reports availableQuantity = min(stock, 20): a product with a thousand units in stock arrives as 20.
+    const big: Cart = {
+      ...cart,
+      canCheckout: true,
+      shops: [
+        {
+          ...cart.shops[0]!,
+          lines: [{ ...cart.shops[0]!.lines[0]!, quantity: 2, availableQuantity: 20 }],
+        },
+      ],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, big))
+      .mockResolvedValue(json(409, { status: 409, code: "cart.insufficient_stock", title: "x" }));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CartView />);
+
+    const quantity = await screen.findByRole("combobox", { name: `${t.cart.quantity}: Roses` });
+    expect(within(quantity).getAllByRole("option")).toHaveLength(20);
+
+    await userEvent.selectOptions(quantity, "20");
+    expect(await screen.findByText(t.checkout.errors.insufficientStock)).toBeInTheDocument();
+    // The refused change is not shown as done: the control shows what the server holds.
+    expect(screen.getByRole("combobox", { name: `${t.cart.quantity}: Roses` })).toHaveValue("2");
+    expect(screen.queryByText(/Cart updated/)).not.toBeInTheDocument();
   });
 
   it("renders the empty state", async () => {
@@ -222,6 +251,30 @@ describe("CheckoutForm", () => {
     await waitFor(() =>
       expect(screen.getByLabelText(new RegExp(t.checkout.addressLine))).not.toHaveAttribute("readonly"),
     );
+  });
+
+  it("keeps the key only in memory: a reload starts with a new key, and the key is never stored in the browser", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("network down"));
+    vi.stubGlobal("fetch", fetchMock);
+    const keyOf = (call: number) =>
+      (fetchMock.mock.calls[call]![1] as RequestInit & { headers: Record<string, string> }).headers[
+        "Idempotency-Key"
+      ];
+
+    const first = wrap(<CheckoutForm />);
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+    await screen.findByText(t.checkout.uncertain);
+    first.unmount();
+
+    // What a page reload does to this component: a new mount. The server (not this key) is what stops a second order:
+    // placing an order consumes the cart in the same transaction, so a repeated checkout finds the cart empty.
+    wrap(<CheckoutForm />);
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(keyOf(1)).not.toBe(keyOf(0));
+    expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(keyOf(0));
   });
 
   it("points to the cart for stock, price and availability conflicts", async () => {

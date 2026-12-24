@@ -168,6 +168,8 @@ export const marketAz: MarketMessages = {
       insufficientStock: "Bir məhsulun stoku bitdi. Səbəti yoxlayın.",
       priceChanged: "Bir məhsulun qiyməti siz əməliyyat edərkən dəyişdi. Səbəti yoxlayıb yenidən cəhd edin.",
       cartEmpty: "Səbətiniz boşdur.",
+      cartChanged:
+        "Sifariş verilərkən səbətiniz dəyişdi (başqa tabda və ya cihazda sifariş verilmiş ola bilər). Sifarişlərinizi və səbəti yoxlayın.",
       invalidDeliveryDate: "Seçilmiş çatdırılma tarixi etibarlı deyil.",
     },
   },

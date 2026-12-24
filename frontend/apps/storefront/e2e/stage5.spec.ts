@@ -409,6 +409,50 @@ test("no page overflows horizontally at 390, 430, 768 and 1280 px (customer, flo
   expect(overflowing).toEqual([]);
 });
 
+/**
+ * 320 px is the narrowest width the customer screens changed in M4.2 are held to. The general overflow test above keeps its
+ * four widths; this one adds the narrowest phone for the customer purchase journey (catalogue with an active filter, product,
+ * cart, checkout, order) and checks that the primary controls are real touch targets. Selectors are language independent.
+ */
+test("the customer purchase screens fit 320 px and their primary controls are touch targets", async () => {
+  test.setTimeout(120_000);
+  const page = world.customer;
+  await page.setViewportSize({ width: 320, height: 640 });
+  const overflowing: string[] = [];
+  const screens = [
+    { name: "products-filtered", path: "/products?q=no-such-product-320&inStock=true" },
+    { name: "product-detail", path: `/products/${world.productId}` },
+    { name: "cart", path: "/cart" },
+    { name: "checkout", path: "/checkout" },
+    { name: "order-detail", path: `/account/orders/${world.orderNumber}` },
+  ];
+  const heights: Record<string, number> = {};
+  for (const screen of screens) {
+    await page.goto(screen.path);
+    await page.waitForLoadState("networkidle");
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    if (scrollWidth > innerWidth + 1) overflowing.push(`${screen.name}@320: ${scrollWidth}>${innerWidth}`);
+
+    const control =
+      screen.name === "products-filtered"
+        ? page.locator('form[action="/products"] a[href="/products"]').first()
+        : screen.name === "checkout"
+          ? page.locator('main form button[type="submit"]').first()
+          : screen.name === "cart"
+            ? page.locator("main select").first()
+            : null;
+    if (control) {
+      await expect(control).toBeVisible();
+      heights[screen.name] = (await control.boundingBox())!.height;
+    }
+  }
+  expect(overflowing).toEqual([]);
+  for (const [name, height] of Object.entries(heights)) expect(height, name).toBeGreaterThanOrEqual(43.5);
+});
+
 test("the mobile menu opens, exposes its state and closes with Escape", async () => {
   const page = world.visitor;
   await page.setViewportSize({ width: 390, height: 844 });

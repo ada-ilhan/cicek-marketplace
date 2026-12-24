@@ -1,6 +1,7 @@
 using Cicek.Application.Abstractions.Persistence;
 using Cicek.Application.Carts;
 using Cicek.Application.Common;
+using Cicek.Domain.Carts;
 using Cicek.Domain.Ordering;
 using Cicek.SharedKernel.Results;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,9 @@ public static class CheckoutErrors
     public static readonly Error CartEmpty = Error.Validation("checkout.cart_empty", "The cart is empty.");
 
     public static readonly Error InvalidDeliveryDate = Error.Validation("checkout.invalid_delivery_date", "Choose a delivery date from today up to the allowed window.");
+
+    public static readonly Error CartChanged = Error.Conflict(
+        "checkout.cart_changed", "Your cart changed while the order was being placed. Review the cart and try again.");
 
     public static readonly Error ItemsUnavailable = Error.Conflict(
         "checkout.items_unavailable", "Some items in the cart are no longer available. Review the cart and try again.");
@@ -34,6 +38,9 @@ public static class CheckoutErrors
 /// <item>Prices and totals are computed here from current product data (never from the client).</item>
 /// <item>One database transaction: atomic conditional stock reservation for every line, checkout + orders insert,
 /// cart cleared. Any failure rolls everything back, including reserved stock.</item>
+/// <item>The cart is the unit of consumption: the transaction re-reads it and must delete exactly the rows that were priced.
+/// A second checkout of the same cart under a DIFFERENT key (another tab or device) finds the rows gone or changed and is refused
+/// with <c>checkout.cart_changed</c> instead of creating a second order from one cart.</item>
 /// </list>
 /// No payment is taken here; orders start as PendingPayment.
 /// </summary>
@@ -86,6 +93,18 @@ public sealed class PlaceCheckoutHandler(
             {
                 return await PlaceAsync(customerId, key, request, lines, quote, shopNames, ct);
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                // The cart rows this checkout priced were already consumed (deleting them affected no row): either the same key
+                // was just placed by a concurrent request, or the same cart was checked out under another key.
+                db.ChangeTracker.Clear();
+                if (await FindExistingAsync(customerId, key, ct) is { } placed)
+                {
+                    return placed;
+                }
+
+                return CheckoutErrors.CartChanged;
+            }
             catch (Exception ex) when (errors.Classify(ex)?.Kind == DatabaseFailureKind.UniqueViolation && attempt < MaxAttempts)
             {
                 db.ChangeTracker.Clear();
@@ -113,6 +132,20 @@ public sealed class PlaceCheckoutHandler(
     {
         var now = time.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // The cart as it is now, inside the transaction. If it no longer holds exactly what was priced (another request already
+        // consumed or changed it), nothing is reserved: replay the same key's order if there is one, otherwise ask for a review.
+        var cart = await db.Carts.Include(c => c.Items).SingleAsync(c => c.CustomerId == customerId, ct);
+        if (!SameLines(cart, lines))
+        {
+            await transaction.RollbackAsync(ct);
+            if (await FindExistingAsync(customerId, key, ct) is { } replayed)
+            {
+                return replayed;
+            }
+
+            return CheckoutErrors.CartChanged;
+        }
 
         // Stock rows are locked in a stable (product id) order, so two checkouts that share products in opposite cart order
         // queue behind each other instead of deadlocking (PostgreSQL would abort one of them with 40P01).
@@ -148,8 +181,7 @@ public sealed class PlaceCheckoutHandler(
             .ToList();
         db.Orders.AddRange(orders);
 
-        var cart = await db.Carts.Include(c => c.Items).SingleAsync(c => c.CustomerId == customerId, ct);
-        cart.Clear(now);
+        cart.Clear(now); // deletes the priced rows; affecting none of them raises DbUpdateConcurrencyException (see HandleAsync)
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -161,6 +193,10 @@ public sealed class PlaceCheckoutHandler(
                 o.Items.Sum(i => i.Quantity), o.DeliveryDate, o.CreatedAt))],
             Replayed: false);
     }
+
+    private static bool SameLines(Cart cart, IReadOnlyList<CartLineSnapshot> lines) =>
+        cart.Items.Count == lines.Count
+        && lines.All(line => cart.Items.Any(item => item.ProductId == line.ProductId && item.Quantity == line.Quantity));
 
     private async Task<CheckoutResultDto?> FindExistingAsync(Guid customerId, string key, CancellationToken ct)
     {

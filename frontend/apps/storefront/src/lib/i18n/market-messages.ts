@@ -169,6 +169,8 @@ export const marketTr = {
       insufficientStock: "Bir ürünün stoğu tükendi. Sepeti kontrol edin.",
       priceChanged: "Bir ürünün fiyatı siz işlem yaparken değişti. Sepeti kontrol edip tekrar deneyin.",
       cartEmpty: "Sepetiniz boş.",
+      cartChanged:
+        "Sepetiniz sipariş verilirken değişti (başka bir sekmede veya cihazda sipariş verilmiş olabilir). Siparişlerinizi ve sepeti kontrol edin.",
       invalidDeliveryDate: "Seçilen teslimat tarihi geçerli değil.",
     },
   },
@@ -471,6 +473,8 @@ export const marketEn: MarketMessages = {
       priceChanged:
         "An item's price changed while you were checking out. Please review the cart and try again.",
       cartEmpty: "Your cart is empty.",
+      cartChanged:
+        "Your cart changed while the order was being placed (it may have been ordered in another tab or on another device). Check your orders and the cart.",
       invalidDeliveryDate: "The selected delivery date is not available.",
     },
   },

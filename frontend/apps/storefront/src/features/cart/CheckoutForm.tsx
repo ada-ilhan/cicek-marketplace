@@ -120,7 +120,12 @@ export function CheckoutForm() {
         setFormError({
           message: checkoutErrorMessage(error, t),
           reviewCart: needsCartReview(error),
-          checkOrders: error instanceof ApiError && isUncertain(error),
+          // An empty or changed cart after a lost answer may mean the order exists: point to the orders.
+          checkOrders:
+            error instanceof ApiError &&
+            (isUncertain(error) ||
+              error.code === "checkout.cart_empty" ||
+              error.code === "checkout.cart_changed"),
         });
       }
     } finally {
@@ -262,8 +267,11 @@ function isUncertain(error: ApiError): boolean {
 function needsCartReview(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    ["checkout.price_changed", "checkout.insufficient_stock", "checkout.items_unavailable"].includes(
-      error.code ?? "",
-    )
+    [
+      "checkout.price_changed",
+      "checkout.insufficient_stock",
+      "checkout.items_unavailable",
+      "checkout.cart_changed",
+    ].includes(error.code ?? "")
   );
 }
