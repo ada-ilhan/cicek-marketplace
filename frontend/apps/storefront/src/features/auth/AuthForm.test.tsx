@@ -284,6 +284,31 @@ describe.each([
   });
 });
 
+describe("AuthForm registration link", () => {
+  function renderLogin(registration: boolean) {
+    return render(
+      <I18nProvider locale="en" messages={messages}>
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthForm mode="login" homePath="/admin" registration={registration} />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+  }
+
+  it("offers no registration link where the portal serves no registration (administrator portal)", () => {
+    renderLogin(false);
+    expect(screen.queryByRole("link", { name: messages.auth.switchToRegister })).not.toBeInTheDocument();
+  });
+
+  it("offers it where registration is served", () => {
+    renderLogin(true);
+    expect(screen.getByRole("link", { name: messages.auth.switchToRegister })).toHaveAttribute(
+      "href",
+      "/register",
+    );
+  });
+});
+
 describe("registerSchema", () => {
   it("trims the email and enforces password length bounds", () => {
     expect(registerSchema.safeParse({ email: " a@example.com ", password: "x".repeat(10) }).success).toBe(

@@ -75,10 +75,11 @@ describe("CollapsibleNav", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const panel = document.getElementById(toggle.getAttribute("aria-controls")!)!;
     expect(panel).toHaveClass("hidden");
+    expect(panel.tagName).toBe("NAV"); // the landmark is the controlled panel and is hidden while closed
 
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(panel).toHaveClass("flex");
+    expect(panel).toHaveClass("block");
     expect(
       within(screen.getByRole("navigation", { name: "Sections" })).getByRole("link"),
     ).toBeInTheDocument();
@@ -92,6 +93,21 @@ describe("CollapsibleNav", () => {
     await userEvent.keyboard("{Escape}");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveFocus();
+  });
+
+  it("ignores Escape while focus is outside the navigation (an open dialog elsewhere keeps it)", async () => {
+    renderWith(
+      <>
+        <Nav />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    const toggle = screen.getByRole("button", { name: "Menu" });
+    await userEvent.click(toggle);
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    await userEvent.keyboard("{Escape}");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
   });
 
   it("closes when the page changes", async () => {

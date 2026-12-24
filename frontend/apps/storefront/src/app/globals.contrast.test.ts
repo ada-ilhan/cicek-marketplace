@@ -6,6 +6,9 @@ import { describe, expect, it } from "vitest";
 /**
  * Contrast of the semantic colour pairs of the CURRENT, temporary presentation (the tokens in globals.css). This is not a
  * conformance claim for the final brand: the check must be repeated when the approved palette replaces these values.
+ *
+ * Known gaps NOT covered here (recorded for the designer hand-off, present before M4.1): the control borders (border-strong,
+ * about 1.3:1) and placeholder text (ink-400) are below the 3:1 / 4.5:1 thresholds of the current temporary presentation.
  */
 
 const css = readFileSync(resolve(__dirname, "globals.css"), "utf8");

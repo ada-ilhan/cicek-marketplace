@@ -28,11 +28,11 @@ describe("portalRobots / robotsHeader", () => {
   });
 });
 
-function pageFiles(dir: string): string[] {
+function pageFiles(dir: string, name = "page.tsx"): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);
-    if (statSync(path).isDirectory()) return pageFiles(path);
-    return entry === "page.tsx" ? [path] : [];
+    if (statSync(path).isDirectory()) return pageFiles(path, name);
+    return entry === name ? [path] : [];
   });
 }
 
@@ -61,6 +61,12 @@ describe("page metadata", () => {
       const inline = /robots:\s*\{/.test(source);
       expect(inline, `${route} sets an inline robots object`).toBe(false);
     }
+  });
+
+  it("never lets a nested layout override the portal-wide robots default", () => {
+    const layouts = pageFiles(appDir, "layout.tsx").filter((file) => file !== join(appDir, "layout.tsx"));
+    expect(layouts.length).toBeGreaterThan(0);
+    for (const file of layouts) expect(readFileSync(file, "utf8"), file).not.toMatch(/robots/);
   });
 
   it("keeps the public storefront pages free of any robots override", () => {

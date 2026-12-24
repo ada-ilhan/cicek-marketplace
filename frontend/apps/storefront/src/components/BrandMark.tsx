@@ -18,7 +18,7 @@ export function BrandMark({
   return (
     <Link
       href="/"
-      className="inline-flex min-h-11 items-center gap-2 rounded-control font-display text-xl font-bold text-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      className="inline-flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 rounded-control font-display text-xl font-bold text-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
     >
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element -- a static bundled asset, decorative next to the visible name

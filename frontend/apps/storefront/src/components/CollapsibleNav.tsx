@@ -28,6 +28,7 @@ export function CollapsibleNav({
   const pathname = usePathname();
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   // "Open for" one path, so navigating anywhere closes the panel without an effect.
   const [openPath, setOpenPath] = useState<string | null>(null);
   const open = openPath === pathname;
@@ -35,7 +36,8 @@ export function CollapsibleNav({
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // Only while focus is inside this navigation (an open dialog elsewhere keeps its own Escape behaviour).
+      if (event.key !== "Escape" || !root.current?.contains(document.activeElement)) return;
       setOpenPath(null);
       toggle.current?.focus();
     };
@@ -44,7 +46,7 @@ export function CollapsibleNav({
   }, [open]);
 
   return (
-    <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2", className)}>
+    <div ref={root} className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2", className)}>
       {brand}
       <button
         ref={toggle}
@@ -66,14 +68,13 @@ export function CollapsibleNav({
         </svg>
         {toggleLabel}
       </button>
-      <nav aria-label={label} className="w-full md:w-auto">
-        <ul
-          id={panelId}
-          className={cn(
-            open ? "flex" : "hidden",
-            "flex-col gap-1 text-sm font-medium md:flex md:flex-row md:flex-wrap md:items-center",
-          )}
-        >
+      {/* The landmark itself is hidden while closed on a phone, so no empty navigation is announced. */}
+      <nav
+        id={panelId}
+        aria-label={label}
+        className={cn(open ? "block" : "hidden", "w-full md:block md:w-auto")}
+      >
+        <ul className="flex flex-col gap-1 text-sm font-medium md:flex-row md:flex-wrap md:items-center">
           {children}
         </ul>
       </nav>
