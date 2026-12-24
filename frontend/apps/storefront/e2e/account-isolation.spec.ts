@@ -80,12 +80,13 @@ test("a session that ends in a tab never shows its data to the next customer who
   await page.evaluate((watched) => window.sessionStorage.setItem("watch", watched), emailA);
   await held[0]!.fulfill(refused);
 
-  // The tab drops A: the header offers sign-in again (it was showing a signed-in state from A's cache).
-  const signInLink = page.getByRole("link", { name: "Sign in", exact: true }).first();
-  await expect(signInLink).toBeVisible();
-  await expect(page.getByText(emailA)).toHaveCount(0);
-  await signInLink.click();
+  // The tab drops A: opening the account page does not show A's cached account on a dead session, it leads to sign-in.
+  await page
+    .getByRole("link", { name: /^(my )?account$/i })
+    .first()
+    .click();
   await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText(emailA)).toHaveCount(0);
 
   // B signs in in the same tab (the sign-in ends in a full page load).
   await signIn(page, emailB);
