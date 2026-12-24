@@ -589,9 +589,11 @@ if (!EXTERNAL_STACK) {
             expect(JSON.parse(api.calls[0]!.body), label).toMatchObject({ portal });
             expect(api.requests, label).toEqual(["POST /api/v1/auth/login"]);
           } else {
-            expect(response.status, label).toBe(401);
+            // The stand-in API admits everyone, so a refusal here is the BFF's defense in depth disagreeing with the API:
+            // a deployment fault (503), never a wrong-password answer, and no cookie is set.
+            expect(response.status, label).toBe(503);
             expect(names, label).toEqual([]);
-            expect(JSON.parse(response.body), label).toMatchObject({ code: "auth.invalid_credentials" });
+            expect(JSON.parse(response.body), label).toMatchObject({ code: "auth.portal_policy_mismatch" });
             expect(api.requests, label).toEqual(["POST /api/v1/auth/login", "POST /api/v1/auth/logout"]);
             // The session that was just created is the one revoked.
             expect(JSON.parse(api.calls[1]!.body), label).toEqual({ refreshToken: "zzrefresh" });
