@@ -44,9 +44,9 @@ function FieldChrome({ label, errors, hint, required, children }: FieldChromePro
 
 const controlClass = (invalid: boolean) =>
   cn(
-    "rounded-lg border bg-white px-3 text-base text-ink-900",
-    "focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-brand-600",
-    invalid ? "border-danger-600" : "border-ink-200",
+    "rounded-control border bg-surface px-3 text-base text-ink-900",
+    "focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-focus",
+    invalid ? "border-danger-600" : "border-border-strong",
   );
 
 export interface SelectFieldProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "id"> {
@@ -118,9 +118,9 @@ type BadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
 
 const badgeTones: Record<BadgeTone, string> = {
   neutral: "bg-ink-100 text-ink-900",
-  info: "bg-brand-50 text-brand-900",
+  info: "bg-info-50 text-info-900",
   success: "bg-success-50 text-success-800",
-  warning: "bg-amber-50 text-amber-900",
+  warning: "bg-warning-50 text-warning-800",
   danger: "bg-danger-50 text-danger-800",
 };
 

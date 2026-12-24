@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { PRIVATE_PAGE_ROBOTS } from "@/lib/robots";
 import { AccountView } from "@/features/account/AccountView";
 import { getRequestI18n } from "@/lib/i18n/server";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getRequestI18n()).messages.account.title, robots: { index: false } };
+  return { title: (await getRequestI18n()).messages.account.title, robots: PRIVATE_PAGE_ROBOTS };
 }
 
 export default async function AccountPage() {

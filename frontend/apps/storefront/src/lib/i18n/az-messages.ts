@@ -14,6 +14,10 @@ export const azMessages: Messages = {
     account: "Hesabım",
     mainLabel: "Əsas menyu",
     skipToContent: "Məzmuna keç",
+    portalSeller: "Satıcı paneli",
+    portalAdmin: "İdarəetmə paneli",
+    sellerNavLabel: "Satıcı naviqasiyası",
+    adminNavLabel: "İdarəetmə bölmələri",
   },
   home: {
     title: "Sevdiklərinizə təzə çiçəklər",
@@ -46,6 +50,7 @@ export const azMessages: Messages = {
     becomeFlorist: "Çiçəkçi kimi müraciət edin",
   },
   auth: {
+    errorSummary: "Zəhmət olmasa aşağıdakı sahələri düzəldin",
     loginTitle: "Daxil ol",
     registerTitle: "Qeydiyyat",
     email: "E-poçt",

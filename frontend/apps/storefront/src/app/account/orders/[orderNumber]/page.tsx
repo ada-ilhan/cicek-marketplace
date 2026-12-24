@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import { PRIVATE_PAGE_ROBOTS } from "@/lib/robots";
 import { CustomerOrderDetail } from "@/features/orders/CustomerOrders";
 
 type Props = { params: Promise<{ orderNumber: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  return { title: (await params).orderNumber, robots: { index: false } };
+  return { title: (await params).orderNumber, robots: PRIVATE_PAGE_ROBOTS };
 }
 
 export default async function OrderPage({ params }: Props) {

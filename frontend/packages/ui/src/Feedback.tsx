@@ -2,11 +2,12 @@ import type { ReactNode } from "react";
 import { Button } from "./Button";
 import { cn } from "./cn";
 
-type Tone = "info" | "success" | "error";
+type Tone = "info" | "success" | "warning" | "error";
 
 const tones: Record<Tone, string> = {
-  info: "border-brand-200 bg-brand-50 text-brand-900",
+  info: "border-info-200 bg-info-50 text-info-900",
   success: "border-success-200 bg-success-50 text-success-800",
+  warning: "border-warning-200 bg-warning-50 text-warning-800",
   error: "border-danger-200 bg-danger-50 text-danger-800",
 };
 
@@ -21,7 +22,7 @@ export function Alert({ tone = "info", title, children }: AlertProps) {
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={cn("rounded-lg border px-4 py-3 text-sm", tones[tone])}
+      className={cn("rounded-control border px-4 py-3 text-sm", tones[tone])}
     >
       {title ? <p className="font-semibold">{title}</p> : null}
       {children ? <div className={title ? "mt-1" : undefined}>{children}</div> : null}
@@ -31,7 +32,7 @@ export function Alert({ tone = "info", title, children }: AlertProps) {
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-2xl border border-ink-100 bg-white p-6 shadow-sm", className)}>
+    <section className={cn("rounded-card border border-border bg-surface p-6 shadow-card", className)}>
       {children}
     </section>
   );

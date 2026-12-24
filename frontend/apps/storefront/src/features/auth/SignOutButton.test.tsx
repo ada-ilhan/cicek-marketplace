@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { PortalBar } from "@/components/PortalBar";
 import { SiteNav } from "@/components/SiteNav";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { getMessages, locales, type Locale } from "@/lib/i18n/messages";
@@ -16,15 +17,30 @@ vi.mock("next/navigation", () => ({
 }));
 
 const NAVIGATION: Record<"customer" | "seller" | "admin", PortalNavigation> = {
-  customer: { home: "/", customerPages: true, registration: true, sellerHref: null, adminHref: null },
+  customer: {
+    portal: "customer",
+    home: "/",
+    customerPages: true,
+    registration: true,
+    sellerHref: null,
+    adminHref: null,
+  },
   seller: {
+    portal: "seller",
     home: "/seller",
     customerPages: false,
     registration: true,
     sellerHref: "/seller",
     adminHref: null,
   },
-  admin: { home: "/admin", customerPages: false, registration: false, sellerHref: null, adminHref: "/admin" },
+  admin: {
+    portal: "admin",
+    home: "/admin",
+    customerPages: false,
+    registration: false,
+    sellerHref: null,
+    adminHref: "/admin",
+  },
 };
 
 function renderWith(ui: React.ReactNode, locale: Locale = "en") {
@@ -107,7 +123,7 @@ describe("sign-out in the navigation", () => {
     "is offered in the %s portal when signed in, and leads to /login",
     async (portal) => {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
-      renderWith(<SiteNav signedIn navigation={NAVIGATION[portal]} />);
+      renderWith(<PortalBar signedIn navigation={NAVIGATION[portal]} brand={null} />);
 
       await userEvent.click(screen.getByRole("button", { name: signOutLabel() }));
 
@@ -116,13 +132,13 @@ describe("sign-out in the navigation", () => {
   );
 
   it("is not offered to a visitor who is not signed in", () => {
-    renderWith(<SiteNav signedIn={false} navigation={NAVIGATION.seller} />);
+    renderWith(<PortalBar signedIn={false} navigation={NAVIGATION.seller} brand={null} />);
     expect(screen.queryByRole("button", { name: signOutLabel() })).not.toBeInTheDocument();
   });
 
   it("is left to the account page in the customer portal (no second button in the navigation)", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ permissions: [] })));
-    renderWith(<SiteNav signedIn navigation={NAVIGATION.customer} />);
+    renderWith(<SiteNav signedIn navigation={NAVIGATION.customer} brand={null} />);
     expect(screen.queryByRole("button", { name: signOutLabel() })).not.toBeInTheDocument();
   });
 });

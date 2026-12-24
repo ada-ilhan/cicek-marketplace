@@ -1,4 +1,6 @@
-export { Button, type ButtonProps } from "./Button";
+export { Button, buttonClasses, type ButtonProps } from "./Button";
+export { ErrorSummary, type ErrorSummaryItem, type ErrorSummaryProps } from "./ErrorSummary";
+export { PageHeader, type PageHeaderProps } from "./PageHeader";
 export { cn } from "./cn";
 export {
   Alert,

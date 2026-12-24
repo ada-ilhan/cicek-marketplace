@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { PRIVATE_PAGE_ROBOTS } from "@/lib/robots";
 import { CheckoutForm } from "@/features/cart/CheckoutForm";
 import { getRequestI18n } from "@/lib/i18n/server";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getRequestI18n()).messages.market.checkout.title, robots: { index: false } };
+  return { title: (await getRequestI18n()).messages.market.checkout.title, robots: PRIVATE_PAGE_ROBOTS };
 }
 
 export default async function CheckoutPage() {

@@ -22,7 +22,7 @@ export function LocaleSwitcher() {
       <select
         value={locale}
         onChange={(e) => change(e.target.value as Locale)}
-        className="min-h-9 rounded-lg border border-ink-200 bg-white px-2"
+        className="min-h-9 rounded-control border border-border-strong bg-surface px-2"
       >
         {locales.map((l) => (
           <option key={l} value={l} lang={l}>

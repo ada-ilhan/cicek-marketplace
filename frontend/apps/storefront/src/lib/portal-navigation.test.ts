@@ -40,6 +40,7 @@ describe("crossPortalHref", () => {
 describe("portalNavigation", () => {
   it("links the customer site outward only to configured origins", () => {
     expect(portalNavigation({ portal: "customer", portalOrigins: origins })).toEqual({
+      portal: "customer",
       home: "/account",
       customerPages: true,
       registration: true,
@@ -54,6 +55,7 @@ describe("portalNavigation", () => {
 
   it("shows the seller portal only seller pages and no link to the administrator portal", () => {
     expect(portalNavigation({ portal: "seller", portalOrigins: origins })).toEqual({
+      portal: "seller",
       home: "/seller",
       customerPages: false,
       registration: true,
@@ -64,6 +66,7 @@ describe("portalNavigation", () => {
 
   it("shows the administrator portal only administrator pages, no registration and no link to the seller portal", () => {
     expect(portalNavigation({ portal: "admin", portalOrigins: origins })).toEqual({
+      portal: "admin",
       home: "/admin",
       customerPages: false,
       registration: false,

@@ -68,7 +68,7 @@ export function FlowerGlyph({ className }: { className?: string }) {
       <ellipse cx="24" cy="37" rx="5.5" ry="8" />
       <ellipse cx="11" cy="24" rx="8" ry="5.5" />
       <ellipse cx="37" cy="24" rx="8" ry="5.5" />
-      <circle cx="24" cy="24" r="5" fill="#f59e0b" />
+      <circle cx="24" cy="24" r="5" className="fill-warning-500" />
     </svg>
   );
 }

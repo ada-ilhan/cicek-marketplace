@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { NavLink } from "@/components/NavLink";
 import { useCurrentUser } from "@/features/auth/api";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 
@@ -14,9 +14,7 @@ export function AdminNavLink({ href }: { href: string | null }) {
   if (!href || !me.data?.permissions.includes("admin.overview.read")) return null;
   return (
     <li>
-      <Link href={href} className="rounded-lg px-3 py-2 hover:bg-ink-100">
-        {messages.market.nav.admin}
-      </Link>
+      <NavLink href={href}>{messages.market.nav.admin}</NavLink>
     </li>
   );
 }

@@ -18,6 +18,10 @@ const tr = {
     account: "Hesabım",
     mainLabel: "Ana menü",
     skipToContent: "İçeriğe geç",
+    portalSeller: "Satıcı paneli",
+    portalAdmin: "Yönetim paneli",
+    sellerNavLabel: "Satıcı gezinmesi",
+    adminNavLabel: "Yönetim bölümleri",
   },
   home: {
     title: "Sevdiklerinize taze çiçekler",
@@ -49,6 +53,7 @@ const tr = {
     becomeFlorist: "Çiçekçi olarak başvurun",
   },
   auth: {
+    errorSummary: "Lütfen aşağıdaki alanları düzeltin",
     loginTitle: "Giriş yap",
     registerTitle: "Üye ol",
     email: "E-posta",
@@ -120,6 +125,10 @@ const en: Messages = {
     account: "My account",
     mainLabel: "Main menu",
     skipToContent: "Skip to content",
+    portalSeller: "Seller portal",
+    portalAdmin: "Administration portal",
+    sellerNavLabel: "Seller navigation",
+    adminNavLabel: "Administration sections",
   },
   home: {
     title: "Fresh flowers for the people you love",
@@ -152,6 +161,7 @@ const en: Messages = {
     becomeFlorist: "Apply to sell as a florist",
   },
   auth: {
+    errorSummary: "Please correct the following fields",
     loginTitle: "Sign in",
     registerTitle: "Create an account",
     email: "Email",

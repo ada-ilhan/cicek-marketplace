@@ -4,6 +4,8 @@ import type { Portal, SinglePortal } from "@/lib/server-config";
 
 /** What the shared header and footer may link to in this deployment. Plain data, so it can be passed to client components. */
 export interface PortalNavigation {
+  /** The portal this deployment serves (from the validated configuration), as plain data for the chrome and client components. */
+  readonly portal: Portal;
   /** Where to go after signing in when no valid `next` was given. */
   readonly home: string;
   /** Whether the customer pages (catalog, cart, orders, account) are served here. */
@@ -42,6 +44,7 @@ export function portalNavigation(config: {
     portal === target ? path : crossPortalHref(portalOrigins, target, path);
 
   return {
+    portal,
     home: portalHome(portal),
     // Derived from the route policy itself, so the navigation can never offer a page the portal does not serve.
     customerPages: decideRoute(portal, "GET", "/products").kind === "allow",

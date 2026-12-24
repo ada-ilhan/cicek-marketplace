@@ -280,3 +280,54 @@ describe("portal boundary in the proxy", () => {
     }
   });
 });
+
+describe("X-Robots-Tag (crawler signal, not an access control)", () => {
+  const TAG = "noindex, nofollow";
+
+  it.each(["seller", "admin"] as const)(
+    "is set on every kind of %s-portal response: served, redirected to login, redirected home, not found",
+    async (portal) => {
+      const { proxy } = await proxyFor(portal);
+      const home = portal === "seller" ? "/seller" : "/admin";
+      const cookie = `cicek_${portal}_rt=current`;
+
+      const served = proxy(request(home, { cookie }));
+      expect(continues(served)).toBe(true);
+      expect(served.headers.get("x-robots-tag")).toBe(TAG);
+
+      const login = proxy(request("/login"));
+      expect(continues(login)).toBe(true);
+      expect(login.headers.get("x-robots-tag")).toBe(TAG);
+
+      const toLogin = proxy(request(home)); // anonymous visitor of a private page
+      expect(toLogin.status).toBe(307);
+      expect(toLogin.headers.get("x-robots-tag")).toBe(TAG);
+
+      const toHome = proxy(request("/")); // the portal root redirects to its home
+      expect(toHome.status).toBe(307);
+      expect(toHome.headers.get("x-robots-tag")).toBe(TAG);
+
+      const notFound = proxy(request("/products", { cookie }));
+      expect(notFound.status).toBe(404);
+      expect(notFound.headers.get("x-robots-tag")).toBe(TAG);
+      expect(notFound.headers.get("cache-control")).toBe("no-store"); // the header never replaces other policy
+    },
+  );
+
+  it("is never set on the storefront (its public pages stay indexable)", async () => {
+    const { proxy } = await proxyFor("customer");
+    for (const path of ["/", "/products", "/shops/rose", "/login", "/nope"]) {
+      expect(proxy(request(path)).headers.get("x-robots-tag"), path).toBeNull();
+    }
+    expect(proxy(request("/account")).headers.get("x-robots-tag")).toBeNull(); // the page metadata handles private pages
+  });
+
+  it("does not make the crawler paths reachable: robots.txt, sitemap and favicon stay 404 in every portal", async () => {
+    for (const portal of ["customer", "seller", "admin"] as const) {
+      const { proxy } = await proxyFor(portal);
+      for (const path of ["/robots.txt", "/sitemap.xml", "/favicon.ico"]) {
+        expect(proxy(request(path)).status, `${portal} ${path}`).toBe(404);
+      }
+    }
+  });
+});

@@ -33,9 +33,9 @@ export function TextField({ label, errors, hint, className, required, ...rest }:
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className={cn(
-          "min-h-11 rounded-lg border bg-white px-3 text-base text-ink-900 placeholder:text-ink-400",
-          "focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-brand-600",
-          error ? "border-danger-600" : "border-ink-200",
+          "min-h-11 rounded-control border bg-surface px-3 text-base text-ink-900 placeholder:text-ink-400",
+          "focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-focus",
+          error ? "border-danger-600" : "border-border-strong",
           className,
         )}
         {...rest}

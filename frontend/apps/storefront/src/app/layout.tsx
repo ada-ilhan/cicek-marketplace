@@ -1,23 +1,21 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { rootMetadata } from "@/lib/brand";
 import { getRequestI18n } from "@/lib/i18n/server";
 import { portalNavigation } from "@/lib/portal-navigation";
 import { serverConfig } from "@/lib/server-config";
 import { readSessionTokens } from "@/lib/session";
 import { SessionNotice } from "@/features/session/SessionNotice";
 import { SiteFooter } from "@/components/SiteFooter";
-import { SiteNav } from "@/components/SiteNav";
+import { SiteHeader } from "@/components/SiteHeader";
 import { Providers } from "./providers";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { messages } = await getRequestI18n();
-  return {
-    title: { default: messages.brand, template: `%s · ${messages.brand}` },
-    description: messages.home.subtitle,
-  };
+  // The portal comes from the validated server configuration only. Seller and administrator pages inherit "noindex".
+  return rootMetadata(messages, serverConfig().portal);
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
@@ -32,21 +30,18 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body className="flex min-h-dvh flex-col font-sans antialiased">
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:rounded focus:bg-white focus:px-3 focus:py-2"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:outline focus:outline-2 focus:outline-focus"
         >
           {messages.nav.skipToContent}
         </a>
         <Providers locale={locale} messages={messages}>
-          <header className="relative border-b border-ink-100 bg-white">
-            <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 py-3 md:flex-row md:items-center md:justify-between md:gap-4">
-              <Link href="/" className="inline-flex min-h-11 items-center text-xl font-bold text-brand-700">
-                {messages.brand}
-              </Link>
-              <SiteNav signedIn={signedIn} navigation={navigation} />
-            </div>
-          </header>
+          <SiteHeader messages={messages} signedIn={signedIn} navigation={navigation} />
           <SessionNotice />
-          <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:py-10">
+          <main
+            id="main"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 focus:outline-none sm:py-10"
+          >
             {children}
           </main>
           <SiteFooter messages={messages} signedIn={signedIn} navigation={navigation} />
