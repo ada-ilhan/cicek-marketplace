@@ -635,14 +635,14 @@ public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
         try
         {
             Assert.Equal(0, await OwnerCountAsync("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'cicek' AND table_name = 'idn_refresh_sessions' AND column_name = 'portal'"));
-            Assert.Equal(0, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE migration_id = '{PortalMigration}'"));
+            Assert.Equal(0, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE \"MigrationId\" = '{PortalMigration}'"));
         }
         finally
         {
             await MigrateOwnerAsync(null); // upgrade to the latest migration
         }
 
-        Assert.Equal(1, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE migration_id = '{PortalMigration}'"));
+        Assert.Equal(1, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE \"MigrationId\" = '{PortalMigration}'"));
         Assert.Equal(sessionsBefore, await SessionsOfAsync(services, user)); // every row survived
         Assert.Equal(sessionsBefore, await OwnerCountAsync($"SELECT count(*) FROM cicek.idn_refresh_sessions WHERE user_id = '{user.Id}' AND portal IS NULL"));
 
@@ -697,14 +697,14 @@ public sealed class RefreshConcurrencyTests(PostgresTestDatabase database)
             Assert.Equal(PostgresErrorCodes.LockNotAvailable, postgres.SqlState);
             await reading.RollbackAsync(Ct);
             Assert.Equal(0, await OwnerCountAsync("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'cicek' AND table_name = 'idn_refresh_sessions' AND column_name = 'portal'"));
-            Assert.Equal(0, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE migration_id = '{PortalMigration}'"));
+            Assert.Equal(0, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE \"MigrationId\" = '{PortalMigration}'"));
         }
         finally
         {
             await MigrateOwnerAsync(null);
         }
 
-        Assert.Equal(1, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE migration_id = '{PortalMigration}'"));
+        Assert.Equal(1, await OwnerCountAsync($"SELECT count(*) FROM cicek.__ef_migrations_history WHERE \"MigrationId\" = '{PortalMigration}'"));
     }
 
     [Fact]

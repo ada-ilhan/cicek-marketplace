@@ -54,6 +54,29 @@ internal sealed class PortalAuthorizationResultHandler : IAuthorizationMiddlewar
     }
 }
 
+/// <summary>Default-deny for the API route group: an endpoint nobody classified is refused instead of being open.</summary>
+internal static class PortalDefaults
+{
+    public const string DenyUnclassifiedPolicy = "portal-unclassified";
+
+    /// <summary>Applies after every other convention of the group, so explicit classifications always win.</summary>
+    public static TBuilder DenyUnclassified<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.Finally(ApplyDenyIfUnclassified);
+        return builder;
+    }
+
+    internal static void ApplyDenyIfUnclassified(EndpointBuilder endpoint)
+    {
+        var classified = endpoint.Metadata.Any(m => m is IAuthorizeData or IAllowAnonymous);
+        if (!classified)
+        {
+            endpoint.Metadata.Add(new AuthorizeAttribute(DenyUnclassifiedPolicy));
+        }
+    }
+}
+
 internal static class PortalErrors
 {
     public static readonly Error Forbidden = Error.Forbidden("auth.portal_forbidden", "This credential cannot be used here.");

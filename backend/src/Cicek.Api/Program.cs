@@ -162,7 +162,7 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains(Cicek.Infrastructure.DependencyInjection.ReadinessTag) })
     .DisableRateLimiting().AllowAnonymous();
 
-var v1 = app.MapGroup("/api/v1");
+var v1 = app.MapGroup("/api/v1").DenyUnclassified();
 v1.MapAuthEndpoints();
 v1.MapMeEndpoints();
 v1.MapAdminSystemEndpoints();

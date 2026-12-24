@@ -45,7 +45,9 @@ internal static class AuthenticationSetup
         services.AddSingleton<IAuthorizationHandler, PortalAuthorizationHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, PortalAuthorizationResultHandler>();
 
-        // Default deny: an endpoint that does not declare its portal(s) is refused (an empty portal set never succeeds).
+        // Default deny: an authorize call without an explicit portal policy (bare RequireAuthorization) and any API endpoint that
+        // carries no authorization metadata at all (see PortalDefaults.DenyUnclassified) are refused: an empty portal set never
+        // succeeds. No FallbackPolicy: it would also answer 401 for requests that match no endpoint, which must stay 404.
         services.AddAuthorization(options =>
         {
             var denyUnclassified = new AuthorizationPolicyBuilder()
@@ -53,7 +55,7 @@ internal static class AuthenticationSetup
                 .AddRequirements(new PortalRequirement([]))
                 .Build();
             options.DefaultPolicy = denyUnclassified;
-            options.FallbackPolicy = denyUnclassified;
+            options.AddPolicy(PortalDefaults.DenyUnclassifiedPolicy, denyUnclassified);
         });
         return services;
     }

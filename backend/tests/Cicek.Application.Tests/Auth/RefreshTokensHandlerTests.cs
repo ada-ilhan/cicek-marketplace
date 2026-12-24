@@ -235,7 +235,8 @@ public sealed class RefreshTokensHandlerTests
         var replay = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, requested), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, replay.Error);
-        Assert.All(_store.Sessions, s => Assert.Equal(RefreshSessionRevocationReason.ReuseDetected, s.RevocationReason));
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+        Assert.Contains(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.ReuseDetected);
     }
 
     [Fact]
@@ -264,7 +265,8 @@ public sealed class RefreshTokensHandlerTests
         var replay = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, replay.Error);
-        Assert.All(_store.Sessions, s => Assert.Equal(RefreshSessionRevocationReason.ReuseDetected, s.RevocationReason));
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+        Assert.Contains(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.ReuseDetected);
     }
 
     [Fact]

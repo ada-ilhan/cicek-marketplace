@@ -30,6 +30,12 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
         return client;
     }
 
+    private static string OwnEndpoint(string audience) => audience switch
+    {
+        TestTokens.CustomerAudience => "/api/v1/me/orders",
+        TestTokens.SellerAudience => "/api/v1/my/shops",
+        _ => "/api/v1/admin/overview",
+    };
     private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
     private async Task<int> SessionCountAsync(string email)
@@ -67,9 +73,9 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
     public async Task A_token_with_exactly_one_portal_audience_is_authenticated(string audience)
     {
         host.SkipIfUnavailable();
-        using var client = ClientWithToken(TestTokens.Valid(audience, Roles.Customer));
+        using var client = ClientWithToken(TestTokens.Valid(audience, Roles.Administrator, Roles.Customer));
 
-        var response = await client.GetAsync(MePath, Ct);
+        var response = await client.GetAsync(OwnEndpoint(audience), Ct); // (/me answers 401 itself for an account that does not exist)
 
         Assert.NotEqual(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
@@ -146,7 +152,7 @@ public sealed class PortalAuthenticationTests(ApiTestHost host)
         good.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Valid(TestTokens.CustomerAudience, Roles.Customer));
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(MePath, Ct)).StatusCode);
-        Assert.NotEqual(HttpStatusCode.Unauthorized, (await good.GetAsync(MePath, Ct)).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Unauthorized, (await good.GetAsync("/api/v1/me/orders", Ct)).StatusCode);
     }
 
     // ---- Issued tokens ---------------------------------------------------------------------------------------------

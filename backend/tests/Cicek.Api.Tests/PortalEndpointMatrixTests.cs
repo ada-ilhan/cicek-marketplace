@@ -120,7 +120,7 @@ public sealed class PortalEndpointMatrixTests(ApiTestHost host)
             }
 
             var authorizeData = endpoint.Endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
-            var combined = await AuthorizationPolicy.CombineAsync(provider, authorizeData);
+            var combined = await AuthorizationPolicy.CombineAsync(provider, authorizeData, endpoint.Endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>());
             if (combined is null)
             {
                 problems.Add($"{endpoint.Key}: no authorization metadata (left to the default-deny fallback)");
@@ -159,16 +159,35 @@ public sealed class PortalEndpointMatrixTests(ApiTestHost host)
     }
 
     [Fact]
-    public async Task An_unclassified_endpoint_is_denied_by_the_default_and_fallback_policies()
+    public async Task The_default_policy_and_the_unclassified_policy_deny_everyone()
     {
         host.SkipIfUnavailable();
         var provider = host.Factory!.Services.GetRequiredService<IAuthorizationPolicyProvider>();
 
-        foreach (var policy in new[] { await provider.GetDefaultPolicyAsync(), (await provider.GetFallbackPolicyAsync())! })
+        foreach (var policy in new[] { await provider.GetDefaultPolicyAsync(), (await provider.GetPolicyAsync(PortalDefaults.DenyUnclassifiedPolicy))! })
         {
             var requirement = Assert.Single(policy.Requirements.OfType<PortalRequirement>());
             Assert.Empty(requirement.Portals); // an empty portal set never succeeds
         }
+    }
+
+    [Fact]
+    public void The_default_deny_convention_marks_only_endpoints_nobody_classified()
+    {
+        var unclassified = new RouteEndpointBuilder(null, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/x"), 0);
+        var anonymous = new RouteEndpointBuilder(null, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/y"), 0);
+        anonymous.Metadata.Add(new AllowAnonymousAttribute());
+        var protectedEndpoint = new RouteEndpointBuilder(null, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/z"), 0);
+        protectedEndpoint.Metadata.Add(new AuthorizeAttribute("something"));
+
+        foreach (var builder in new[] { unclassified, anonymous, protectedEndpoint })
+        {
+            PortalDefaults.ApplyDenyIfUnclassified(builder);
+        }
+
+        Assert.Equal(PortalDefaults.DenyUnclassifiedPolicy, Assert.Single(unclassified.Metadata.OfType<IAuthorizeData>()).Policy);
+        Assert.Empty(anonymous.Metadata.OfType<IAuthorizeData>());
+        Assert.Equal("something", Assert.Single(protectedEndpoint.Metadata.OfType<IAuthorizeData>()).Policy);
     }
 
     // ---- Real credentials against one endpoint of each family ---------------------------------------------------------
