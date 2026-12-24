@@ -23,3 +23,15 @@ export const SESSION_REFRESH_PATH = "/api/auth/refresh";
  * account information is in the answer.
  */
 export const PORTAL_NOT_ADMITTED = "portal.not_admitted";
+
+/**
+ * The portal this deployment sends to the API was refused by the API (a 400 about the `portal` field): the BFF and the API
+ * disagree about the contract. A server fault, never a user error; the session is not touched. HTTP 503, BFF-only code.
+ */
+export const PORTAL_MISCONFIGURED = "auth.portal_misconfigured";
+
+/**
+ * The API admitted (and issued credentials to) an identity that this portal's own admission rule refuses: the two rules
+ * disagree. A server fault that must never look like a wrong password. HTTP 503, BFF-only code.
+ */
+export const PORTAL_POLICY_MISMATCH = "auth.portal_policy_mismatch";

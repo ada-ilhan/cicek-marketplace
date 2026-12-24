@@ -38,16 +38,6 @@ describe("crossPortalHref", () => {
 });
 
 describe("portalNavigation", () => {
-  it("offers everything, relative, in development all mode", () => {
-    expect(portalNavigation({ portal: "all", portalOrigins: {} })).toEqual({
-      home: "/account",
-      customerPages: true,
-      registration: true,
-      sellerHref: "/seller",
-      adminHref: "/admin",
-    });
-  });
-
   it("links the customer site outward only to configured origins", () => {
     expect(portalNavigation({ portal: "customer", portalOrigins: origins })).toEqual({
       home: "/account",
@@ -83,10 +73,8 @@ describe("portalNavigation", () => {
   });
 
   it("never contains a credential, a token or a query", () => {
-    for (const portal of ["customer", "seller", "admin", "all"] as const) {
-      const text = JSON.stringify(
-        portalNavigation({ portal, portalOrigins: portal === "all" ? {} : origins }),
-      );
+    for (const portal of ["customer", "seller", "admin"] as const) {
+      const text = JSON.stringify(portalNavigation({ portal, portalOrigins: origins }));
       expect(text).not.toMatch(/[?#@]|token|password/i);
     }
   });

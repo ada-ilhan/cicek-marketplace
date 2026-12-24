@@ -3,7 +3,7 @@ import { createApiClient, type AuthSession, type CurrentUser } from "@cicek/api-
 import { NextResponse } from "next/server";
 import { clientAddressHeaders } from "./client-address";
 import { serverConfig } from "./server-config";
-import { SESSION_REFRESH_SUPERSEDED } from "./session-contract";
+import { PORTAL_MISCONFIGURED, PORTAL_POLICY_MISMATCH, SESSION_REFRESH_SUPERSEDED } from "./session-contract";
 
 /** Headers forwarded to the API: client address (for rate limiting) and a correlation id for tracing. */
 export function upstreamHeaders(request: Request, correlationId: string): Record<string, string> {
@@ -35,6 +35,44 @@ export function unavailableProblem(): NextResponse {
   return bffProblem(503, "The service is temporarily unavailable.", "service.unavailable");
 }
 
+/**
+ * The API refused the `portal` this deployment sent (a 400 about that field). The BFF builds the value from validated
+ * configuration, so this is a contract fault between the two deployments and never something the user did.
+ */
+export class PortalMisconfiguredError extends Error {
+  constructor() {
+    super("The API refused the portal value of this deployment.");
+    this.name = "PortalMisconfiguredError";
+  }
+}
+
+/** Whether an API problem body is a validation answer about the `portal` field (and so a BFF/API contract fault). */
+export function isPortalFieldProblem(error: unknown): boolean {
+  const errors =
+    typeof error === "object" && error !== null ? (error as { errors?: unknown }).errors : undefined;
+  return (
+    typeof errors === "object" &&
+    errors !== null &&
+    Object.keys(errors).some((key) => key.toLowerCase() === "portal")
+  );
+}
+
+/** 503: the portal value of this deployment was refused by the API. Logged for alerting (correlation id only, never a value). */
+export function portalMisconfiguredProblem(correlationId: string): NextResponse {
+  console.error(
+    `Portal contract: the API refused this deployment's portal value (correlation ${correlationId}).`,
+  );
+  return bffProblem(503, "Sign-in is not configured correctly for this portal.", PORTAL_MISCONFIGURED);
+}
+
+/** 503: the API admitted an identity that this portal's own admission rule refuses (the two rules disagree). */
+export function portalPolicyMismatchProblem(correlationId: string): NextResponse {
+  console.error(
+    `Portal admission: the API and this portal disagree about an identity (correlation ${correlationId}).`,
+  );
+  return bffProblem(503, "This portal cannot accept sign-in right now.", PORTAL_POLICY_MISMATCH);
+}
+
 /** Another request rotated the same token first: this one failed, but the session it belongs to lives on. */
 export const REFRESH_SUPERSEDED = "superseded";
 
@@ -44,9 +82,10 @@ export function refreshSupersededProblem(): NextResponse {
 }
 
 /**
- * Exchanges a refresh token for a new session. Returns null only when the API says the token is unusable (so the
- * session is over). Throws when no answer about the token was obtained (network, rate limit, server error), because
- * that must not sign the user out.
+ * Exchanges a refresh token for a new session of this deployment's portal (taken from the validated configuration, never
+ * from the request). Returns null only when the API says the token is unusable (so the session is over). Throws when no
+ * answer about the token was obtained (network, rate limit, server error), because that must not sign the user out; a
+ * 400 about the `portal` field throws `PortalMisconfiguredError` (a contract fault, not a signed-out answer).
  */
 export async function refreshSession(
   refreshToken: string,
@@ -54,10 +93,11 @@ export async function refreshSession(
   correlationId: string,
 ): Promise<AuthSession | typeof REFRESH_SUPERSEDED | null> {
   const { data, error, response } = await apiClient().POST("/api/v1/auth/refresh", {
-    body: { refreshToken },
+    body: { refreshToken, portal: serverConfig().portal },
     headers: upstreamHeaders(request, correlationId),
   });
   if (response.ok && data) return data;
+  if (response.status === 400 && isPortalFieldProblem(error)) throw new PortalMisconfiguredError();
   if (response.status === 400 || response.status === 401) return null;
   if (
     response.status === 409 &&
@@ -69,8 +109,9 @@ export async function refreshSession(
 }
 
 /**
- * The user behind this access token if the API still accepts it, null if it does not (401). The body comes from the account
- * store, so its roles are current, which lets the caller re-check portal admission without another request.
+ * The user behind this access token if the API still accepts it, null if it does not (401, or 403 `auth.portal_forbidden`: a
+ * credential of another portal is no session of this one, and is never a reason to revoke anything). The body comes from the
+ * account store, so its roles are current, which lets the caller re-check portal admission without another request.
  * Throws when no answer was obtained.
  */
 export async function accessTokenUser(
@@ -78,11 +119,13 @@ export async function accessTokenUser(
   request: Request,
   correlationId: string,
 ): Promise<CurrentUser | null> {
-  const { data, response } = await apiClient().GET("/api/v1/me", {
+  const { data, error, response } = await apiClient().GET("/api/v1/me", {
     headers: { ...upstreamHeaders(request, correlationId), Authorization: `Bearer ${accessToken}` },
   });
   if (response.ok && data) return data;
   if (response.status === 401) return null;
+  if (response.status === 403 && (error as { code?: unknown } | undefined)?.code === "auth.portal_forbidden")
+    return null;
   throw new Error(`The session check failed with status ${response.status}.`);
 }
 

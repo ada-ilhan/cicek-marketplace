@@ -9,6 +9,7 @@ import { useState, type FormEvent } from "react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { Messages } from "@/lib/i18n/messages";
 import { safeRedirectPath } from "@/lib/security";
+import { PORTAL_MISCONFIGURED, PORTAL_POLICY_MISMATCH } from "@/lib/session-contract";
 import { authApi, currentUserKey } from "./api";
 import { loginSchema, registerSchema } from "./schemas";
 
@@ -24,6 +25,8 @@ function messageForError(error: unknown, messages: AuthErrorMessages): string {
   if (!(error instanceof ApiError)) return messages.generic;
   if (error.code === "auth.invalid_credentials") return messages.invalidCredentials;
   if (error.code === "auth.email_taken") return messages.emailTaken;
+  if (error.code === PORTAL_MISCONFIGURED) return messages.portalMisconfigured;
+  if (error.code === PORTAL_POLICY_MISMATCH) return messages.portalPolicyMismatch;
   if (error.kind === "rate_limited") return messages.rateLimited;
   if (error.kind === "unavailable" || error.kind === "network") return messages.unavailable;
   return messages.generic;

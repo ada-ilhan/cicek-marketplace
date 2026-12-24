@@ -34,19 +34,24 @@ async function signOut(cookie: string, origin = "http://localhost:3000") {
   );
 }
 
-const BOTH = "cicek_all_at=access-secret; cicek_all_rt=refresh-secret";
+const BOTH = "cicek_customer_at=access-secret; cicek_customer_rt=refresh-secret";
 
 function expectCookiesCleared(response: Response) {
   const cookies = response.headers.getSetCookie();
-  // This portal's pair, plus the four dead names of the pre-portal shared cookies (expired as cleanup).
-  expect(cookies).toHaveLength(6);
+  // This portal's pair, plus the eight dead names (the pre-portal shared cookies and those of the removed combined portal),
+  // expired as cleanup.
+  expect(cookies).toHaveLength(10);
   for (const name of [
-    "cicek_all_at",
-    "cicek_all_rt",
+    "cicek_customer_at",
+    "cicek_customer_rt",
     "cicek_at",
     "cicek_rt",
     "__Host-cicek_at",
     "__Host-cicek_rt",
+    "cicek_all_at",
+    "cicek_all_rt",
+    "__Host-cicek_all_at",
+    "__Host-cicek_all_rt",
   ]) {
     const cookie = cookies.find((value) => value.startsWith(`${name}=;`));
     expect(cookie, name).toBeDefined();
@@ -60,7 +65,7 @@ beforeAll(() => {
   Object.assign(process.env, {
     API_BASE_URL: "http://api.invalid",
     APP_ORIGIN: "http://localhost:3000",
-    PORTAL: "all",
+    PORTAL: "customer",
     CICEK_ENVIRONMENT: "development",
     COOKIE_SECURE: "false",
   });
@@ -82,7 +87,7 @@ describe("POST /api/auth/logout", () => {
   });
 
   it("clears the cookies and answers 204 when there is no refresh token to revoke", async () => {
-    const response = await signOut("cicek_all_at=leftover");
+    const response = await signOut("cicek_customer_at=leftover");
 
     expect(response.status).toBe(204);
     expectCookiesCleared(response);

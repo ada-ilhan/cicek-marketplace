@@ -5,7 +5,7 @@ import { parseServerConfig, ServerConfigError } from "./server-config";
 const development = {
   API_BASE_URL: "http://localhost:5080",
   APP_ORIGIN: "http://localhost:3000",
-  PORTAL: "all",
+  PORTAL: "customer",
   CICEK_ENVIRONMENT: "development",
 };
 
@@ -32,19 +32,35 @@ describe("portal identity", () => {
     expect(config.environment).toBe("production");
   });
 
-  it.each(["customer", "seller", "admin", "all"] as const)("accepts %s in development", (portal) => {
+  it.each(["customer", "seller", "admin"] as const)("accepts %s in development", (portal) => {
     expect(parseServerConfig({ ...development, PORTAL: portal }).portal).toBe(portal);
   });
 
-  it.each([undefined, "", " ", "all ", " all", "Customer", "ALL", "root", "customer,seller", "storefront"])(
-    "fails closed for PORTAL=%j in every environment",
-    (portal) => {
-      for (const environment of [undefined, "production", "development"]) {
-        const env = { ...development, PORTAL: portal, CICEK_ENVIRONMENT: environment };
-        expect(problemsOf(env)).toContain("PORTAL (required");
-      }
-    },
-  );
+  it.each([
+    undefined,
+    "",
+    " ",
+    "all", // the removed combined mode: unknown everywhere, development included
+    "all ",
+    " all",
+    "Customer",
+    "ALL",
+    "root",
+    "customer,seller",
+    "storefront",
+  ])("fails closed for PORTAL=%j in every environment, naming the variable and never the value", (portal) => {
+    for (const environment of [undefined, "production", "development"]) {
+      const env = {
+        ...development,
+        APP_ORIGIN: environment === "development" ? "http://localhost:3000" : "https://cicek.example",
+        PORTAL: portal,
+        CICEK_ENVIRONMENT: environment,
+      };
+      const message = problemsOf(env);
+      expect(message).toContain("PORTAL (required");
+      if (portal) expect(message).not.toContain(`"${portal}"`);
+    }
+  });
 });
 
 describe("environment", () => {
@@ -60,14 +76,16 @@ describe("environment", () => {
     },
   );
 
-  it.each([undefined, "", "production"])("rejects PORTAL=all when CICEK_ENVIRONMENT=%j", (value) => {
-    expect(problemsOf({ ...development, CICEK_ENVIRONMENT: value })).toContain(
-      "PORTAL=all is permitted only",
-    );
-  });
+  it.each([undefined, "", "production", "development"])(
+    "rejects PORTAL=all when CICEK_ENVIRONMENT=%j (there is no combined mode, even for local development)",
+    (value) => {
+      const message = problemsOf({ ...development, PORTAL: "all", CICEK_ENVIRONMENT: value });
+      expect(message).toContain("PORTAL (required; one of customer, seller, admin)");
+    },
+  );
 
-  it("accepts PORTAL=all only when development is explicit", () => {
-    expect(parseServerConfig(development).portal).toBe("all");
+  it("accepts a development configuration only for one concrete portal", () => {
+    expect(parseServerConfig(development).portal).toBe("customer");
   });
 
   it.each(["development", "production", "test", undefined])(
@@ -77,11 +95,13 @@ describe("environment", () => {
       vi.stubEnv("NODE_ENV", nodeEnv);
       try {
         expect(parseServerConfig(development)).toMatchObject({
-          portal: "all",
+          portal: "customer",
           environment: "development",
           cookieSecure: false,
         });
-        expect(problemsOf({ ...development, CICEK_ENVIRONMENT: undefined })).toContain("PORTAL=all");
+        expect(problemsOf({ ...development, CICEK_ENVIRONMENT: undefined })).toContain(
+          "APP_ORIGIN (must use https",
+        );
         expect(parseServerConfig({ ...production, COOKIE_SECURE: undefined }).cookieSecure).toBe(true);
       } finally {
         vi.unstubAllEnvs();
@@ -266,53 +286,32 @@ describe("origins and cookies", () => {
   ])("derives cookieSecure in development for %s and COOKIE_SECURE=%s", (origin, secure, expected) => {
     const config = parseServerConfig({
       ...development,
-      PORTAL: "customer", // PORTAL=all needs a loopback origin; the cookie rule is independent of the portal
       APP_ORIGIN: origin,
       COOKIE_SECURE: secure,
     });
     expect(config.cookieSecure).toBe(expected);
   });
 
-  describe("PORTAL=all additionally requires a loopback APP_ORIGIN (M2)", () => {
+  describe("the removed combined portal", () => {
     it.each([
       "http://localhost:3000",
       "https://localhost:3000",
       "http://127.0.0.1:3000",
-      "https://127.0.0.1:3000",
-      "http://[::1]:3000",
-      "https://[::1]:3000",
-    ])("accepts %s", (origin) => {
-      expect(parseServerConfig({ ...development, APP_ORIGIN: origin }).portal).toBe("all");
-    });
-
-    it.each([
       "https://cicek.example",
-      "https://dev.cicek.example",
       "https://203.0.113.7",
-      "https://localhost.example.com",
-      "https://evil.localhost:3000",
-    ])("rejects %s without echoing it", (origin) => {
-      const message = problemsOf({ ...development, APP_ORIGIN: origin });
-      expect(message).toContain("PORTAL=all requires a loopback APP_ORIGIN");
+    ])("is rejected with APP_ORIGIN %s, loopback or not, without echoing the origin", (origin) => {
+      const message = problemsOf({ ...development, PORTAL: "all", APP_ORIGIN: origin });
+      expect(message).toContain("PORTAL (required");
       expect(message).not.toContain(origin);
     });
 
-    it("leaves the single-portal modes unrestricted by this rule", () => {
+    it("leaves the single-portal modes unrestricted by any loopback rule beyond the origin rules", () => {
       for (const portal of ["customer", "seller", "admin"]) {
         expect(
           parseServerConfig({ ...development, PORTAL: portal, APP_ORIGIN: "https://dev.cicek.example" })
             .portal,
         ).toBe(portal);
       }
-    });
-
-    it("is not a general override: production still rejects all, loopback or not", () => {
-      expect(problemsOf({ ...development, CICEK_ENVIRONMENT: "production" })).toContain(
-        "PORTAL=all is permitted only",
-      );
-      expect(
-        problemsOf({ ...development, CICEK_ENVIRONMENT: undefined, APP_ORIGIN: "https://cicek.example" }),
-      ).toContain("PORTAL=all is permitted only");
     });
   });
 
@@ -403,10 +402,10 @@ describe("trusted portal origins", () => {
     );
   });
 
-  it("rejects portal origins combined with PORTAL=all", () => {
-    expect(problemsOf({ ...development, CUSTOMER_PORTAL_ORIGIN: "http://localhost:3000" })).toContain(
-      "PORTAL=all",
-    );
+  it("rejects PORTAL=all even with portal origins configured", () => {
+    expect(
+      problemsOf({ ...development, PORTAL: "all", CUSTOMER_PORTAL_ORIGIN: "http://localhost:3000" }),
+    ).toContain("PORTAL (required");
   });
 
   it.each(["CUSTOMER_PORTAL_ORIGIN", "ADMIN_PORTAL_ORIGIN"])("holds %s to the same origin rules", (name) => {
@@ -422,7 +421,7 @@ describe("the resulting configuration", () => {
     expect(Object.isFrozen(config)).toBe(true);
     expect(Object.isFrozen(config.portalOrigins)).toBe(true);
     expect(() => {
-      (config as { portal: string }).portal = "all";
+      (config as { portal: string }).portal = "admin";
     }).toThrow(TypeError);
   });
 
@@ -465,7 +464,7 @@ describe("the resulting configuration", () => {
       const { serverConfig } = await import("./server-config");
       expect(() => serverConfig()).toThrow("Invalid storefront server configuration");
       for (const [name, value] of Object.entries(development)) vi.stubEnv(name, value);
-      expect(serverConfig().portal).toBe("all");
+      expect(serverConfig().portal).toBe("customer");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();
@@ -481,7 +480,7 @@ describe("the resulting configuration", () => {
       vi.stubEnv("PORTAL", "admin");
       vi.stubEnv("CICEK_ENVIRONMENT", "production");
       expect(serverConfig()).toBe(first);
-      expect(serverConfig().portal).toBe("all");
+      expect(serverConfig().portal).toBe("customer");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();

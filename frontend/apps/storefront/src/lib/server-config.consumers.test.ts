@@ -9,7 +9,7 @@ import { z } from "zod";
 const validEnvironment = {
   API_BASE_URL: "http://api.invalid",
   APP_ORIGIN: "http://localhost:3000",
-  PORTAL: "all",
+  PORTAL: "customer",
   CICEK_ENVIRONMENT: "development",
   COOKIE_SECURE: "false",
   NEXT_RUNTIME: "nodejs",
@@ -37,7 +37,12 @@ describe("startup validation (instrumentation)", () => {
   it.each([
     ["PORTAL is missing", { PORTAL: undefined }, "PORTAL (required"],
     ["PORTAL is unknown", { PORTAL: "storefront" }, "PORTAL (required"],
-    ["PORTAL=all runs in production", { CICEK_ENVIRONMENT: undefined }, "PORTAL=all is permitted only"],
+    [
+      "PORTAL=all is requested in production",
+      { PORTAL: "all", CICEK_ENVIRONMENT: undefined },
+      "PORTAL (required",
+    ],
+    ["PORTAL=all is requested in development", { PORTAL: "all" }, "PORTAL (required"],
     [
       "production uses an http origin",
       { PORTAL: "customer", CICEK_ENVIRONMENT: "production", COOKIE_SECURE: undefined },
@@ -79,7 +84,7 @@ describe("startup validation (instrumentation)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { register } = await import("@/instrumentation");
     await register();
-    expect(info).toHaveBeenCalledWith("[config] portal=all environment=development");
+    expect(info).toHaveBeenCalledWith("[config] portal=customer environment=development");
     expect(warn).toHaveBeenCalledTimes(1);
     const logged = [...info.mock.calls, ...warn.mock.calls].flat().join(" ");
     expect(logged).not.toContain("localhost");
