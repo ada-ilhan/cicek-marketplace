@@ -1,6 +1,9 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { newPortalPage, type PortalName } from "./portals";
 
-// Full stack: storefront → BFF → ASP.NET Core API → PostgreSQL. Every role acts through the UI (no API shortcuts).
+// Full stack: storefront → BFF → ASP.NET Core API → PostgreSQL. Every role acts through the UI (no API shortcuts), each on its
+// own portal origin: customers and visitors on the customer portal, florists on the seller portal, the administrator on the
+// administrator portal (three processes, three origins, three separate cookie jars).
 // Enable with E2E_FULL_STACK=1 plus an administrator account (E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD; see README).
 test.skip(
   !process.env.E2E_FULL_STACK || !process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD,
@@ -12,24 +15,30 @@ const PASSWORD = "correct-horse-battery";
 /** Matches a form label exactly, allowing the visual " *" required marker. */
 const label = (text: string) => new RegExp(`^${text}( \\*)?$`);
 
-async function newUser(browser: Browser): Promise<Page> {
-  return (await browser.newContext()).newPage();
-}
+const newUser = (browser: Browser, portal: PortalName = "customer"): Promise<Page> =>
+  newPortalPage(browser, portal);
 
-async function register(page: Page, email: string) {
+/** Where each portal lands after sign-in or registration. */
+const HOME: Record<PortalName, RegExp> = {
+  customer: /\/account$/,
+  seller: /\/seller$/,
+  admin: /\/admin$/,
+};
+
+async function register(page: Page, email: string, portal: PortalName = "customer") {
   await page.goto("/register");
   await page.getByLabel(label("Email")).fill(email);
   await page.getByLabel(label("Password")).fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(HOME[portal]);
 }
 
-async function login(page: Page, email: string, password: string) {
+async function login(page: Page, email: string, password: string, portal: PortalName = "customer") {
   await page.goto("/login");
   await page.getByLabel(label("Email")).fill(email);
   await page.getByLabel(label("Password")).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(HOME[portal]);
 }
 
 function tomorrow() {
@@ -52,8 +61,8 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await expect(visitor.getByRole("heading", { name: "Products", level: 1 })).toBeVisible();
 
   // ---- 2. Florist applies and sees the approval status ---------------------------------------------------------
-  const seller = await newUser(browser);
-  await register(seller, `seller.${marker}@example.com`);
+  const seller = await newUser(browser, "seller");
+  await register(seller, `seller.${marker}@example.com`, "seller");
   await seller.goto("/seller");
   await seller.getByLabel(label("Florist name")).fill(shopName);
   await seller.getByLabel(label("Contact email")).fill(`shop.${marker}@example.com`);
@@ -72,8 +81,8 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await expect(visitor.getByText("No florists found")).toBeVisible();
 
   // ---- 3. Administrator rejects with a reason, florist corrects and resubmits, administrator approves ------------
-  const admin = await newUser(browser);
-  await login(admin, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!);
+  const admin = await newUser(browser, "admin");
+  await login(admin, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, "admin");
   await admin.goto("/admin");
   await expect(admin.getByRole("navigation", { name: "Administration" })).toBeVisible();
   await expect(admin.getByText("Applications awaiting approval")).toBeVisible();
@@ -147,7 +156,7 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await customer.getByLabel(label("City"), { exact: true }).fill("Baku");
   await customer.getByLabel(label("Delivery date")).fill(tomorrow());
   // The access token runs out just before ordering: the order is sent again after the renewal, and placed once.
-  await customer.context().clearCookies({ name: "cicek_all_at" });
+  await customer.context().clearCookies({ name: "cicek_customer_at" });
   const renewed = customer.waitForResponse(
     (r) => r.url().endsWith("/api/auth/refresh") && r.status() === 204,
   );
@@ -197,16 +206,31 @@ test("complete marketplace journey: seller, administrator and customer panels", 
 
   // ---- 8. Isolation: other customers, non-owners and non-admins are refused -------------------------------------
   const stranger = await newUser(browser);
-  await register(stranger, `stranger.${marker}@example.com`);
+  const strangerEmail = `stranger.${marker}@example.com`;
+  await register(stranger, strangerEmail);
   await stranger.goto(`/account/orders/${orderNumber}`);
   await expect(stranger.getByText("Order not found")).toBeVisible();
-  await stranger.goto(`/seller/shops/${shopId}`);
-  await expect(stranger.getByText("No florists found")).toBeVisible();
-  await stranger.goto("/admin");
-  await expect(stranger.getByText("Access denied")).toBeVisible();
-  await stranger.goto("/admin/users");
-  await expect(stranger.getByText("Access denied")).toBeVisible();
-
+  // A route that belongs to another portal is not served here at all: plain 404 before any authentication or account check.
+  for (const foreign of [`/seller/shops/${shopId}`, "/admin", "/admin/users"]) {
+    const response = await stranger.goto(foreign);
+    expect(response?.status(), foreign).toBe(404);
+  }
+  // The same ordinary account may use the florist portal (an eligible role), but it owns no shop there.
+  const strangerAtSeller = await newUser(browser, "seller");
+  await login(strangerAtSeller, strangerEmail, PASSWORD, "seller");
+  await strangerAtSeller.goto(`/seller/shops/${shopId}`);
+  await expect(strangerAtSeller.getByText("No florists found")).toBeVisible();
+  // ...but the administrator portal refuses it at sign-in: the account is not an administrator, so no session is issued.
+  const strangerAtAdmin = await newUser(browser, "admin");
+  await strangerAtAdmin.goto("/login");
+  await strangerAtAdmin.getByLabel(label("Email")).fill(strangerEmail);
+  await strangerAtAdmin.getByLabel(label("Password")).fill(PASSWORD);
+  await strangerAtAdmin.getByRole("button", { name: "Sign in" }).click();
+  await expect(strangerAtAdmin.locator('div[role="alert"]')).toBeVisible(); // the form's error (not the route announcer)
+  await expect(strangerAtAdmin).toHaveURL(/\/login/);
+  expect(
+    (await strangerAtAdmin.context().cookies()).filter((cookie) => cookie.name.startsWith("cicek_admin_")),
+  ).toHaveLength(0);
   // ---- 9. Administrator manages categories, views users and the dashboard ---------------------------------------
   await admin.goto("/admin/categories");
   await admin.getByRole("textbox", { name: label("Name") }).fill(`E2E Category ${marker}`);

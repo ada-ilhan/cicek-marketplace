@@ -2,7 +2,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Portal = "customer" | "seller" | "admin" | "all";
+type Portal = "customer" | "seller" | "admin";
 
 const GUID = "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69";
 let upstreamCalls = 0;
@@ -67,9 +67,6 @@ describe("requirePortal (page layouts)", () => {
     ["admin", "admin", true],
     ["admin", "customer", false],
     ["admin", "seller", false],
-    ["all", "customer", true],
-    ["all", "seller", true],
-    ["all", "admin", true],
   ] as const)("portal %s rendering a %s page: served=%s", async (portal, family, served) => {
     const { requirePortal } = await guardFor(portal);
     if (served) expect(() => requirePortal(family)).not.toThrow();
@@ -88,12 +85,12 @@ describe("every page family guards itself", () => {
     ["admin", "admin"],
   ] as const;
 
-  it.each(families)("the %s layout renders only for the %s portal (and all)", async (folder, owner) => {
-    for (const portal of ["customer", "seller", "admin", "all"] as const) {
+  it.each(families)("the %s layout renders only for the %s portal", async (folder, owner) => {
+    for (const portal of ["customer", "seller", "admin"] as const) {
       await guardFor(portal);
       const { default: Layout } = await import(`@/app/${folder}/layout`);
       const rendered = () => Layout({ children: null });
-      if (portal === owner || portal === "all") expect(rendered).not.toThrow();
+      if (portal === owner) expect(rendered).not.toThrow();
       else expectNotFound(rendered);
     }
   });
@@ -174,7 +171,7 @@ describe("route handlers repeat the portal check themselves", () => {
   });
 
   it("serves media on every portal and still validates the identifier", async () => {
-    for (const portal of ["customer", "seller", "admin", "all"] as const) {
+    for (const portal of ["customer", "seller", "admin"] as const) {
       await guardFor(portal);
       const { GET } = await import("@/app/media/[id]/route");
       const ok = await GET(new NextRequest(`http://localhost:3000/media/${GUID}`), {

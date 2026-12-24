@@ -19,11 +19,15 @@ public sealed class RefreshTokensHandlerTests
     private RefreshTokensHandler CreateHandler() =>
         new(_store, _accounts, new AuthSessionIssuer(new FakeTokenIssuer(), _store, _time, _options), _time, _options, NullLogger<RefreshTokensHandler>.Instance);
 
-    private async Task<string> LoginAsync(UserAccount account)
+    private async Task<string> LoginAsync(UserAccount account, Portal portal = Portal.Customer)
     {
         var issuer = new AuthSessionIssuer(new FakeTokenIssuer(), _store, _time, _options);
-        return (await issuer.StartAsync(account, CancellationToken.None)).RefreshToken;
+        return (await issuer.StartAsync(account, portal, CancellationToken.None)).RefreshToken;
     }
+
+    /// <summary>Simulates a row written before portal binding existed (the domain can no longer create one).</summary>
+    private static void MakeLegacy(RefreshSession session) =>
+        typeof(RefreshSession).GetProperty(nameof(RefreshSession.Portal))!.SetValue(session, null);
 
     [Fact]
     public async Task Valid_token_is_rotated_and_old_token_stops_working()
@@ -31,7 +35,7 @@ public sealed class RefreshTokensHandlerTests
         var account = _accounts.Add(Roles.Customer);
         var token = await LoginAsync(account);
 
-        var first = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
+        var first = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None);
 
         Assert.True(first.IsSuccess);
         Assert.NotEqual(token, first.Value.RefreshToken);
@@ -43,10 +47,10 @@ public sealed class RefreshTokensHandlerTests
     {
         var account = _accounts.Add(Roles.Customer);
         var original = await LoginAsync(account);
-        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
 
-        var reuse = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
-        var successorAfterReuse = await CreateHandler().HandleAsync(new RefreshTokensCommand(rotated.Value.RefreshToken), CancellationToken.None);
+        var reuse = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
+        var successorAfterReuse = await CreateHandler().HandleAsync(new RefreshTokensCommand(rotated.Value.RefreshToken, "customer"), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, reuse.Error);
         Assert.Equal(AuthErrors.InvalidRefreshToken, successorAfterReuse.Error);
@@ -60,7 +64,7 @@ public sealed class RefreshTokensHandlerTests
         var token = await LoginAsync(_accounts.Add(Roles.Customer));
         _time.Advance(_options.Value.TokenLifetime);
 
-        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
     }
@@ -68,7 +72,7 @@ public sealed class RefreshTokensHandlerTests
     [Fact]
     public async Task Unknown_token_is_rejected()
     {
-        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand("unknown"), CancellationToken.None);
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand("unknown", "customer"), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
     }
@@ -80,7 +84,7 @@ public sealed class RefreshTokensHandlerTests
         var token = await LoginAsync(account);
         _accounts.Lock(account.Id);
 
-        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
         Assert.All(_store.Sessions, s => Assert.Equal(RefreshSessionRevocationReason.AdministrativeAction, s.RevocationReason));
@@ -92,7 +96,7 @@ public sealed class RefreshTokensHandlerTests
         var token = await LoginAsync(_accounts.Add(Roles.Customer));
         _store.NextRotation = RefreshRotationOutcome.Superseded;
 
-        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(AuthErrors.RefreshSuperseded, result.Error);
@@ -106,7 +110,7 @@ public sealed class RefreshTokensHandlerTests
         var token = await LoginAsync(_accounts.Add(Roles.Customer));
         _store.NextRotation = RefreshRotationOutcome.Invalid;
 
-        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None);
 
         Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
         Assert.Single(_store.Sessions);
@@ -116,7 +120,7 @@ public sealed class RefreshTokensHandlerTests
     public async Task Logout_revokes_every_session_in_the_family()
     {
         var token = await LoginAsync(_accounts.Add(Roles.Customer));
-        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None);
+        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None);
 
         await new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand(rotated.Value.RefreshToken), CancellationToken.None);
 
@@ -138,19 +142,19 @@ public sealed class RefreshTokensHandlerTests
     public async Task A_replay_whose_revocation_fails_is_not_reported_as_handled_and_leaves_the_family_active()
     {
         var original = await LoginAsync(_accounts.Add(Roles.Customer));
-        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
         _store.FailRevocation = true;
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None));
+            () => CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None));
 
         Assert.Contains(_store.Sessions, s => s.RevokedAt is null); // the family really is still active
 
         _store.FailRevocation = false; // the next replay completes it
-        var again = await CreateHandler().HandleAsync(new RefreshTokensCommand(original), CancellationToken.None);
+        var again = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
         Assert.Equal(AuthErrors.InvalidRefreshToken, again.Error);
         Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
-        Assert.Equal(AuthErrors.InvalidRefreshToken, (await CreateHandler().HandleAsync(new RefreshTokensCommand(rotated.Value.RefreshToken), CancellationToken.None)).Error);
+        Assert.Equal(AuthErrors.InvalidRefreshToken, (await CreateHandler().HandleAsync(new RefreshTokensCommand(rotated.Value.RefreshToken, "customer"), CancellationToken.None)).Error);
     }
 
     [Fact]
@@ -174,13 +178,145 @@ public sealed class RefreshTokensHandlerTests
         _store.FailRevocation = true;
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => CreateHandler().HandleAsync(new RefreshTokensCommand(token), CancellationToken.None));
+            () => CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None));
 
         Assert.Single(_store.Sessions);
     }
+
+    [Fact]
+    public async Task The_successor_session_keeps_the_portal_of_the_family()
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer), Portal.Seller);
+
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "seller"), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.All(_store.Sessions, s => Assert.Equal(Portal.Seller, s.Portal));
+        Assert.Equal(2, _store.Sessions.Count);
+    }
+
+    [Theory]
+    [InlineData("seller")]
+    [InlineData("admin")]
+    public async Task An_active_token_presented_for_another_portal_is_rejected_without_any_write_or_revocation(string requested)
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer), Portal.Customer);
+
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, requested), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
+        Assert.Equal(0, _store.RevocationCalls);
+        var only = Assert.Single(_store.Sessions);
+        Assert.Null(only.RevokedAt);
+        Assert.Null(only.ReplacedBySessionId);
+    }
+
+    [Fact]
+    public async Task A_wrong_portal_request_does_not_touch_the_family_of_a_locked_out_account()
+    {
+        var account = _accounts.Add(Roles.Customer);
+        var token = await LoginAsync(account, Portal.Customer);
+        _accounts.Lock(account.Id);
+
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "seller"), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
+        Assert.Equal(0, _store.RevocationCalls);
+    }
+
+    [Theory]
+    [InlineData("seller")]
+    [InlineData("admin")]
+    public async Task Replaying_a_rotated_token_revokes_the_family_whatever_portal_is_requested(string requested)
+    {
+        var original = await LoginAsync(_accounts.Add(Roles.Customer), Portal.Customer);
+        await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
+
+        var replay = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, requested), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, replay.Error);
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+        Assert.Contains(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.ReuseDetected);
+    }
+
+    [Fact]
+    public async Task An_active_legacy_session_without_a_portal_is_rejected_and_never_rotated()
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer));
+        MakeLegacy(_store.Sessions.Single());
+
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, "customer"), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
+        Assert.Equal(0, _store.RevocationCalls);
+        var only = Assert.Single(_store.Sessions);
+        Assert.Null(only.ReplacedBySessionId);
+        Assert.Null(only.RevokedAt);
+    }
+
+    [Fact]
+    public async Task Replaying_a_rotated_legacy_token_still_revokes_the_family()
+    {
+        var original = await LoginAsync(_accounts.Add(Roles.Customer));
+        var rotated = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
+        Assert.True(rotated.IsSuccess);
+        _store.Sessions.ForEach(MakeLegacy);
+
+        var replay = await CreateHandler().HandleAsync(new RefreshTokensCommand(original, "customer"), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, replay.Error);
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+        Assert.Contains(_store.Sessions, s => s.RevocationReason == RefreshSessionRevocationReason.ReuseDetected);
+    }
+
+    [Fact]
+    public async Task A_legacy_family_remains_revocable_by_logout()
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer));
+        MakeLegacy(_store.Sessions.Single());
+
+        await new LogoutHandler(_store, _time).HandleAsync(new LogoutCommand(token), CancellationToken.None);
+
+        Assert.All(_store.Sessions, s => Assert.NotNull(s.RevokedAt));
+    }
+
+    [Theory]
+    [InlineData(Portal.Customer, Roles.Administrator)]
+    [InlineData(Portal.Seller, Roles.Support)]
+    [InlineData(Portal.Admin, Roles.Customer)]
+    [InlineData(Portal.Admin, Roles.Finance)]
+    public async Task Losing_eligibility_for_the_portal_revokes_the_family_for_administrative_action(Portal portal, string newRole)
+    {
+        var account = _accounts.Add(portal == Portal.Admin ? Roles.Administrator : Roles.Customer);
+        var token = await LoginAsync(account, portal);
+        _accounts.SetRoles(account.Id, newRole);
+
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, PortalNames.ToWire(portal)), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidRefreshToken, result.Error);
+        Assert.All(_store.Sessions, s => Assert.Equal(RefreshSessionRevocationReason.AdministrativeAction, s.RevocationReason));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Customer")]
+    [InlineData(" customer")]
+    [InlineData("1")]
+    [InlineData("all")]
+    public async Task An_invalid_portal_is_a_validation_failure_before_any_lookup_or_write(string portal)
+    {
+        var token = await LoginAsync(_accounts.Add(Roles.Customer));
+
+        var result = await CreateHandler().HandleAsync(new RefreshTokensCommand(token, portal), CancellationToken.None);
+
+        Assert.Equal(AuthErrors.InvalidPortal, result.Error);
+        Assert.Equal(0, _store.RevocationCalls);
+        Assert.Null(Assert.Single(_store.Sessions).ReplacedBySessionId);
+    }
+
     private sealed class FakeTokenIssuer : IAccessTokenIssuer
     {
-        public AccessToken Issue(UserAccount account) => new($"access-{account.Id}", DateTimeOffset.MaxValue);
+        public AccessToken Issue(UserAccount account, Portal portal) => new($"access-{account.Id}", DateTimeOffset.MaxValue);
     }
 
     private sealed class FakeUserAccounts : IUserAccounts
@@ -195,6 +331,8 @@ public sealed class RefreshTokensHandlerTests
         }
 
         public void Lock(Guid id) => _accounts[id] = _accounts[id] with { IsLockedOut = true };
+
+        public void SetRoles(Guid id, params string[] roles) => _accounts[id] = _accounts[id] with { Roles = roles };
 
         public Task<Cicek.SharedKernel.Results.Result<UserAccount>> CreateCustomerAsync(string email, string password, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -252,7 +390,7 @@ public sealed class RefreshTokensHandlerTests
         }
 
         public Task<RefreshRotation> RotateAsync(
-            Guid familyId, string presentedTokenHash, string newTokenHash, DateTimeOffset now, TimeSpan tokenLifetime, CancellationToken cancellationToken)
+            Guid familyId, string presentedTokenHash, string newTokenHash, DateTimeOffset now, TimeSpan tokenLifetime, Portal expectedPortal, CancellationToken cancellationToken)
         {
             if (NextRotation is { } forced)
             {
@@ -261,6 +399,11 @@ public sealed class RefreshTokensHandlerTests
             }
 
             var current = Sessions.Single(s => s.TokenHash == presentedTokenHash);
+            if (!current.IsFor(expectedPortal))
+            {
+                return Task.FromResult(new RefreshRotation(RefreshRotationOutcome.Invalid, null));
+            }
+
             var successor = current.Rotate(newTokenHash, now, tokenLifetime);
             Sessions.Add(successor);
             return Task.FromResult(new RefreshRotation(RefreshRotationOutcome.Rotated, successor));

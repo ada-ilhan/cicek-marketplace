@@ -44,6 +44,16 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
     }
 
     let answerBody: BodyInit | null = upstream.status === 204 ? null : upstream.body;
+    if (upstream.status === 403) {
+      // The API says the credential belongs to another portal. The browser sees the one contract it already knows for "this
+      // portal does not admit you" and nothing of the API's answer; no cookie changes and no retry follows. Every other 403
+      // (a permission or ownership refusal) passes through unchanged.
+      const text = await upstream.text();
+      if (problemCode(text) === PORTAL_FORBIDDEN_BY_API) {
+        return bffProblem(403, "This account cannot use this portal.", PORTAL_NOT_ADMITTED);
+      }
+      answerBody = text;
+    }
     if (isCurrentUserRequest(request.method, path) && upstream.ok) {
       // The one answer that carries the identity's roles: re-check admission on it (fail closed on anything unreadable). This
       // never changes cookies; ending the session is the refresh route's job.
@@ -70,6 +80,14 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 
 function isCurrentUserRequest(method: string, path: string[]): boolean {
   return method === "GET" && path.length === 2 && path[0] === "v1" && path[1] === "me";
+}
+
+/** The API's code for a valid credential used on the wrong portal's endpoint (never forwarded as such). */
+const PORTAL_FORBIDDEN_BY_API = "auth.portal_forbidden";
+
+function problemCode(text: string): unknown {
+  const body = parseJson(text);
+  return typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
 }
 
 function parseJson(text: string): unknown {

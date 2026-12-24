@@ -26,11 +26,12 @@ internal static class AuthenticationSetup
                 bearer.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidIssuer = jwt.Issuer,
-                    ValidAudience = jwt.Audience,
                     IssuerSigningKey = JwtAccessTokenIssuer.CreateKey(jwt.SigningKey),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ValidateIssuer = true,
                     ValidateAudience = true,
+                    // Replaces the built-in audience matching: exactly one audience, and it must be a portal audience.
+                    AudienceValidator = (audiences, _, _) => PortalAudiences.IsExactlyOnePortalAudience(audiences),
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
                     RequireExpirationTime = true,
@@ -41,7 +42,21 @@ internal static class AuthenticationSetup
             });
 
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
-        services.AddAuthorization();
+        services.AddSingleton<IAuthorizationHandler, PortalAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, PortalAuthorizationResultHandler>();
+
+        // Default deny: an authorize call without an explicit portal policy (bare RequireAuthorization) and any API endpoint that
+        // carries no authorization metadata at all (see PortalDefaults.DenyUnclassified) are refused: an empty portal set never
+        // succeeds. No FallbackPolicy: it would also answer 401 for requests that match no endpoint, which must stay 404.
+        services.AddAuthorization(options =>
+        {
+            var denyUnclassified = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .AddRequirements(new PortalRequirement([]))
+                .Build();
+            options.DefaultPolicy = denyUnclassified;
+            options.AddPolicy(PortalDefaults.DenyUnclassifiedPolicy, denyUnclassified);
+        });
         return services;
     }
 }

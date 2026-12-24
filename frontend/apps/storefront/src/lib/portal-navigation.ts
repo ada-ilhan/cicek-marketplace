@@ -39,7 +39,7 @@ export function portalNavigation(config: {
 }): PortalNavigation {
   const { portal, portalOrigins } = config;
   const single = (target: SinglePortal, path: string): string | null =>
-    portal === "all" || portal === target ? path : crossPortalHref(portalOrigins, target, path);
+    portal === target ? path : crossPortalHref(portalOrigins, target, path);
 
   return {
     home: portalHome(portal),

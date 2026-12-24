@@ -97,7 +97,7 @@ public sealed class MarketplaceAuthorizationTests(ApiTestHost host)
     public async Task Customers_and_shop_owners_cannot_use_admin_endpoints(string method, string path)
     {
         host.SkipIfUnavailable();
-        using var customer = await _driver.CustomerAsync();
+        using var customer = await _driver.ClientWithCredentialOfAsync(Cicek.Domain.Identity.Portal.Customer, Application.Authorization.Roles.Customer);
 
         var response = await customer.SendAsync(new HttpRequestMessage(new HttpMethod(method), path) { Content = JsonContent.Create(new { name = "x" }) }, Ct);
 

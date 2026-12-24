@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
@@ -27,11 +26,13 @@ internal sealed class MarketplaceDriver(ApiTestHost host)
 
     public async Task<HttpClient> ClientAsync(params string[] roles)
     {
-        var session = await host.SignInAsUserWithRolesAsync(roles);
-        var client = host.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        var (client, _) = await host.CreatePortalClientAsync(roles);
         return client;
     }
+
+    /// <summary>A client that presents ONE portal's credential on every request (for deliberate cross-portal negative tests).</summary>
+    public Task<HttpClient> ClientWithCredentialOfAsync(Cicek.Domain.Identity.Portal credentialPortal, params string[] roles) =>
+        host.CreateClientWithCredentialOfAsync(credentialPortal, roles);
 
     public Task<HttpClient> CustomerAsync() => ClientAsync(Roles.Customer);
 
@@ -43,19 +44,17 @@ internal sealed class MarketplaceDriver(ApiTestHost host)
     /// </summary>
     public async Task<HttpClient> StaffAsync(Guid shopId)
     {
-        var session = await host.SignInAsUserWithRolesAsync(Roles.Customer);
+        var (client, session) = await host.CreatePortalClientAsync(Roles.Customer);
         await using (var scope = host.Factory!.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var member = (ShopMember)Activator.CreateInstance(
                 typeof(ShopMember), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
-                [shopId, session.User.Id, ShopMemberRole.Staff, DateTimeOffset.UtcNow], null)!;
+                [shopId, session!.User.Id, ShopMemberRole.Staff, DateTimeOffset.UtcNow], null)!;
             db.ShopMembers.Add(member);
             await db.SaveChangesAsync(Ct);
         }
 
-        var client = host.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         return client;
     }
 

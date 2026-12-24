@@ -996,6 +996,8 @@ export interface components {
         LoginCommand: {
             email: string;
             password: string;
+            /** @enum {string} */
+            portal: "customer" | "seller" | "admin";
         };
         LogoutCommand: {
             refreshToken: string;
@@ -1226,10 +1228,14 @@ export interface components {
         };
         RefreshTokensCommand: {
             refreshToken: string;
+            /** @enum {string} */
+            portal: "customer" | "seller" | "admin";
         };
         RegisterCustomerCommand: {
             email: string;
             password: string;
+            /** @enum {string} */
+            portal: "customer" | "seller";
         };
         SetCartItemRequest: {
             /** Format: int32 */

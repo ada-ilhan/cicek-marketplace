@@ -4,8 +4,7 @@ import type { Portal, SinglePortal } from "@/lib/server-config";
 /**
  * Which application routes and BFF operations each portal serves. Pure and table driven (the caller supplies the portal,
  * which must come from `serverConfig().portal` and nowhere else). The policy is default-deny: a route that is not listed
- * below is not served by any portal, and a listed route is served only by the portals named on it. "all" (the
- * development, single-origin mode) serves everything that is listed.
+ * below is not served by any portal, and a listed route is served only by the portals named on it.
  *
  * This is an additional boundary in front of the API, never a replacement for its authorization.
  */
@@ -30,7 +29,7 @@ function matches(pattern: readonly Token[], segments: readonly string[]): boolea
 }
 
 function servedBy(portal: Portal, portals: readonly SinglePortal[]): boolean {
-  return portal === "all" || portals.some((p) => p === portal);
+  return portals.some((p) => p === portal);
 }
 
 interface PageRule {
@@ -156,8 +155,8 @@ const BFF_OPERATIONS: readonly OperationRule[] = [
 ];
 
 /**
- * The dedicated session endpoints. Whether a given portal may admit a given account is a later milestone (M3); until then
- * the API decides. Administrators cannot register.
+ * The dedicated session endpoints. Which accounts a portal admits is decided by the API before it issues credentials (and double checked by
+ * portal-admission.ts). Administrators cannot register.
  */
 const SESSION_OPERATIONS: readonly OperationRule[] = [
   operation(EVERY_PORTAL, "POST", "/api/auth/login"),

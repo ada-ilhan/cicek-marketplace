@@ -4,6 +4,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { EXTERNAL_STACK } from "./portals";
 
 // Configuration validation in the real, built server (`next start`). Verified for Next 16.4.6: production does not run
 // instrumentation.ts when the process starts but when it prepares to handle its FIRST REQUEST, and a failure is
@@ -11,7 +12,7 @@ import { expect, test } from "@playwright/test";
 // can never become ready (a readiness probe or health check fails). A process exit at boot needs a container
 // entrypoint, which belongs to the container milestone (M5). A valid control run proves the harness can tell them apart.
 // These tests need the local production build, so they are not registered when the suite targets an external stack
-// (E2E_BASE_URL, as in the Compose job, which has no local build). That is suite separation, not a skip: against the
+// (E2E_EXTERNAL_STACK, as in the Compose job, which has no local build). That is suite separation, not a skip: against the
 // local build they always run, and without a build they FAIL (the server cannot start) instead of being skipped.
 const CONFIGURATION_VARIABLES = [
   "PORTAL",
@@ -134,9 +135,15 @@ const invalidConfigurations: { name: string; configuration: Record<string, strin
     expected: "PORTAL (required",
   },
   {
-    name: "PORTAL=all runs in production",
+    // The combined portal was removed: it is an unknown value in every environment, development included.
+    name: "PORTAL=all is requested in development",
+    configuration: { PORTAL: "all", CICEK_ENVIRONMENT: "development", APP_ORIGIN: "http://localhost:3000" },
+    expected: "PORTAL (required",
+  },
+  {
+    name: "PORTAL=all is requested in production",
     configuration: { PORTAL: "all", APP_ORIGIN: "https://cicek.example" },
-    expected: "PORTAL=all is permitted only",
+    expected: "PORTAL (required",
   },
   {
     name: "production uses an http origin",
@@ -155,7 +162,7 @@ const invalidConfigurations: { name: string; configuration: Record<string, strin
   },
 ];
 
-if (!process.env.E2E_BASE_URL) {
+if (!EXTERNAL_STACK) {
   for (const scenario of invalidConfigurations) {
     test(`the server never serves the application when ${scenario.name}`, async () => {
       test.setTimeout(120_000);
@@ -562,7 +569,8 @@ if (!process.env.E2E_BASE_URL) {
           const names = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
           if (admitted) {
             expect(response.status, label).toBe(200);
-            // This portal's pair plus the four dead pre-portal names, and no cookie of any other portal.
+            // This portal's pair plus the eight dead names (pre-portal and the removed combined portal, both
+            // cookie modes), and no cookie of any other portal.
             expect([...names].sort(), label).toEqual(
               [
                 `cicek_${portal}_at`,
@@ -571,13 +579,21 @@ if (!process.env.E2E_BASE_URL) {
                 "cicek_rt",
                 "__Host-cicek_at",
                 "__Host-cicek_rt",
+                "cicek_all_at",
+                "cicek_all_rt",
+                "__Host-cicek_all_at",
+                "__Host-cicek_all_rt",
               ].sort(),
             );
+            // The portal comes from this deployment's configuration, never from the browser's request body.
+            expect(JSON.parse(api.calls[0]!.body), label).toMatchObject({ portal });
             expect(api.requests, label).toEqual(["POST /api/v1/auth/login"]);
           } else {
-            expect(response.status, label).toBe(401);
+            // The stand-in API admits everyone, so a refusal here is the BFF's defense in depth disagreeing with the API:
+            // a deployment fault (503), never a wrong-password answer, and no cookie is set.
+            expect(response.status, label).toBe(503);
             expect(names, label).toEqual([]);
-            expect(JSON.parse(response.body), label).toMatchObject({ code: "auth.invalid_credentials" });
+            expect(JSON.parse(response.body), label).toMatchObject({ code: "auth.portal_policy_mismatch" });
             expect(api.requests, label).toEqual(["POST /api/v1/auth/login", "POST /api/v1/auth/logout"]);
             // The session that was just created is the one revoked.
             expect(JSON.parse(api.calls[1]!.body), label).toEqual({ refreshToken: "zzrefresh" });
@@ -623,7 +639,14 @@ if (!process.env.E2E_BASE_URL) {
       expect(response.status).toBe(204);
       const names = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
       expect(names).toEqual(
-        expect.arrayContaining(["cicek_seller_at", "cicek_seller_rt", "cicek_rt", "cicek_at"]),
+        expect.arrayContaining([
+          "cicek_seller_at",
+          "cicek_seller_rt",
+          "cicek_rt",
+          "cicek_at",
+          "cicek_all_at",
+          "cicek_all_rt",
+        ]),
       );
       expect(names).not.toContain("cicek_admin_rt");
       expect(names).not.toContain("cicek_admin_at");
@@ -692,9 +715,14 @@ test("home page renders the shell and navigates to sign in", async ({ page }) =>
 });
 
 test("private pages redirect anonymous visitors to sign in", async ({ page }) => {
-  for (const path of ["/account", "/cart", "/seller", "/admin"]) {
+  for (const path of ["/account", "/cart"]) {
     await page.goto(path);
     await expect(page).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(path)}$`));
+  }
+  // The customer portal does not serve the florist or administrator pages at all: a plain 404, not a sign-in redirect
+  // (the sign-in redirect of those pages is checked on their own portals in portals.spec.ts).
+  for (const path of ["/seller", "/admin"]) {
+    expect((await page.goto(path))?.status(), path).toBe(404);
   }
 });
 

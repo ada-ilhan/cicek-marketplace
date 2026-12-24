@@ -23,12 +23,19 @@ export function cookieNames(scope: SessionScope) {
   } as const;
 }
 
-/** The pre-portal names: one shared pair for the whole application, in both cookie modes. */
+/**
+ * Names that no portal uses any more: the shared pair from before portal separation, and the pair of the removed combined
+ * development portal (`cicek_all_*`), in both cookie modes. They are never read as credentials, only expired.
+ */
 const LEGACY_COOKIES = [
   { name: "cicek_at", host: false },
   { name: "cicek_rt", host: false },
   { name: "__Host-cicek_at", host: true },
   { name: "__Host-cicek_rt", host: true },
+  { name: "cicek_all_at", host: false },
+  { name: "cicek_all_rt", host: false },
+  { name: "__Host-cicek_all_at", host: true },
+  { name: "__Host-cicek_all_rt", host: true },
 ] as const;
 
 interface CookieReader {
@@ -48,14 +55,16 @@ export function readSessionTokens(cookies: CookieReader, scope: SessionScope): S
 
 /**
  * Stores the API tokens in HttpOnly cookies so client-side JavaScript can never read them.
- * The access cookie expires with the token, which makes the BFF refresh proactively.
+ * The access cookie lives as long as the token has left, measured on the SERVER clock (`maxAge`, not an absolute date), so a
+ * browser whose clock is wrong cannot drop a short-lived token (an administrator's lasts five minutes) at once or keep it past
+ * its end. When it is gone the next request answers "refresh required" and the browser renews under its session lock.
  */
 export function setSessionCookies(response: NextResponse, session: AuthSession, scope: SessionScope): void {
   const names = cookieNames(scope);
   const base = { httpOnly: true, secure: scope.cookieSecure, sameSite: "lax" as const, path: "/" };
   response.cookies.set(names.access, session.accessToken, {
     ...base,
-    expires: new Date(session.accessTokenExpiresAt),
+    maxAge: Math.max(1, Math.floor((new Date(session.accessTokenExpiresAt).getTime() - Date.now()) / 1000)),
   });
   response.cookies.set(names.refresh, session.refreshToken, {
     ...base,
@@ -72,7 +81,7 @@ export function clearSessionCookies(response: NextResponse, scope: SessionScope)
 }
 
 /**
- * Expires the shared cookies from before portal separation. They are never read, so a browser that still holds them is
+ * Expires the shared cookies from before portal separation (and those of the removed combined portal). They are never read, so a browser that still holds them is
  * simply signed out of every portal and signs in again; this only removes the dead cookies. It is called on successful
  * sign-in and on sign-out, never on a denial or an error (a Set-Cookie there would be a signal an outsider could see).
  * The server-side sessions behind them are not revoked here: they end at their own expiry.

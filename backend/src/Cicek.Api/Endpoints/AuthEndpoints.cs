@@ -2,6 +2,7 @@ using Cicek.Api.Auth;
 using Cicek.Api.ErrorHandling;
 using Cicek.Api.RateLimiting;
 using Cicek.Application.Auth;
+using Cicek.Domain.Identity;
 
 namespace Cicek.Api.Endpoints;
 
@@ -82,7 +83,7 @@ internal static class AuthEndpoints
                 var result = await handler.HandleAsync(userId, ct);
                 return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem();
             })
-            .RequireAuthorization()
+            .RequirePortal(Portal.Customer, Portal.Seller, Portal.Admin)
             .WithTags("Account")
             .WithName("GetCurrentUser")
             .WithSummary("The authenticated user, roles and effective permissions.")

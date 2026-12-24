@@ -4,11 +4,13 @@ import { ApiError } from "@cicek/api-client";
 import { Alert, Button, TextField } from "@cicek/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { hardNavigate } from "@/lib/hard-navigation";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { Messages } from "@/lib/i18n/messages";
 import { safeRedirectPath } from "@/lib/security";
+import { PORTAL_MISCONFIGURED, PORTAL_POLICY_MISMATCH } from "@/lib/session-contract";
 import { authApi, currentUserKey } from "./api";
 import { loginSchema, registerSchema } from "./schemas";
 
@@ -24,6 +26,8 @@ function messageForError(error: unknown, messages: AuthErrorMessages): string {
   if (!(error instanceof ApiError)) return messages.generic;
   if (error.code === "auth.invalid_credentials") return messages.invalidCredentials;
   if (error.code === "auth.email_taken") return messages.emailTaken;
+  if (error.code === PORTAL_MISCONFIGURED) return messages.portalMisconfigured;
+  if (error.code === PORTAL_POLICY_MISMATCH) return messages.portalPolicyMismatch;
   if (error.kind === "rate_limited") return messages.rateLimited;
   if (error.kind === "unavailable" || error.kind === "network") return messages.unavailable;
   return messages.generic;
@@ -42,7 +46,6 @@ export function AuthForm({
 }) {
   const { messages } = useI18n();
   const t = messages.auth;
-  const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -72,8 +75,7 @@ export function AuthForm({
       const { user } =
         mode === "login" ? await authApi.login(parsed.data) : await authApi.register(parsed.data);
       queryClient.setQueryData(currentUserKey, user);
-      router.replace(safeRedirectPath(searchParams.get("next"), homePath));
-      router.refresh();
+      hardNavigate(safeRedirectPath(searchParams.get("next"), homePath));
     } catch (error) {
       if (
         error instanceof ApiError &&

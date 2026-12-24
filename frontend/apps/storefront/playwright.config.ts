@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { EXTERNAL_STACK, PORTAL_URLS, localeCookies } from "./e2e/portals";
 
-const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+// The customer portal is the default origin of a test; seller and admin tests open their own contexts (e2e/portals.ts).
+const baseURL = PORTAL_URLS.customer;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -14,21 +16,7 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
     // Tests run in English so selectors do not depend on the market default (Azerbaijani). Locale behaviour has its own test.
-    storageState: {
-      cookies: [
-        {
-          name: "cicek_locale",
-          value: "en",
-          domain: new URL(baseURL).hostname,
-          path: "/",
-          expires: -1,
-          httpOnly: false,
-          secure: false,
-          sameSite: "Lax",
-        },
-      ],
-      origins: [],
-    },
+    storageState: { cookies: localeCookies(), origins: [] },
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] }, grepInvert: /@real-browser/ },
@@ -36,7 +24,24 @@ export default defineConfig({
     // verified in the installed Google Chrome (npx playwright test --project=chrome).
     { name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" }, grep: /@real-browser/ },
   ],
-  webServer: process.env.E2E_BASE_URL
+  // Without an external stack the storefront-only smoke run starts ONE customer process from the production build. Its
+  // configuration is explicit: no portal or origin is inherited from the surrounding shell.
+  webServer: EXTERNAL_STACK
     ? undefined
-    : { command: "npm run start", url: baseURL, reuseExistingServer: true, timeout: 120_000 },
+    : {
+        command: "npm run start",
+        url: baseURL,
+        reuseExistingServer: true,
+        timeout: 120_000,
+        env: {
+          PORTAL: "customer",
+          CICEK_ENVIRONMENT: "development",
+          COOKIE_SECURE: "false",
+          API_BASE_URL: process.env.API_BASE_URL ?? "http://localhost:5080",
+          APP_ORIGIN: PORTAL_URLS.customer,
+          CUSTOMER_PORTAL_ORIGIN: PORTAL_URLS.customer,
+          SELLER_PORTAL_ORIGIN: PORTAL_URLS.seller,
+          ADMIN_PORTAL_ORIGIN: PORTAL_URLS.admin,
+        },
+      },
 });

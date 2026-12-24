@@ -2,7 +2,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-type Portal = "customer" | "seller" | "admin" | "all";
+type Portal = "customer" | "seller" | "admin";
 
 const SHOP = "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69";
 
@@ -67,7 +67,7 @@ describe("portal boundary in the proxy", () => {
   });
 
   it("answers an unclassified or ambiguous path with the same 404 in every portal", async () => {
-    for (const portal of ["customer", "seller", "admin", "all"] as const) {
+    for (const portal of ["customer", "seller", "admin"] as const) {
       const { proxy } = await proxyFor(portal);
       for (const path of [
         "/nope",
@@ -90,7 +90,6 @@ describe("portal boundary in the proxy", () => {
       ["customer", "/cart"],
       ["seller", "/seller"],
       ["admin", "/admin/users"],
-      ["all", "/admin"],
     ] as const) {
       const { proxy } = await proxyFor(portal);
       const response = proxy(request(path));
@@ -135,14 +134,15 @@ describe("portal boundary in the proxy", () => {
       ["customer", "/account"],
       ["seller", "/seller"],
       ["admin", "/admin"],
-      ["all", "/admin"],
     ] as const) {
       const { proxy } = await proxyFor(portal);
-      const others = (["customer", "seller", "admin", "all"] as const).filter((other) => other !== portal);
+      const others = (["customer", "seller", "admin"] as const).filter((other) => other !== portal);
       for (const cookie of [
         ...others.map((other) => `cicek_${other}_rt=current`),
         "cicek_rt=current",
         "__Host-cicek_rt=current",
+        "cicek_all_rt=current", // the removed combined portal's name grants nothing either
+        "__Host-cicek_all_rt=current",
       ]) {
         const response = proxy(request(path, { cookie }));
         expect(response.status, `${portal} ${path} ${cookie}`).toBe(307);

@@ -49,7 +49,7 @@ public sealed class AuthRulesTests
     [InlineData("", "long-enough-pass", false)]
     public void Registration_validation(string email, string password, bool valid)
     {
-        var result = new RegisterCustomerCommandValidator().Validate(new RegisterCustomerCommand(email, password));
+        var result = new RegisterCustomerCommandValidator().Validate(new RegisterCustomerCommand(email, password, "customer"));
 
         Assert.Equal(valid, result.IsValid);
     }
@@ -57,7 +57,7 @@ public sealed class AuthRulesTests
     [Fact]
     public void Password_upper_bound_is_enforced()
     {
-        var result = new RegisterCustomerCommandValidator().Validate(new RegisterCustomerCommand("a@example.com", new string('x', 129)));
+        var result = new RegisterCustomerCommandValidator().Validate(new RegisterCustomerCommand("a@example.com", new string('x', 129), "customer"));
 
         Assert.False(result.IsValid);
     }

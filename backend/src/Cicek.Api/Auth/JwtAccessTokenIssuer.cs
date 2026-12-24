@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text;
 using Cicek.Application.Abstractions.Identity;
+using Cicek.Domain.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -12,11 +13,15 @@ internal sealed class JwtAccessTokenIssuer(IOptions<JwtOptions> options, TimePro
 {
     private readonly JsonWebTokenHandler _handler = new();
 
-    public AccessToken Issue(UserAccount account)
+    /// <summary>Administrator access tokens never live longer than this, whatever is configured for the other portals.</summary>
+    internal static readonly TimeSpan AdminMaxLifetime = TimeSpan.FromMinutes(5);
+
+    public AccessToken Issue(UserAccount account, Portal portal)
     {
         var jwt = options.Value;
         var now = timeProvider.GetUtcNow();
-        var expires = now + jwt.AccessTokenLifetime;
+        var lifetime = portal == Portal.Admin && jwt.AccessTokenLifetime > AdminMaxLifetime ? AdminMaxLifetime : jwt.AccessTokenLifetime;
+        var expires = now + lifetime;
 
         var claims = new List<Claim>
         {
@@ -29,7 +34,7 @@ internal sealed class JwtAccessTokenIssuer(IOptions<JwtOptions> options, TimePro
         var token = _handler.CreateToken(new SecurityTokenDescriptor
         {
             Issuer = jwt.Issuer,
-            Audience = jwt.Audience,
+            Audience = PortalAudiences.For(portal),
             Subject = new ClaimsIdentity(claims),
             IssuedAt = now.UtcDateTime,
             NotBefore = now.UtcDateTime,
@@ -46,5 +51,6 @@ internal sealed class JwtAccessTokenIssuer(IOptions<JwtOptions> options, TimePro
 internal static class AuthConstants
 {
     public const string RoleClaim = "role";
+    public const string AudienceClaim = JwtRegisteredClaimNames.Aud;
     public const string SubjectClaim = JwtRegisteredClaimNames.Sub;
 }

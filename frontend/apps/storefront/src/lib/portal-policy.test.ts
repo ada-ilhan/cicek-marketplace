@@ -7,17 +7,16 @@ const SHOP = "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69";
 const PRODUCT = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const ORDER = "CK-20260101-0001";
 
-const portals = ["customer", "seller", "admin", "all"] as const;
+const portals = ["customer", "seller", "admin"] as const;
 type Served = Partial<Record<Portal, boolean>>;
 
-/** Which portals serve a request: `all` is always the union of the three single portals. */
+/** Which of the three portals serve a request. */
 function served(method: string, path: string): Record<Portal, boolean> {
   const answer = (portal: Portal) => decideRoute(portal, method, path).kind === "allow";
   return {
     customer: answer("customer"),
     seller: answer("seller"),
     admin: answer("admin"),
-    all: answer("all"),
   };
 }
 
@@ -26,7 +25,6 @@ function expectServedBy(method: string, path: string, who: readonly ("customer" 
     customer: who.includes("customer"),
     seller: who.includes("seller"),
     admin: who.includes("admin"),
-    all: who.length > 0,
   };
   expect(served(method, path), `${method} ${path}`).toEqual(expected);
 }
@@ -60,7 +58,7 @@ describe("page isolation", () => {
     ["/admin/users", ["admin"]],
   ];
 
-  it.each(pages)("%s is served by exactly %j (and by all)", (path, who) => {
+  it.each(pages)("%s is served by exactly %j", (path, who) => {
     expectServedBy("GET", path, who);
     expectServedBy("HEAD", path, who);
   });
@@ -268,9 +266,9 @@ describe("BFF allow-list (method and path)", () => {
 
   const segmentsOf = (path: string) => path.slice(1).split("/");
 
-  it.each(operations)("%s %s is allowed for exactly %j (and for all)", (method, path, who) => {
+  it.each(operations)("%s %s is allowed for exactly %j", (method, path, who) => {
     for (const portal of portals) {
-      const expected = portal === "all" || (who as readonly string[]).includes(portal);
+      const expected = (who as readonly string[]).includes(portal);
       expect(isBffOperationAllowed(portal, method, segmentsOf(path)), `${portal} ${method} ${path}`).toBe(
         expected,
       );
@@ -295,12 +293,21 @@ describe("BFF allow-list (method and path)", () => {
   });
 
   it("is exact about methods: a path allowed for GET is not allowed for POST, PUT or DELETE", () => {
-    expect(isBffOperationAllowed("all", "POST", segmentsOf("/v1/me"))).toBe(false);
-    expect(isBffOperationAllowed("all", "DELETE", segmentsOf("/v1/me"))).toBe(false);
-    expect(isBffOperationAllowed("all", "GET", segmentsOf("/v1/checkout"))).toBe(false);
-    expect(isBffOperationAllowed("all", "GET", segmentsOf(`/v1/admin/orders/${ORDER}/cancel`))).toBe(false);
-    expect(isBffOperationAllowed("all", "PUT", segmentsOf("/v1/cart"))).toBe(false);
-    expect(isBffOperationAllowed("all", "POST", segmentsOf("/v1/categories"))).toBe(false);
+    expect(isBffOperationAllowed("customer", "POST", segmentsOf("/v1/me"))).toBe(false);
+    expect(isBffOperationAllowed("customer", "DELETE", segmentsOf("/v1/me"))).toBe(false);
+    expect(isBffOperationAllowed("customer", "GET", segmentsOf("/v1/checkout"))).toBe(false);
+    expect(isBffOperationAllowed("admin", "GET", segmentsOf(`/v1/admin/orders/${ORDER}/cancel`))).toBe(false);
+    expect(isBffOperationAllowed("customer", "PUT", segmentsOf("/v1/cart"))).toBe(false);
+    expect(isBffOperationAllowed("customer", "POST", segmentsOf("/v1/categories"))).toBe(false);
+  });
+
+  it("serves nothing to the removed combined mode or to any other unknown portal value", () => {
+    for (const unknown of ["all", "ALL", "customer ", "", "root"] as unknown as Portal[]) {
+      expect(isBffOperationAllowed(unknown, "GET", segmentsOf("/v1/me")), unknown).toBe(false);
+      expect(decideRoute(unknown, "GET", "/login").kind, unknown).toBe("deny");
+      expect(decideRoute(unknown, "GET", "/").kind, unknown).toBe("deny");
+      expect(decideRoute(unknown, "POST", "/api/auth/login").kind, unknown).toBe("deny");
+    }
   });
 
   it.each([
@@ -389,7 +396,6 @@ describe("BFF allow-list (method and path)", () => {
 describe("portal home", () => {
   it.each([
     ["customer", "/account"],
-    ["all", "/account"],
     ["seller", "/seller"],
     ["admin", "/admin"],
   ] as const)("%s lands on %s", (portal, home) => {

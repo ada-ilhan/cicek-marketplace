@@ -103,7 +103,9 @@ public sealed class AdminDashboardTests(ApiTestHost host)
         Assert.True(overview.OrderValue >= 130m);
         Assert.Equal(Enum.GetValues<ShopStatus>().Length, overview.ShopsByStatus.Count);
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync("/api/v1/admin/overview", Ct)).StatusCode);
+        // Deliberate cross-portal negative: a customer-portal credential presented to an admin endpoint.
+        using var customerCredential = await _driver.ClientWithCredentialOfAsync(Cicek.Domain.Identity.Portal.Customer, Roles.Customer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerCredential.GetAsync("/api/v1/admin/overview", Ct)).StatusCode);
         using var finance = await _driver.ClientAsync(Roles.Finance);
         Assert.Equal(HttpStatusCode.Forbidden, (await finance.GetAsync("/api/v1/admin/overview", Ct)).StatusCode);
         using var anonymous = host.CreateClient();
@@ -116,7 +118,6 @@ public sealed class AdminDashboardTests(ApiTestHost host)
         host.SkipIfUnavailable();
         using var admin = await _driver.AdminAsync();
         using var support = await _driver.ClientAsync(Roles.Support);
-        using var customer = await _driver.CustomerAsync();
 
         var response = await admin.GetAsync("/api/v1/admin/users?role=Administrator&pageSize=5", Ct);
         var body = await response.Content.ReadAsStringAsync(Ct);
@@ -134,7 +135,8 @@ public sealed class AdminDashboardTests(ApiTestHost host)
         Assert.All(search.Items, u => Assert.Contains("user.", u.Email, StringComparison.OrdinalIgnoreCase));
 
         Assert.Equal(HttpStatusCode.OK, (await support.GetAsync("/api/v1/admin/users", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync("/api/v1/admin/users", Ct)).StatusCode);
+        using var customerCredential = await _driver.ClientWithCredentialOfAsync(Cicek.Domain.Identity.Portal.Customer, Roles.Customer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerCredential.GetAsync("/api/v1/admin/users", Ct)).StatusCode);
     }
 
     [Fact]
@@ -144,8 +146,10 @@ public sealed class AdminDashboardTests(ApiTestHost host)
         using var owner = await _driver.CustomerAsync();
         var shop = await _driver.ActiveShopAsync(owner, $"Guard {Guid.NewGuid():N}");
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/v1/admin/shops/{shop.Id}", Ct)).StatusCode);
+        // The owner's seller-portal credential (where shop management lives) presented to admin endpoints.
+        using var sellerCredential = await _driver.ClientWithCredentialOfAsync(Cicek.Domain.Identity.Portal.Seller, Roles.Customer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sellerCredential.GetAsync($"/api/v1/admin/shops/{shop.Id}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await owner.PostAsJsonAsync($"/api/v1/admin/shops/{shop.Id}/reject", new SuspendShopRequest("self"), Json, Ct)).StatusCode);
+            (await sellerCredential.PostAsJsonAsync($"/api/v1/admin/shops/{shop.Id}/reject", new SuspendShopRequest("self"), Json, Ct)).StatusCode);
     }
 }

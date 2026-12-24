@@ -1,15 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { PORTAL_URLS, newPortalPage, type PortalName } from "./portals";
 
 // Stage 5: localization persistence, image handling, responsive layout and accessibility for all three roles.
 // Full stack (storefront → BFF → API → PostgreSQL); enable like marketplace.spec.ts. Data is created through the BFF as the
-// respective user (cookies + same-origin header), the checks themselves run in the UI.
+// respective user (cookies + same-origin header of THAT portal's origin), the checks themselves run in the UI. The customer,
+// florist and administrator each use their own portal origin.
 test.skip(
   !process.env.E2E_FULL_STACK || !process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD,
   "Requires the API, PostgreSQL and an administrator account.",
 );
 
-const ORIGIN = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const PASSWORD = "correct-horse-battery";
 const label = (text: string) => new RegExp(`^${text}( \\*)?$`);
 
@@ -19,43 +20,30 @@ const PNG = Buffer.from(
   "base64",
 );
 
-const bffHeaders = { origin: ORIGIN };
+/** The origin each page belongs to, so a BFF call carries the Origin its own portal expects (CSRF check). */
+const pageOrigins = new WeakMap<Page, string>();
+const bffHeadersOf = (page: Page) => ({ origin: pageOrigins.get(page) ?? PORTAL_URLS.customer });
 
-async function newPage(browser: Browser, locale = "en"): Promise<Page> {
-  const context = await browser.newContext({
-    storageState: {
-      cookies: [
-        {
-          name: "cicek_locale",
-          value: locale,
-          domain: new URL(ORIGIN).hostname,
-          path: "/",
-          expires: -1,
-          httpOnly: false,
-          secure: false,
-          sameSite: "Lax",
-        },
-      ],
-      origins: [],
-    },
-  });
-  return context.newPage();
+async function newPage(browser: Browser, portal: PortalName = "customer", locale = "en"): Promise<Page> {
+  const page = await newPortalPage(browser, portal, locale);
+  pageOrigins.set(page, PORTAL_URLS[portal]);
+  return page;
 }
 
-async function register(page: Page, email: string) {
+async function register(page: Page, email: string, home: RegExp = /\/account$/) {
   await page.goto("/register");
   await page.getByLabel(label("Email")).fill(email);
   await page.getByLabel(label("Password")).fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(home);
 }
 
-async function login(page: Page, email: string, password: string) {
+async function login(page: Page, email: string, password: string, home: RegExp = /\/account$/) {
   await page.goto("/login");
   await page.getByLabel(label("Email")).fill(email);
   await page.getByLabel(label("Password")).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(home);
 }
 
 async function bff<T>(
@@ -67,7 +55,7 @@ async function bff<T>(
 ): Promise<T> {
   const response = await page.request.fetch(`/api/bff${path}`, {
     method,
-    headers: { ...bffHeaders, ...headers },
+    headers: { ...bffHeadersOf(page), ...headers },
     ...(data === undefined ? {} : { data }),
   });
   expect(response.ok(), `${method} ${path} → ${response.status()} ${await response.text()}`).toBe(true);
@@ -92,14 +80,14 @@ let world: World;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   const marker = Date.now().toString(36);
-  const seller = await newPage(browser);
-  const customer = await newPage(browser);
-  const admin = await newPage(browser);
-  const visitor = await newPage(browser);
+  const seller = await newPage(browser, "seller");
+  const customer = await newPage(browser, "customer");
+  const admin = await newPage(browser, "admin");
+  const visitor = await newPage(browser, "customer");
 
-  await register(seller, `s5.seller.${marker}@example.com`);
+  await register(seller, `s5.seller.${marker}@example.com`, /\/seller$/);
   await register(customer, `s5.customer.${marker}@example.com`);
-  await login(admin, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!);
+  await login(admin, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
 
   const shop = await bff<{ id: string; slug: string }>(seller, "POST", "/v1/shops", {
     name: `S5 Florist ${marker}`,
@@ -116,7 +104,7 @@ test.beforeAll(async ({ browser }) => {
   const categories = await (await seller.request.get("/api/bff/v1/categories")).json();
   const roses = categories.find((c: { slug: string }) => c.slug === "guller");
   const uploaded = await seller.request.post(`/api/bff/v1/my/shops/${shop.id}/images`, {
-    headers: bffHeaders,
+    headers: bffHeadersOf(seller),
     multipart: { file: { name: "gul.png", mimeType: "image/png", buffer: PNG } },
   });
   expect(uploaded.status(), await uploaded.text()).toBe(201);
@@ -223,7 +211,7 @@ test("language: customer-facing pages show no untranslated English in Azerbaijan
   const english =
     /\b(Add to cart|Sign in|In stock|Out of stock|Loading|Try again|Search|Florists|Products|Sort|Apply|Language)\b/;
   for (const locale of ["az", "tr"]) {
-    const page = await newPage(browser, locale);
+    const page = await newPage(browser, "customer", locale);
     for (const path of ["/", "/products", "/shops", `/products/${world.productId}`, "/login", "/register"]) {
       await page.goto(path);
       // Names of florists/products are user data; compare only the page chrome (header, headings, buttons, labels).
@@ -236,7 +224,7 @@ test("language: customer-facing pages show no untranslated English in Azerbaijan
 });
 
 test("money and dates use Azerbaijani conventions in the market locale", async ({ browser }) => {
-  const page = await newPage(browser, "az");
+  const page = await newPage(browser, "customer", "az");
   await page.goto(`/products/${world.productId}`);
   // 1234.5 AZN → "1.234,50 ₼" (Node ICU on the server render).
   await expect(page.getByText(/1\.234,50\s?₼/).first()).toBeVisible();
@@ -246,7 +234,7 @@ test("money and dates use Azerbaijani conventions in the market locale", async (
 test("@real-browser Azerbaijani money and dates render correctly in real Chrome (client-side rendering)", async ({
   browser,
 }) => {
-  const page = await newPage(browser, "az");
+  const page = await newPage(browser, "customer", "az");
   // The cart and order list are client components: their text is produced by the browser itself, not by the server.
   // Chrome's own "az" Intl data is incomplete ("AZN 1,234.50", "2026 M10 14"), so the app formats az itself.
   const cookies = await world.customer.context().cookies();

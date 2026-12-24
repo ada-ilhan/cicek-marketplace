@@ -64,6 +64,10 @@ export const azMessages: Messages = {
       emailTaken: "Bu e-poçt ünvanı ilə artıq hesab mövcuddur.",
       rateLimited: "Çox sayda cəhd etdiniz. Bir az sonra yenidən cəhd edin.",
       unavailable: "Xidmət hazırda əlçatan deyil. Bir az sonra yenidən cəhd edin.",
+      portalMisconfigured:
+        "Bu portal üçün giriş düzgün tənzimlənməyib. Bir az sonra yenidən cəhd edin; problem davam edərsə dəstək xidmətinə müraciət edin.",
+      portalPolicyMismatch:
+        "Sistem yoxlamaları uyğun gəlmədiyi üçün bu portal hazırda girişi qəbul edə bilmir. Bir az sonra yenidən cəhd edin.",
       generic: "Gözlənilməz xəta baş verdi. Yenidən cəhd edin.",
     },
   },

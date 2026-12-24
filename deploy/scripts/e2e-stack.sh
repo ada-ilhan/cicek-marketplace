@@ -2,7 +2,7 @@
 # Starts an ISOLATED Compose project (own containers, volumes and ports), creates an administrator and runs the Playwright
 # suite against it. Used by CI (job "compose-e2e") and for local reliability runs, so both exercise the same procedure.
 #
-#   deploy/scripts/e2e-stack.sh [project-name]        default project: cicek-e2e (ports 5533 / 5180 / 3100)
+#   deploy/scripts/e2e-stack.sh [project-name]        default project: cicek-e2e (ports db 5533, api 5180, customer 3100, seller 3101, admin 3102, second customer process 3103)
 #
 # Environment (all optional):
 #   E2E_ENV_FILE       path of the generated settings file. If it exists it is reused, so repeated runs against the same
@@ -19,8 +19,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 DB_PORT="${POSTGRES_HOST_PORT:-5533}"
 API_PORT="${API_HOST_PORT:-5180}"
-WEB_PORT="${STOREFRONT_HOST_PORT:-3100}"
-WEB2_PORT="${SECOND_STOREFRONT_HOST_PORT:-3101}"
+# One storefront process per portal (same image). The portals are told apart by ORIGIN: cookies are host-only, so the seller
+# and admin hosts (seller.localhost / admin.localhost) never see the customer cookies. CI maps the names in /etc/hosts.
+CUSTOMER_PORT="${CUSTOMER_HOST_PORT:-3100}"
+SELLER_PORT="${SELLER_HOST_PORT:-3101}"
+ADMIN_PORT="${ADMIN_HOST_PORT:-3102}"
+CUSTOMER_B_PORT="${CUSTOMER_B_HOST_PORT:-3103}"
+CUSTOMER_ORIGIN="http://localhost:$CUSTOMER_PORT"
+SELLER_ORIGIN="http://seller.localhost:$SELLER_PORT"
+ADMIN_ORIGIN="http://admin.localhost:$ADMIN_PORT"
 ENV_FILE="${E2E_ENV_FILE:-}"
 
 if [[ -z "$ENV_FILE" ]]; then
@@ -45,9 +52,13 @@ E2E_ADMIN_PASSWORD=$e2e_admin_pw
 AUTH_RATE_LIMIT=1000
 POSTGRES_HOST_PORT=$DB_PORT
 API_HOST_PORT=$API_PORT
-STOREFRONT_HOST_PORT=$WEB_PORT
-SECOND_STOREFRONT_HOST_PORT=$WEB2_PORT
-APP_ORIGIN=http://localhost:$WEB_PORT
+CUSTOMER_HOST_PORT=$CUSTOMER_PORT
+SELLER_HOST_PORT=$SELLER_PORT
+ADMIN_HOST_PORT=$ADMIN_PORT
+CUSTOMER_B_HOST_PORT=$CUSTOMER_B_PORT
+CUSTOMER_PORTAL_ORIGIN=$CUSTOMER_ORIGIN
+SELLER_PORTAL_ORIGIN=$SELLER_ORIGIN
+ADMIN_PORTAL_ORIGIN=$ADMIN_ORIGIN
 EOF
   [[ -n "${POSTGRES_IMAGE:-}" ]] && echo "POSTGRES_IMAGE=$POSTGRES_IMAGE" >> "$ENV_FILE"
 else
@@ -56,8 +67,11 @@ else
   done < "$ENV_FILE"
 fi
 
-# The e2e file only adds a second storefront process (see its header).
-compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" -f "$ROOT/deploy/docker-compose.e2e.yml" --env-file "$ENV_FILE" "$@"; }
+# The e2e file only adds a second customer process (see its header). The profiles enable the seller and admin portals.
+compose() {
+  docker compose -p "$PROJECT" --profile seller --profile admin \
+    -f "$COMPOSE_FILE" -f "$ROOT/deploy/docker-compose.e2e.yml" --env-file "$ENV_FILE" "$@"
+}
 setting() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2-; }
 
 dump_logs() {
@@ -66,10 +80,22 @@ dump_logs() {
   compose logs --no-color --tail 60 || true
 }
 
+# The portal hosts must resolve on the machine that runs the tests (CI adds them to /etc/hosts; most desktop systems resolve
+# *.localhost to loopback by themselves). Fail early and clearly instead of with a confusing connection error later.
+for host in seller.localhost admin.localhost; do
+  if ! getent hosts "$host" > /dev/null; then
+    echo "error: $host does not resolve. Add \"127.0.0.1 seller.localhost admin.localhost\" to /etc/hosts." >&2
+    exit 1
+  fi
+done
+
 if [[ -z "${E2E_SKIP_UP:-}" ]]; then
-  echo "Starting isolated stack '$PROJECT' (ports: db $DB_PORT, api $API_PORT, web $WEB_PORT)"
-  # --wait gates on the real health checks (database accepting connections and provisioned, API /health/ready, storefront HTTP).
-  compose up -d --build --wait --wait-timeout 1200 || { dump_logs; exit 1; }
+  echo "Starting isolated stack '$PROJECT' (ports: db $DB_PORT, api $API_PORT, customer $CUSTOMER_PORT, seller $SELLER_PORT, admin $ADMIN_PORT)"
+  # Build once: the storefront image is built by the customer service only and reused by the other portal processes, so the
+  # build is neither repeated nor racing. Then start without building; --wait gates on the real health checks (database
+  # provisioned, API /health/ready, and the HTTP check of EVERY portal process).
+  compose build || { dump_logs; exit 1; }
+  compose up -d --no-build --wait --wait-timeout 1200 || { dump_logs; exit 1; }
 fi
 
 # Create the administrator the end-to-end tests sign in with (idempotent).
@@ -77,8 +103,13 @@ compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrato
   > /dev/null || { dump_logs; exit 1; }
 
 cd "$ROOT/frontend/apps/storefront"
-export E2E_BASE_URL="http://localhost:$WEB_PORT"
-export E2E_SECOND_BASE_URL="http://localhost:$WEB2_PORT"
+# The stack is external to Playwright (no webServer is started); every portal has its own URL.
+export E2E_EXTERNAL_STACK=1
+export E2E_CUSTOMER_URL="$CUSTOMER_ORIGIN"
+export E2E_SELLER_URL="$SELLER_ORIGIN"
+export E2E_ADMIN_URL="$ADMIN_ORIGIN"
+export E2E_CUSTOMER_B_URL="http://localhost:$CUSTOMER_B_PORT"
+export E2E_API_URL="http://localhost:$API_PORT"
 export E2E_FULL_STACK=1
 export E2E_ADMIN_EMAIL=e2e-admin@example.com
 E2E_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)"

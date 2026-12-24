@@ -67,6 +67,10 @@ const tr = {
       emailTaken: "Bu e-posta adresiyle kayıtlı bir hesap zaten var.",
       rateLimited: "Çok fazla deneme yaptınız. Lütfen biraz sonra tekrar deneyin.",
       unavailable: "Hizmete şu anda ulaşılamıyor. Lütfen daha sonra tekrar deneyin.",
+      portalMisconfigured:
+        "Bu portal için oturum açma doğru yapılandırılmamış. Lütfen daha sonra tekrar deneyin; sorun sürerse destek ekibiyle iletişime geçin.",
+      portalPolicyMismatch:
+        "Sistem denetimleri uyuşmadığı için bu portal şu anda oturum açmayı kabul edemiyor. Lütfen daha sonra tekrar deneyin.",
       generic: "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.",
     },
   },
@@ -166,6 +170,10 @@ const en: Messages = {
       emailTaken: "An account with this email address already exists.",
       rateLimited: "Too many attempts. Please wait a moment and try again.",
       unavailable: "The service is unavailable right now. Please try again later.",
+      portalMisconfigured:
+        "Sign-in is not configured correctly for this portal. Please try again later, and contact support if the problem continues.",
+      portalPolicyMismatch:
+        "This portal cannot accept sign-in right now because its system checks disagree. Please try again later.",
       generic: "Something went wrong. Please try again.",
     },
   },

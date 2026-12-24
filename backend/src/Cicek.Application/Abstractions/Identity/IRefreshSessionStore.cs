@@ -43,8 +43,16 @@ public interface IRefreshSessionStore
     /// <summary>
     /// Under the same per-family serialisation, re-reads the presented session and decides on that fresh state only:
     /// active → rotate and persist the successor; already rotated by someone else → <see cref="RefreshRotationOutcome.Superseded"/>;
-    /// anything else → <see cref="RefreshRotationOutcome.Invalid"/>. Nothing is written unless the outcome is Rotated.
+    /// anything else → <see cref="RefreshRotationOutcome.Invalid"/>. The persisted portal of the presented session must equal
+    /// <paramref name="expectedPortal"/> on that fresh read, otherwise the outcome is Invalid: a stale pre-lock decision can never
+    /// rotate a session into credentials for another portal. Nothing is written unless the outcome is Rotated.
     /// </summary>
     Task<RefreshRotation> RotateAsync(
-        Guid familyId, string presentedTokenHash, string newTokenHash, DateTimeOffset now, TimeSpan tokenLifetime, CancellationToken cancellationToken);
+        Guid familyId,
+        string presentedTokenHash,
+        string newTokenHash,
+        DateTimeOffset now,
+        TimeSpan tokenLifetime,
+        Portal expectedPortal,
+        CancellationToken cancellationToken);
 }

@@ -2,7 +2,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Portal = "customer" | "seller" | "admin" | "all";
+type Portal = "customer" | "seller" | "admin";
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 const SHOP = "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69";
@@ -146,7 +146,7 @@ describe("BFF portal isolation", () => {
     ["customer", "POST", ["v1", "checkout"]],
     ["seller", "POST", ["v1", "my", "shops", SHOP, "open"]],
     ["admin", "GET", ["v1", "admin", "overview"]],
-    ["all", "POST", ["v1", "admin", "shops", SHOP, "approve"]],
+    ["admin", "POST", ["v1", "admin", "shops", SHOP, "approve"]],
   ] as [Portal, Method, string[]][])(
     "%s portal still forwards the allowed %s %j with the bearer token",
     async (portal, method, segments) => {
@@ -182,7 +182,7 @@ describe("BFF portal isolation", () => {
   });
 
   it("forwards no PATCH in any portal, whatever the path", async () => {
-    for (const portal of ["customer", "seller", "admin", "all"] as const) {
+    for (const portal of ["customer", "seller", "admin"] as const) {
       const handlers = await handlersFor(portal);
       for (const segments of [
         ["v1", "me"],
@@ -228,7 +228,7 @@ describe("BFF portal isolation", () => {
     ["the token endpoints", ["v1", "auth", "login"]],
     ["the token endpoints, upper case", ["v1", "AUTH", "login"]],
   ])("rejects the ambiguous path (%s) in every portal without reaching the API", async (_name, segments) => {
-    for (const portal of ["customer", "seller", "admin", "all"] as const) {
+    for (const portal of ["customer", "seller", "admin"] as const) {
       const handlers = await handlersFor(portal);
       for (const method of ["GET", "POST"] as const) {
         const response = await call(handlers, method, segments, { cookie: SESSION });
@@ -238,19 +238,22 @@ describe("BFF portal isolation", () => {
     expect(upstream).toEqual([]);
   });
 
-  it("serves every portal's allowed operations in development all mode (workflow compatibility)", async () => {
-    const handlers = await handlersFor("all");
-    const operations: [Method, string[]][] = [
-      ["GET", ["v1", "categories"]],
-      ["GET", ["v1", "products"]],
-      ["PUT", ["v1", "cart", "items", PRODUCT]],
-      ["POST", ["v1", "shops"]],
-      ["POST", ["v1", "my", "shops", SHOP, "images"]],
-      ["GET", ["v1", "admin", "users"]],
+  it("serves each portal's own allowed operations (no portal serves another's)", async () => {
+    const cases: [Portal, Method, string[]][] = [
+      ["customer", "GET", ["v1", "categories"]],
+      ["customer", "GET", ["v1", "products"]],
+      ["customer", "PUT", ["v1", "cart", "items", PRODUCT]],
+      ["seller", "POST", ["v1", "shops"]],
+      ["seller", "POST", ["v1", "my", "shops", SHOP, "images"]],
+      ["admin", "GET", ["v1", "admin", "users"]],
     ];
-    for (const [method, segments] of operations) {
-      expect((await call(handlers, method, segments, { cookie: "cicek_at=t; cicek_rt=r" })).status).toBe(200);
+    for (const [portal, method, segments] of cases) {
+      const handlers = await handlersFor(portal);
+      expect(
+        (await call(handlers, method, segments, { cookie: "cicek_at=t; cicek_rt=r" })).status,
+        `${portal} ${method}`,
+      ).toBe(200);
     }
-    expect(upstream).toHaveLength(operations.length);
+    expect(upstream).toHaveLength(cases.length);
   });
 });

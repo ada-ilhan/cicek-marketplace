@@ -4,6 +4,7 @@ using Cicek.Application.Authorization;
 using Cicek.Application.Catalog;
 using Cicek.Application.Common;
 using Cicek.Application.Shops;
+using Cicek.Domain.Identity;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Cicek.Api.Endpoints;
@@ -42,7 +43,7 @@ internal static class CatalogEndpoints
             .WithName("GetProduct").WithSummary("Product detail (active products of active shops only).")
             .Produces<ProductDetailDto>().ProducesProblem(StatusCodes.Status404NotFound);
 
-        var admin = api.MapGroup("/admin/categories").WithTags("Admin: Catalog").RequirePermission(Permissions.CategoriesManage);
+        var admin = api.MapGroup("/admin/categories").WithTags("Admin: Catalog").RequirePortalPermission(Permissions.CategoriesManage, Portal.Admin);
 
         admin.MapGet("", async (ListCategoriesHandler handler, CancellationToken ct) => Results.Ok(await handler.HandleAsync(includeInactive: true, ct)))
             .WithName("AdminListCategories").Produces<IReadOnlyList<CategoryDto>>();

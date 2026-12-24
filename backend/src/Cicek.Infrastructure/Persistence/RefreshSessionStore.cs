@@ -61,12 +61,25 @@ internal sealed class RefreshSessionStore(AppDbContext db) : IRefreshSessionStor
     }
 
     public Task<RefreshRotation> RotateAsync(
-        Guid familyId, string presentedTokenHash, string newTokenHash, DateTimeOffset now, TimeSpan tokenLifetime, CancellationToken cancellationToken) =>
+        Guid familyId,
+        string presentedTokenHash,
+        string newTokenHash,
+        DateTimeOffset now,
+        TimeSpan tokenLifetime,
+        Portal expectedPortal,
+        CancellationToken cancellationToken) =>
         InFamilyLockAsync(familyId, async ct =>
         {
             // Decide on a fresh read taken after the lock was granted, never on what was read before waiting.
             var current = await db.RefreshSessions.SingleOrDefaultAsync(s => s.TokenHash == presentedTokenHash && s.FamilyId == familyId, ct);
             if (current is null)
+            {
+                return new RefreshRotation(RefreshRotationOutcome.Invalid, null);
+            }
+
+            // The portal is part of the decision on the fresh row: a legacy row (no portal) or a row of another portal never
+            // rotates, whatever the earlier unlocked read said. Nothing is written for it.
+            if (!current.IsFor(expectedPortal))
             {
                 return new RefreshRotation(RefreshRotationOutcome.Invalid, null);
             }

@@ -166,7 +166,7 @@ public sealed class ShopApplicationLimitsApiTests(ApiTestHost host)
     public async Task A_held_applicant_lock_gives_a_503_busy_response_without_partial_writes_and_the_next_request_succeeds()
     {
         host.SkipIfUnavailable();
-        var session = await host.SignInAsUserWithRolesAsync(Roles.Customer);
+        var session = await host.SignInAsUserWithRolesAsync(Cicek.Domain.Identity.Portal.Seller, Roles.Customer); // applying for a shop is a seller-portal action
         using var applicant = host.CreateClient();
         applicant.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
 

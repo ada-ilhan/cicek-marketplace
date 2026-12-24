@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
 
-/** Portals one deployment of this application can serve. "all" is the pre-separation, single-origin development mode. */
-export const PORTALS = ["customer", "seller", "admin", "all"] as const;
+/** Portals one deployment of this application can serve: exactly one per process. There is no combined or default mode. */
+export const PORTALS = ["customer", "seller", "admin"] as const;
 export type Portal = (typeof PORTALS)[number];
-export type SinglePortal = Exclude<Portal, "all">;
+/** Kept as an alias so code that names "one concrete portal" reads the same as before the combined mode was removed. */
+export type SinglePortal = Portal;
 
 /** "production" is the default and the only environment without relaxations; "development" is an explicit opt-in. */
 export const ENVIRONMENTS = ["production", "development"] as const;
@@ -92,10 +93,6 @@ export function parseServerConfig(env: Environment): ServerConfig {
   }
   const production = environment !== "development"; // an unknown value is treated as production for the checks below
 
-  if (portal === "all" && environment !== "development") {
-    problems.push("PORTAL=all is permitted only when CICEK_ENVIRONMENT=development");
-  }
-
   const api = z.url({ protocol: /^https?$/ }).safeParse(env.API_BASE_URL);
   if (!api.success) problems.push("API_BASE_URL (required; must be a valid http or https URL)");
 
@@ -125,15 +122,6 @@ export function parseServerConfig(env: Environment): ServerConfig {
   const appOrigin = origin("APP_ORIGIN", env.APP_ORIGIN);
   if (env.APP_ORIGIN === undefined) problems.push("APP_ORIGIN (required)");
 
-  // "all" serves every portal (including administration) from one origin: it is a local development convenience only, so
-  // the browser-facing origin must also be a loopback host, whatever the scheme. This is configuration hygiene, not
-  // network protection: what can reach the port is a deployment concern (bind to loopback, no published port).
-  if (portal === "all" && environment === "development" && appOrigin && !isLoopbackOrigin(appOrigin)) {
-    problems.push(
-      "PORTAL=all requires a loopback APP_ORIGIN (localhost, 127.0.0.0/8 or [::1]), even over https",
-    );
-  }
-
   const rawSecure = env.COOKIE_SECURE;
   if (rawSecure !== undefined && rawSecure !== "true" && rawSecure !== "false") {
     problems.push("COOKIE_SECURE (true or false)");
@@ -156,16 +144,7 @@ export function parseServerConfig(env: Environment): ServerConfig {
     if (configured) portalOrigins[name] = configured;
   }
   const configuredPortals = Object.keys(portalOrigins) as SinglePortal[];
-  if (portal === "all" && configuredPortals.length > 0) {
-    problems.push("portal origins (CUSTOMER/SELLER/ADMIN_PORTAL_ORIGIN) cannot be combined with PORTAL=all");
-  }
-  if (
-    portal &&
-    portal !== "all" &&
-    appOrigin &&
-    portalOrigins[portal] &&
-    portalOrigins[portal] !== appOrigin
-  ) {
+  if (portal && appOrigin && portalOrigins[portal] && portalOrigins[portal] !== appOrigin) {
     problems.push(`${PORTAL_ORIGIN_VARIABLES[portal]} (must equal APP_ORIGIN for PORTAL=${portal})`);
   }
   const distinct = new Set(configuredPortals.map((p) => portalOrigins[p]));

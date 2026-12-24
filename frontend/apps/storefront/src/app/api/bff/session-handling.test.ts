@@ -33,7 +33,7 @@ beforeAll(() => {
   Object.assign(process.env, {
     API_BASE_URL: "http://api.invalid",
     APP_ORIGIN: "http://localhost:3000",
-    PORTAL: "all",
+    PORTAL: "customer",
     CICEK_ENVIRONMENT: "development",
     COOKIE_SECURE: "false",
   });
@@ -49,9 +49,9 @@ beforeEach(() => {
 
 describe("the data proxy and the session", () => {
   it.each([
-    ["GET", "cicek_all_rt=current"],
-    ["GET", "cicek_all_at=stale; cicek_all_rt=current"],
-    ["POST", "cicek_all_rt=current"],
+    ["GET", "cicek_customer_rt=current"],
+    ["GET", "cicek_customer_at=stale; cicek_customer_rt=current"],
+    ["POST", "cicek_customer_rt=current"],
   ] as const)(
     "asks the browser to renew and never exchanges the refresh token (%s %s)",
     async (method, cookie) => {
@@ -80,7 +80,7 @@ describe("the data proxy and the session", () => {
     async (status) => {
       upstreamStatus = status;
 
-      const response = await call("POST", "cicek_all_at=current; cicek_all_rt=current");
+      const response = await call("POST", "cicek_customer_at=current; cicek_customer_rt=current");
 
       expect(response.status).toBe(status);
       expect(response.headers.getSetCookie()).toEqual([]);
@@ -93,7 +93,7 @@ describe("the data proxy and the session", () => {
     upstreamHeaders = { "retry-after": "3600", "x-internal-detail": "must-not-leak" };
     upstreamBody = { code: "shop.application_limit_reached", status: 429 };
 
-    const response = await call("POST", "cicek_all_at=current; cicek_all_rt=current");
+    const response = await call("POST", "cicek_customer_at=current; cicek_customer_rt=current");
 
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("3600");
