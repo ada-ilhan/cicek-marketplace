@@ -7,8 +7,8 @@ namespace Cicek.Application.Auth;
 /// <summary>
 /// Signs an account in to one portal. Order matters: the password is verified first (with the existing lockout accounting), and
 /// only an account that is admitted to the requested portal gets a session family and an access token. A correct password that
-/// is refused for portal ineligibility is answered exactly like a wrong password, creates no session row and does not touch the
-/// failed-attempt counter (invalid-password protection is unchanged: wrong passwords still count).
+/// is refused for portal ineligibility is answered exactly like a wrong password, creates no session row and never
+/// increments the failed-attempt counter (a correct password resets it, as for any successful verification; wrong passwords still count).
 /// </summary>
 public sealed class LoginHandler(IUserAccounts accounts, AuthSessionIssuer sessionIssuer)
 {

@@ -106,6 +106,18 @@ public sealed class PortalNamesTests
     }
 
     [Fact]
+    public void Every_portal_has_a_wire_name_and_an_admission_rule()
+    {
+        Assert.Equal(Enum.GetValues<Portal>().Order(), PortalNames.All.Order());
+        Assert.All(Enum.GetValues<Portal>(), portal =>
+        {
+            Assert.True(PortalNames.TryParse(PortalNames.ToWire(portal), out var parsed));
+            Assert.Equal(portal, parsed);
+            Assert.Contains(Roles.All, role => PortalAdmission.IsAdmitted(portal, [role]));
+        });
+    }
+
+    [Fact]
     public void Public_registration_never_offers_the_admin_portal()
     {
         Assert.Equal([Portal.Customer, Portal.Seller], PortalNames.Registrable);

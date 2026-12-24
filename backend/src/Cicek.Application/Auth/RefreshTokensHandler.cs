@@ -14,7 +14,8 @@ namespace Cicek.Application.Auth;
 /// The store serialises rotation and revocation per family, so a revocation that was decided can never miss a session.
 /// <para>
 /// Order (each step only runs when every earlier one passed): find the token; classify its state, where reuse of a rotated
-/// token revokes the family whatever portal is requested and whatever the stored portal is (including a legacy row); for an
+/// token revokes the family whatever valid portal is requested and whatever the stored portal is (including a legacy row; a malformed
+/// portal is rejected before any lookup, and the request validator does the same earlier); for an
 /// active token, a missing or different portal is answered with the generic invalid-token error without any write, account lookup
 /// or revocation; then the account is checked (missing or locked revokes), then admission to the stored portal with the current
 /// roles (lost eligibility revokes); finally the rotation re-checks the portal under the family lock.

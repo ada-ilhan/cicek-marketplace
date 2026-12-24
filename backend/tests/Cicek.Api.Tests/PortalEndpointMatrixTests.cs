@@ -172,6 +172,17 @@ public sealed class PortalEndpointMatrixTests(ApiTestHost host)
     }
 
     [Fact]
+    public void Every_portal_has_exactly_one_audience_and_the_literals_are_the_documented_ones()
+    {
+        Assert.All(Enum.GetValues<Portal>(), portal =>
+        {
+            Assert.True(PortalAudiences.TryGetPortal(PortalAudiences.For(portal), out var back));
+            Assert.Equal(portal, back);
+        });
+        Assert.Equal([TestTokens.CustomerAudience, TestTokens.SellerAudience, TestTokens.AdminAudience], Enum.GetValues<Portal>().Select(PortalAudiences.For));
+    }
+
+    [Fact]
     public void The_default_deny_convention_marks_only_endpoints_nobody_classified()
     {
         var unclassified = new RouteEndpointBuilder(null, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/x"), 0);

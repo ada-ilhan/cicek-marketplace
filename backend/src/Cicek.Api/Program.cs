@@ -152,7 +152,7 @@ app.UseMiddleware<NullCharacterMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
-    // Development only; explicitly anonymous because the fallback policy denies every unclassified endpoint.
+    // Development only; explicitly anonymous: routes outside the /api/v1 group are not covered by the default-deny convention, and the endpoint matrix test fails on any endpoint without explicit metadata.
     app.MapOpenApi().AllowAnonymous();
     app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Çiçek API v1"));
 }
