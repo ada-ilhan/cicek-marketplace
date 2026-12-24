@@ -429,6 +429,13 @@ namespace Cicek.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("family_id");
 
+                    b.Property<string>("Portal")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("portal")
+                        .UseCollation("C");
+
                     b.Property<Guid?>("ReplacedBySessionId")
                         .HasColumnType("uuid")
                         .HasColumnName("replaced_by_session_id");
@@ -477,6 +484,8 @@ namespace Cicek.Infrastructure.Persistence.Migrations
 
                     b.ToTable("idn_refresh_sessions", "cicek", t =>
                         {
+                            t.HasCheckConstraint("ck_idn_refresh_sessions_portal", "PORTAL IS NULL OR PORTAL IN ('customer', 'seller', 'admin')");
+
                             t.HasCheckConstraint("ck_idn_refresh_sessions_reason", "REVOCATION_REASON IS NULL OR REVOCATION_REASON IN ('Rotated', 'LoggedOut', 'ReuseDetected', 'AdministrativeAction')");
                         });
                 });

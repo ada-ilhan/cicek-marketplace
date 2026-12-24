@@ -1,4 +1,5 @@
 using Cicek.Application.Abstractions.Identity;
+using Cicek.Application.Authorization;
 using Cicek.Domain.Identity;
 using Cicek.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,13 @@ namespace Cicek.Application.Auth;
 /// indicates the token was copied. A lost concurrent rotation (two requests racing with the same
 /// token) is rejected without revoking the family, so the winning request's session stays valid.
 /// The store serialises rotation and revocation per family, so a revocation that was decided can never miss a session.
+/// <para>
+/// Order (each step only runs when every earlier one passed): find the token; classify its state, where reuse of a rotated
+/// token revokes the family whatever portal is requested and whatever the stored portal is (including a legacy row); for an
+/// active token, a missing or different portal is answered with the generic invalid-token error without any write, account lookup
+/// or revocation; then the account is checked (missing or locked revokes), then admission to the stored portal with the current
+/// roles (lost eligibility revokes); finally the rotation re-checks the portal under the family lock.
+/// </para>
 /// </summary>
 public sealed class RefreshTokensHandler(
     IRefreshSessionStore sessions,
@@ -22,6 +30,11 @@ public sealed class RefreshTokensHandler(
 {
     public async Task<Result<AuthSessionDto>> HandleAsync(RefreshTokensCommand command, CancellationToken cancellationToken)
     {
+        if (!PortalNames.TryParse(command.Portal, out var requestedPortal))
+        {
+            return AuthErrors.InvalidPortal;
+        }
+
         var now = timeProvider.GetUtcNow();
         var presentedHash = RefreshTokenSecrets.Hash(command.RefreshToken);
         var session = await sessions.FindByTokenHashAsync(presentedHash, cancellationToken);
@@ -50,6 +63,13 @@ public sealed class RefreshTokensHandler(
                 throw new InvalidOperationException("Unhandled refresh session state.");
         }
 
+        // A legacy session (no portal) or a session of another portal is not this request's session: no write, no revocation, no
+        // account lookup. Replay of an already rotated token never reaches this point (handled above, for every portal).
+        if (!session.IsFor(requestedPortal))
+        {
+            return AuthErrors.InvalidRefreshToken;
+        }
+
         var account = await accounts.FindByIdAsync(session.UserId, cancellationToken);
         if (account is null || account.IsLockedOut)
         {
@@ -57,8 +77,16 @@ public sealed class RefreshTokensHandler(
             return AuthErrors.InvalidRefreshToken;
         }
 
+        // Eligibility is evaluated again with the roles stored now, for the portal of the session. A failure to revoke is thrown
+        // (503 service.busy under contention), never turned into a result, and nothing is issued.
+        if (!PortalAdmission.IsAdmitted(requestedPortal, account.Roles))
+        {
+            await sessions.RevokeFamilyAsync(session.FamilyId, RefreshSessionRevocationReason.AdministrativeAction, now);
+            return AuthErrors.InvalidRefreshToken;
+        }
+
         var (token, hash) = RefreshTokenSecrets.Generate();
-        var rotation = await sessions.RotateAsync(session.FamilyId, presentedHash, hash, now, options.Value.TokenLifetime, cancellationToken);
+        var rotation = await sessions.RotateAsync(session.FamilyId, presentedHash, hash, now, options.Value.TokenLifetime, requestedPortal, cancellationToken);
         switch (rotation.Outcome)
         {
             case RefreshRotationOutcome.Rotated:

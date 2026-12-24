@@ -1,7 +1,9 @@
 using System.Security.Claims;
+using Cicek.Api.Auth;
 using Cicek.Api.ErrorHandling;
 using Cicek.Api.RateLimiting;
 using Cicek.Application.Media;
+using Cicek.Domain.Identity;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Cicek.Api.Endpoints;
@@ -43,7 +45,7 @@ internal static class MediaEndpoints
                         ? Results.Created(result.Value.Url, result.Value)
                         : result.Error.ToProblem();
                 })
-            .RequireAuthorization()
+            .RequirePortal(Portal.Seller)
             .RequireRateLimiting(RateLimitPolicies.Upload)
             .DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(RequestCap))

@@ -4,6 +4,7 @@ using Cicek.Application.Authorization;
 using Cicek.Application.Carts;
 using Cicek.Application.Common;
 using Cicek.Application.Ordering;
+using Cicek.Domain.Identity;
 using Cicek.Domain.Ordering;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,7 +15,7 @@ internal static class OrderEndpoints
 {
     public static RouteGroupBuilder MapOrderEndpoints(this RouteGroupBuilder api)
     {
-        var cart = api.MapGroup("/cart").WithTags("Cart").RequireAuthorization();
+        var cart = api.MapGroup("/cart").WithTags("Cart").RequirePortal(Portal.Customer);
 
         cart.MapGet("", async (ClaimsPrincipal user, GetCartHandler handler, CancellationToken ct) =>
                 Results.Ok(await handler.HandleAsync(user.RequiredUserId(), ct)))
@@ -41,13 +42,13 @@ internal static class OrderEndpoints
         api.MapPost("/checkout", async (CheckoutRequest request, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
                     ClaimsPrincipal user, PlaceCheckoutHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(user.RequiredUserId(), idempotencyKey, request, ct)).ToHttp())
-            .RequireAuthorization()
+            .RequirePortal(Portal.Customer)
             .Validate<CheckoutRequest>()
             .WithTags("Checkout").WithName("PlaceCheckout")
             .WithSummary("Creates one PendingPayment order per shop from the cart. Requires an Idempotency-Key header; repeating the request returns the original result (replayed=true).")
             .Produces<CheckoutResultDto>().ProducesProblem(StatusCodes.Status409Conflict);
 
-        var mine = api.MapGroup("/me/orders").WithTags("Customer: Orders").RequireAuthorization().NoStore();
+        var mine = api.MapGroup("/me/orders").WithTags("Customer: Orders").RequirePortal(Portal.Customer).NoStore();
 
         mine.MapGet("", async (OrderStatus? status, [AsParameters] PagingParameters paging, ClaimsPrincipal user, ListCustomerOrdersHandler handler, CancellationToken ct) =>
                 Results.Ok(await handler.HandleAsync(user.RequiredUserId(), status, paging.ToPageRequest(), ct)))
@@ -64,22 +65,22 @@ internal static class OrderEndpoints
             .WithName("CancelMyOrder").WithSummary("Allowed until the shop accepts the order; stock is released.")
             .Produces<OrderDetailDto>().ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        var admin = api.MapGroup("/admin/orders").WithTags("Admin: Orders").NoStore();
+        var admin = api.MapGroup("/admin/orders").WithTags("Admin: Orders").RequirePortal(Portal.Admin).NoStore();
 
         admin.MapGet("", async (OrderStatus? status, Guid? shopId, [AsParameters] PagingParameters paging, ListOrdersForAdminHandler handler, CancellationToken ct) =>
                 Results.Ok(await handler.HandleAsync(status, shopId, paging.ToPageRequest(), ct)))
-            .RequirePermission(Permissions.OrdersRead)
+            .RequirePortalPermission(Permissions.OrdersRead, Portal.Admin)
             .WithName("AdminListOrders").Produces<PagedResult<OrderSummaryDto>>();
 
         admin.MapGet("/{orderNumber}", async (string orderNumber, GetOrderForAdminHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(orderNumber, ct)).ToHttp())
-            .RequirePermission(Permissions.OrdersRead)
+            .RequirePortalPermission(Permissions.OrdersRead, Portal.Admin)
             .WithName("AdminGetOrder").Produces<OrderDetailDto>().ProducesProblem(StatusCodes.Status404NotFound);
 
         admin.MapPost("/{orderNumber}/record-payment", async (string orderNumber, RecordPaymentRequest request, ClaimsPrincipal user,
                     RecordManualPaymentHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(user.RequiredUserId(), orderNumber, request.Reference, ct)).ToHttp())
-            .RequirePermission(Permissions.OrdersManage)
+            .RequirePortalPermission(Permissions.OrdersManage, Portal.Admin)
             .Validate<RecordPaymentRequest>()
             .WithName("RecordManualPayment")
             .WithSummary("Manual payment confirmation (e.g. bank transfer): PendingPayment → Paid. Audited. Not a payment-provider integration.")
@@ -88,7 +89,7 @@ internal static class OrderEndpoints
         admin.MapPost("/{orderNumber}/cancel", async (string orderNumber, ReasonRequest request, ClaimsPrincipal user,
                     AdminCancelOrderHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(user.RequiredUserId(), orderNumber, request.Reason, ct)).ToHttp())
-            .RequirePermission(Permissions.OrdersManage)
+            .RequirePortalPermission(Permissions.OrdersManage, Portal.Admin)
             .Validate<ReasonRequest>()
             .WithName("AdminCancelOrder").WithSummary("Cancels any non-terminal order; stock released; refund due recorded if paid. Audited.")
             .Produces<OrderDetailDto>().ProducesProblem(StatusCodes.Status409Conflict);

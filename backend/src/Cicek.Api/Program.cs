@@ -107,6 +107,7 @@ builder.Services.AddOpenApi("v1", options =>
     options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
     options.AddOperationTransformer<BearerSecuritySchemeTransformer>();
     options.AddOperationTransformer<RetryAfterHeaderTransformer>();
+    options.AddSchemaTransformer<PortalEnumSchemaTransformer>();
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = "Çiçek Marketplace API";
@@ -151,14 +152,15 @@ app.UseMiddleware<NullCharacterMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    // Development only; explicitly anonymous because the fallback policy denies every unclassified endpoint.
+    app.MapOpenApi().AllowAnonymous();
     app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Çiçek API v1"));
 }
 
 // Liveness: the process responds. Readiness: dependencies (PostgreSQL) reachable.
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).DisableRateLimiting();
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).DisableRateLimiting().AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains(Cicek.Infrastructure.DependencyInjection.ReadinessTag) })
-    .DisableRateLimiting();
+    .DisableRateLimiting().AllowAnonymous();
 
 var v1 = app.MapGroup("/api/v1");
 v1.MapAuthEndpoints();

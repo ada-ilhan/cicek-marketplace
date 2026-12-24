@@ -7,6 +7,7 @@ using Cicek.Application.Common;
 using Cicek.Application.Ordering;
 using Cicek.Application.Shops;
 using Cicek.Domain.Catalog;
+using Cicek.Domain.Identity;
 using Cicek.Domain.Ordering;
 using Cicek.Domain.Shops;
 using Microsoft.AspNetCore.Mvc;
@@ -23,7 +24,7 @@ internal static class ShopEndpoints
     {
         api.MapPost("/shops", async (ShopProfileRequest request, ClaimsPrincipal user, ApplyForShopHandler handler, CancellationToken ct) =>
                 (await handler.HandleAsync(user.RequiredUserId(), request, ct)).ToCreated(s => $"/api/v1/my/shops/{s.Id}"))
-            .RequireAuthorization()
+            .RequirePortal(Portal.Seller)
             .RequireRateLimiting(RateLimitPolicies.ShopApplication)
             .Validate<ShopProfileRequest>()
             .WithTags("Seller: Shop").WithName("ApplyForShop")
@@ -34,7 +35,7 @@ internal static class ShopEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
-        var mine = api.MapGroup("/my/shops").RequireAuthorization();
+        var mine = api.MapGroup("/my/shops").RequirePortal(Portal.Seller);
 
         mine.MapGet("", async (ClaimsPrincipal user, GetMyShopsHandler handler, CancellationToken ct) =>
                 Results.Ok(await handler.HandleAsync(user.RequiredUserId(), ct)))
@@ -123,7 +124,7 @@ internal static class ShopEndpoints
             .Produces<OrderDetailDto>().ProducesProblem(StatusCodes.Status409Conflict);
 
         // ---- Administration ---------------------------------------------------------------------------
-        var admin = api.MapGroup("/admin/shops").WithTags("Admin: Shops").RequirePermission(Permissions.ShopsManage);
+        var admin = api.MapGroup("/admin/shops").WithTags("Admin: Shops").RequirePortalPermission(Permissions.ShopsManage, Portal.Admin);
 
         admin.MapGet("", async (ShopStatus? status, [FromQuery(Name = "q")] string? search, [AsParameters] PagingParameters paging,
                     ListShopsForAdminHandler handler, CancellationToken ct) =>

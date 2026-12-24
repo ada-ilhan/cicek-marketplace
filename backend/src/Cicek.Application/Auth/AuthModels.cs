@@ -1,10 +1,11 @@
 namespace Cicek.Application.Auth;
 
-public sealed record RegisterCustomerCommand(string Email, string Password);
+/// <summary>Portal values are the exact strings of <see cref="PortalNames"/> (customer or seller for a registration).</summary>
+public sealed record RegisterCustomerCommand(string Email, string Password, string Portal);
 
-public sealed record LoginCommand(string Email, string Password);
+public sealed record LoginCommand(string Email, string Password, string Portal);
 
-public sealed record RefreshTokensCommand(string RefreshToken);
+public sealed record RefreshTokensCommand(string RefreshToken, string Portal);
 
 public sealed record LogoutCommand(string RefreshToken);
 

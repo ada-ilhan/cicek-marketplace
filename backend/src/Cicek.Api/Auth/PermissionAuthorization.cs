@@ -24,13 +24,6 @@ internal sealed class PermissionAuthorizationHandler : AuthorizationHandler<Perm
 
 internal static class AuthorizationExtensions
 {
-    /// <summary>Requires an authenticated caller holding <paramref name="permission"/>.</summary>
-    public static TBuilder RequirePermission<TBuilder>(this TBuilder builder, string permission)
-        where TBuilder : IEndpointConventionBuilder =>
-        builder.RequireAuthorization(policy => policy
-            .RequireAuthenticatedUser()
-            .AddRequirements(new PermissionRequirement(permission)));
-
     public static Guid? GetUserId(this ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(AuthConstants.SubjectClaim), out var id) ? id : null;
 }

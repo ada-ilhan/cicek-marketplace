@@ -10,15 +10,12 @@ public sealed class JwtOptions
     [Required]
     public string Issuer { get; set; } = string.Empty;
 
-    [Required]
-    public string Audience { get; set; } = string.Empty;
-
     /// <summary>HMAC-SHA256 key; at least 32 characters (256 bits) of high-entropy secret.</summary>
     [Required]
     [MinLength(32)]
     public string SigningKey { get; set; } = string.Empty;
 
-    /// <summary>Short-lived by design: role changes and lockouts take effect within this window.</summary>
+    /// <summary>Short-lived by design: role changes and lockouts take effect within this window. Administrator tokens are capped at 5 minutes regardless.</summary>
     [Range(typeof(TimeSpan), "00:01:00", "01:00:00")]
     public TimeSpan AccessTokenLifetime { get; set; } = TimeSpan.FromMinutes(10);
 }

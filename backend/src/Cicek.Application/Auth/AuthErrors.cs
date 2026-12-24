@@ -20,6 +20,13 @@ public static class AuthErrors
         "auth.email_taken",
         "An account with this email address already exists.");
 
+    /// <summary>
+    /// Defensive: request validation rejects an invalid portal before a handler runs, so this only guards direct callers.
+    /// </summary>
+    public static readonly Error InvalidPortal = Error.Validation(
+        "auth.invalid_portal",
+        "The portal must be one of: customer, seller, admin.");
+
     public static readonly Error UserNotFound = Error.Unauthorized(
         "auth.user_not_found",
         "The account no longer exists.");

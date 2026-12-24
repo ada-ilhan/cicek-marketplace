@@ -19,6 +19,7 @@ public sealed class RefreshSession : Entity
         Guid id,
         Guid userId,
         Guid familyId,
+        Portal portal,
         string tokenHash,
         DateTimeOffset createdAt,
         DateTimeOffset expiresAt,
@@ -27,6 +28,7 @@ public sealed class RefreshSession : Entity
     {
         UserId = userId;
         FamilyId = familyId;
+        Portal = portal;
         TokenHash = tokenHash;
         CreatedAt = createdAt;
         ExpiresAt = expiresAt;
@@ -40,6 +42,13 @@ public sealed class RefreshSession : Entity
     public Guid UserId { get; private set; }
 
     public Guid FamilyId { get; private set; }
+
+    /// <summary>
+    /// The portal this family was issued for. It is set once, when the family starts, and copied unchanged to every successor;
+    /// nothing in the domain changes it. Null only for a row written before portal binding existed: such a session can be
+    /// revoked and is reported as invalid, but it can never be rotated, so it never produces credentials again.
+    /// </summary>
+    public Portal? Portal { get; private set; }
 
     public string TokenHash { get; private set; } = string.Empty;
 
@@ -57,6 +66,7 @@ public sealed class RefreshSession : Entity
 
     public static RefreshSession StartFamily(
         Guid userId,
+        Portal portal,
         string tokenHash,
         DateTimeOffset now,
         TimeSpan tokenLifetime,
@@ -68,14 +78,22 @@ public sealed class RefreshSession : Entity
             throw new DomainException("identity.refresh.user_required", "A refresh session requires a user.");
         }
 
+        if (!Enum.IsDefined(portal))
+        {
+            throw new DomainException("identity.refresh.portal_required", "A refresh session requires a valid portal.");
+        }
+
         if (tokenLifetime <= TimeSpan.Zero || familyLifetime < tokenLifetime)
         {
             throw new DomainException("identity.refresh.invalid_lifetime", "Token lifetime must be positive and not exceed the family lifetime.");
         }
 
         var familyExpiresAt = now + familyLifetime;
-        return new RefreshSession(Guid.CreateVersion7(), userId, Guid.CreateVersion7(), tokenHash, now, now + tokenLifetime, familyExpiresAt);
+        return new RefreshSession(Guid.CreateVersion7(), userId, Guid.CreateVersion7(), portal, tokenHash, now, now + tokenLifetime, familyExpiresAt);
     }
+
+    /// <summary>True when this session was issued for <paramref name="portal"/>. A legacy session without a portal is for none.</summary>
+    public bool IsFor(Portal portal) => Portal == portal;
 
     public RefreshSessionState GetState(DateTimeOffset now)
     {
@@ -102,13 +120,19 @@ public sealed class RefreshSession : Entity
             throw new DomainException("identity.refresh.not_active", "Only an active refresh session can be rotated.");
         }
 
+        if (Portal is not { } portal)
+        {
+            // A legacy session is never promoted into a scoped one: there is no portal to copy and none may be chosen here.
+            throw new DomainException("identity.refresh.portal_required", "A session without a portal cannot be rotated.");
+        }
+
         var expiresAt = now + tokenLifetime;
         if (expiresAt > FamilyExpiresAt)
         {
             expiresAt = FamilyExpiresAt;
         }
 
-        var successor = new RefreshSession(Guid.CreateVersion7(), UserId, FamilyId, newTokenHash, now, expiresAt, FamilyExpiresAt);
+        var successor = new RefreshSession(Guid.CreateVersion7(), UserId, FamilyId, portal, newTokenHash, now, expiresAt, FamilyExpiresAt);
         RevokedAt = now;
         RevocationReason = RefreshSessionRevocationReason.Rotated;
         ReplacedBySessionId = successor.Id;

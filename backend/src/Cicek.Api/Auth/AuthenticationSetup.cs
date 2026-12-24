@@ -26,11 +26,12 @@ internal static class AuthenticationSetup
                 bearer.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidIssuer = jwt.Issuer,
-                    ValidAudience = jwt.Audience,
                     IssuerSigningKey = JwtAccessTokenIssuer.CreateKey(jwt.SigningKey),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ValidateIssuer = true,
                     ValidateAudience = true,
+                    // Replaces the built-in audience matching: exactly one audience, and it must be a portal audience.
+                    AudienceValidator = (audiences, _, _) => PortalAudiences.IsExactlyOnePortalAudience(audiences),
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
                     RequireExpirationTime = true,
@@ -41,7 +42,19 @@ internal static class AuthenticationSetup
             });
 
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
-        services.AddAuthorization();
+        services.AddSingleton<IAuthorizationHandler, PortalAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, PortalAuthorizationResultHandler>();
+
+        // Default deny: an endpoint that does not declare its portal(s) is refused (an empty portal set never succeeds).
+        services.AddAuthorization(options =>
+        {
+            var denyUnclassified = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .AddRequirements(new PortalRequirement([]))
+                .Build();
+            options.DefaultPolicy = denyUnclassified;
+            options.FallbackPolicy = denyUnclassified;
+        });
         return services;
     }
 }
