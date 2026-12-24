@@ -33,6 +33,15 @@ function renderWith(ui: ReactNode, locale: Locale = "en") {
   );
 }
 
+const signedInUser = { id: "1", email: "owner@example.com", roles: ["Customer"], permissions: [] };
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(() => Promise.resolve(Response.json(signedInUser))),
+  );
+});
+
 afterEach(() => {
   route.path = "/";
   vi.unstubAllGlobals();
@@ -254,6 +263,28 @@ describe.each(locales)("portal chrome (%s)", (locale) => {
       />,
     );
     expect(screen.getAllByRole("navigation").length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("signed-in account in the seller and administrator bar", () => {
+  it.each(["seller", "admin"] as const)("shows which account the %s session belongs to", async (portal) => {
+    renderWith(
+      <PortalBar signedIn navigation={portalNavigation({ portal, portalOrigins: origins })} brand={null} />,
+    );
+    expect(await screen.findByText("owner@example.com")).toBeInTheDocument();
+  });
+
+  it("makes no current-user request for a visitor who is not signed in", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderWith(
+      <PortalBar
+        signedIn={false}
+        navigation={portalNavigation({ portal: "seller", portalOrigins: origins })}
+        brand={null}
+      />,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

@@ -5,9 +5,26 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { LocaleSwitcher } from "@/components/LocaleSwitcher";
 import { NavLink } from "@/components/NavLink";
+import { useCurrentUser } from "@/features/auth/api";
 import { SignOutButton } from "@/features/auth/SignOutButton";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { PortalNavigation } from "@/lib/portal-navigation";
+
+/**
+ * Which account this portal's session belongs to. The seller and administrator portals have no account page, and each
+ * portal holds its own independent session, so the signed-in account is shown next to sign-out. Display only: it comes from
+ * the same current-user request the rest of the portal uses, and the API authorizes everything.
+ */
+function CurrentAccount() {
+  const me = useCurrentUser();
+  const email = me.data?.email;
+  if (!email) return null;
+  return (
+    <span className="hidden max-w-56 truncate text-ink-600 sm:inline" title={email}>
+      {email}
+    </span>
+  );
+}
 
 /**
  * The header row of the seller and administrator portals: identity, the few links these portals have, sign-out and the
@@ -55,6 +72,7 @@ export function PortalBar({
           </nav>
         ) : null}
         {!seller && !signedIn ? <NavLink href="/login">{messages.nav.signIn}</NavLink> : null}
+        {signedIn ? <CurrentAccount /> : null}
         {signedIn ? <SignOutButton redirectTo="/login" /> : null}
         <LocaleSwitcher />
       </div>
