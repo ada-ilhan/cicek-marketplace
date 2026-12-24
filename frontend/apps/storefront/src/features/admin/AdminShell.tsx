@@ -5,6 +5,8 @@ import { Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { CollapsibleNav } from "@/components/CollapsibleNav";
+import { NavLink } from "@/components/NavLink";
 import { isNotAdmitted, useCurrentUser } from "@/features/auth/api";
 import { NotAdmittedNotice } from "@/features/auth/NotAdmittedNotice";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -71,22 +73,20 @@ export function AdminShell({ permission, children }: { permission: string; child
 
   return (
     <div className="flex flex-col gap-6">
-      <nav aria-label={t.title} className="flex flex-wrap items-center gap-1 border-b border-ink-100 pb-3">
-        <span className="mr-3 text-xl font-bold">{t.title}</span>
-        {links.map((link) => {
-          const current = link.href === "/admin" ? pathname === "/admin" : pathname.startsWith(link.href);
-          return (
-            <Link
-              key={link.href}
-              href={link.href}
-              aria-current={current ? "page" : undefined}
-              className={`rounded-lg px-3 py-2 text-sm font-medium hover:bg-ink-100 ${current ? "bg-brand-50 text-brand-900" : ""}`}
-            >
+      <CollapsibleNav
+        brand={<span className="font-display text-xl font-bold">{t.title}</span>}
+        label={messages.nav.adminNavLabel}
+        toggleLabel={messages.market.nav.menu}
+        className="border-b border-border pb-3"
+      >
+        {links.map((link) => (
+          <li key={link.href}>
+            <NavLink href={link.href} exact={link.href === "/admin"}>
               {link.label}
-            </Link>
-          );
-        })}
-      </nav>
+            </NavLink>
+          </li>
+        ))}
+      </CollapsibleNav>
       {children}
     </div>
   );

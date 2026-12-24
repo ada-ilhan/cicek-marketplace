@@ -362,6 +362,17 @@ const pages: { role: Role; path: (w: World) => string; name: string }[] = [
   { role: "admin", path: () => "/admin/users", name: "admin-users" },
 ];
 
+/** Pages captured as review screenshots when E2E_SCREENSHOT_DIR is set (customer, seller and administrator shells). */
+const SCREENSHOT_PAGES: ReadonlySet<string> = new Set([
+  "home",
+  "products",
+  "login",
+  "seller-home",
+  "seller-dashboard",
+  "admin-overview",
+  "admin-shops",
+]);
+
 test("no page overflows horizontally at 390, 430, 768 and 1280 px (customer, florist, administrator)", async () => {
   test.setTimeout(240_000);
   const overflowing: string[] = [];
@@ -377,7 +388,13 @@ test("no page overflows horizontally at 390, 430, 768 and 1280 px (customer, flo
       }));
       if (scrollWidth > innerWidth + 1)
         overflowing.push(`${entry.name}@${viewport.name}: ${scrollWidth}>${innerWidth}`);
-      if (process.env.E2E_SCREENSHOT_DIR) {
+      // Review screenshots for the designer: only the shells and a few representative pages, only on a phone and a desktop
+      // width, only with the synthetic data of this suite. Nothing else is ever written to the directory.
+      if (
+        process.env.E2E_SCREENSHOT_DIR &&
+        SCREENSHOT_PAGES.has(entry.name) &&
+        (viewport.name === "390" || viewport.name === "1280")
+      ) {
         await page.screenshot({
           path: `${process.env.E2E_SCREENSHOT_DIR}/${entry.name}-${viewport.name}.png`,
           fullPage: true,

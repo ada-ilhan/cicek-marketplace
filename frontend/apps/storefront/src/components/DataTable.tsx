@@ -31,7 +31,7 @@ export function DataTable<T>({
   rowClassName?: (row: T) => string | undefined;
 }) {
   return (
-    <div className="rounded-2xl border border-ink-100 bg-white md:overflow-x-auto">
+    <div className="rounded-card border border-border bg-surface md:overflow-x-auto">
       <table role="table" className="block w-full text-left text-sm md:table">
         <caption className="sr-only">{caption}</caption>
         <thead

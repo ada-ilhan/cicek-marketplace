@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
+import { PRIVATE_PAGE_ROBOTS } from "@/lib/robots";
 import { Suspense } from "react";
-import { Card } from "@cicek/ui";
+import { Card, PageHeader } from "@cicek/ui";
 import { AuthForm } from "@/features/auth/AuthForm";
 import { getRequestI18n } from "@/lib/i18n/server";
 import { portalNavigation } from "@/lib/portal-navigation";
 import { serverConfig } from "@/lib/server-config";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getRequestI18n()).messages.auth.loginTitle };
+  return { title: (await getRequestI18n()).messages.auth.loginTitle, robots: PRIVATE_PAGE_ROBOTS };
 }
 
 export default async function LoginPage() {
@@ -15,7 +16,7 @@ export default async function LoginPage() {
   const navigation = portalNavigation(serverConfig());
   return (
     <div className="mx-auto max-w-md">
-      <h1 className="mb-6 text-2xl font-bold">{messages.auth.loginTitle}</h1>
+      <PageHeader title={messages.auth.loginTitle} />
       <Card>
         <Suspense>
           <AuthForm mode="login" homePath={navigation.home} registration={navigation.registration} />

@@ -35,7 +35,28 @@
 
   --color-warning-50: oklch(0.98 0.03 85);
   --color-warning-200: oklch(0.9 0.09 85);
+  --color-warning-500: oklch(0.769 0.188 70.08);
   --color-warning-800: oklch(0.42 0.09 70);
+
+  /* Information state. Aliases of the brand scale for now (the current presentation shows information in the brand tint), but a
+     separate name so a later visual identity can give information its own colour without touching components. */
+  --color-info-50: var(--color-brand-50);
+  --color-info-200: var(--color-brand-200);
+  --color-info-900: var(--color-brand-900);
+
+  /* Surfaces, borders and focus: the roles components use instead of raw white/black or a palette step. */
+  --color-surface: oklch(1 0 0);
+  --color-on-brand: oklch(1 0 0);
+  --color-border: var(--color-ink-100);
+  --color-border-strong: var(--color-ink-200);
+  --color-focus: var(--color-brand-600);
+
+  --radius-control: 0.5rem;
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+
+  /* Typography roles. Both default to the system stack; a licensed font is a later, self-hosted addition. */
+  --font-display: var(--font-sans);
 }
 
 body {

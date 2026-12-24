@@ -15,7 +15,8 @@ export function Pagination({
   messages: Messages["market"]["common"];
 }) {
   if (totalPages <= 1) return null;
-  const linkClass = "rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm font-medium hover:bg-ink-50";
+  const linkClass =
+    "rounded-control border border-border-strong bg-surface px-3 py-2 text-sm font-medium hover:bg-ink-50";
   return (
     <nav aria-label={messages.pagination} className="mt-8 flex items-center justify-center gap-3">
       {page > 1 ? (

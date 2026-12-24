@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PRIVATE_PAGE_ROBOTS } from "@/lib/robots";
 import { AdminOrderDetail } from "@/features/admin/AdminOrders";
 import { AdminShell } from "@/features/admin/AdminShell";
 import { adminPermissions } from "@/features/admin/permissions";
@@ -9,7 +10,7 @@ type Props = { params: Promise<{ orderNumber: string }> };
 export async function generateMetadata(): Promise<Metadata> {
   return {
     title: (await getRequestI18n()).messages.admin.nav.orders,
-    robots: { index: false, follow: false },
+    robots: PRIVATE_PAGE_ROBOTS,
   };
 }
 

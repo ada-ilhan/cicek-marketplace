@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { brandName } from "@/lib/brand";
 import type { Messages } from "@/lib/i18n/messages";
 import type { PortalNavigation } from "@/lib/portal-navigation";
 
@@ -12,12 +13,24 @@ export function SiteFooter({
   signedIn: boolean;
   navigation: PortalNavigation;
 }) {
-  const link = "text-ink-600 hover:text-brand-700 hover:underline";
+  const link = "inline-block py-1 text-ink-600 hover:text-brand-700 hover:underline";
+  const name = brandName(messages);
+  const copyright = `© ${new Date().getUTCFullYear()} ${name}. ${messages.footer.rights}`;
+
+  // The seller and administrator portals have no storefront sitemap: a compact footer without extra landmarks.
+  if (navigation.portal !== "customer") {
+    return (
+      <footer className="border-t border-border bg-surface">
+        <p className="mx-auto max-w-5xl px-4 py-4 text-sm text-ink-600">{copyright}</p>
+      </footer>
+    );
+  }
+
   return (
-    <footer className="border-t border-ink-100 bg-white">
+    <footer className="border-t border-border bg-surface">
       <div className="mx-auto grid max-w-5xl gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
         <div className="lg:col-span-1">
-          <p className="text-xl font-bold text-brand-700">{messages.brand}</p>
+          <p className="font-display text-xl font-bold text-brand-700">{name}</p>
           <p className="mt-2 text-sm text-ink-600">{messages.home.subtitle}</p>
         </div>
         {navigation.customerPages && (
@@ -88,9 +101,7 @@ export function SiteFooter({
           </nav>
         )}
       </div>
-      <p className="border-t border-ink-100 px-4 py-4 text-center text-sm text-ink-600">
-        © {new Date().getUTCFullYear()} {messages.brand}. {messages.footer.rights}
-      </p>
+      <p className="border-t border-border px-4 py-4 text-center text-sm text-ink-600">{copyright}</p>
     </footer>
   );
 }

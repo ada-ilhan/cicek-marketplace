@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { PRIVATE_PAGE_ROBOTS } from "@/lib/robots";
 import { SellerHome } from "@/features/seller/SellerHome";
 import { getRequestI18n } from "@/lib/i18n/server";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getRequestI18n()).messages.market.seller.title, robots: { index: false } };
+  return { title: (await getRequestI18n()).messages.market.seller.title, robots: PRIVATE_PAGE_ROBOTS };
 }
 
 export default async function Page() {

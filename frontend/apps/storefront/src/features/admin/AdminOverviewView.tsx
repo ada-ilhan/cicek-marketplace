@@ -22,7 +22,7 @@ function Stat({
   tone?: "warning";
 }) {
   const body = (
-    <Card className={tone === "warning" ? "border-amber-200 bg-amber-50" : undefined}>
+    <Card className={tone === "warning" ? "border-warning-200 bg-warning-50" : undefined}>
       <p className="text-sm text-ink-600">{label}</p>
       <p className="mt-1 text-3xl font-bold">{value}</p>
     </Card>

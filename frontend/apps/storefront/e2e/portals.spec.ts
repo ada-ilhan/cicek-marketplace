@@ -163,6 +163,43 @@ test("private pages redirect anonymous visitors to sign in on the portal that ow
   }
 });
 
+test("each portal has its own shell; seller and administrator pages are marked noindex, public storefront pages are not", async ({
+  browser,
+}) => {
+  const shells = [
+    ["seller", "Seller portal"],
+    ["admin", "Administration portal"],
+  ] as const;
+  for (const [portal, portalLabel] of shells) {
+    const page = await newPortalPage(browser, portal);
+    const response = await page.goto("/login");
+    // Crawler signals only (never an access control): the header and the page metadata agree.
+    expect(response?.headers()["x-robots-tag"], `${portal} header`).toBe("noindex, nofollow");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    await expect(page.locator("header").getByText(portalLabel)).toBeVisible();
+    await expect(page.locator("main#main")).toHaveCount(1);
+    // The skip link is the first stop of the keyboard, and the current page is announced in the navigation.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+    if (portal === "seller") {
+      await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    }
+    await page.context().close();
+  }
+
+  const customer = await newPortalPage(browser, "customer");
+  const products = await customer.goto("/products");
+  expect(products?.headers()["x-robots-tag"]).toBeUndefined();
+  await expect(customer.locator('meta[name="robots"]')).toHaveCount(0);
+  await customer.goto("/login");
+  await expect(customer.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  await expect(customer.getByRole("navigation", { name: "Main menu" })).toBeVisible();
+  await customer.context().close();
+});
+
 test("an ordinary account is refused at the administrator portal", async ({ browser }) => {
   const customer = await newPortalPage(browser, "customer");
   const email = uniqueEmail("ordinary");

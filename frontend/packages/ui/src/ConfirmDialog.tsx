@@ -96,7 +96,7 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex w-full max-w-md flex-col gap-4 rounded-2xl bg-white p-6 shadow-xl"
+        className="flex w-full max-w-md flex-col gap-4 rounded-card bg-surface p-6 shadow-xl"
       >
         <h2 id={titleId} className="text-lg font-semibold">
           {title}
