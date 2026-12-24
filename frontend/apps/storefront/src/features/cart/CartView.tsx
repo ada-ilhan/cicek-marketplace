@@ -155,7 +155,7 @@ function CartLineRow({
           ))}
         </select>
       </label>
-      <p className="w-28 text-right font-semibold">{money(line.lineTotal)}</p>
+      <p className="min-w-28 text-right font-semibold">{money(line.lineTotal)}</p>
       <Button
         variant="ghost"
         onClick={onRemove}

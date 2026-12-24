@@ -206,6 +206,24 @@ describe("CheckoutForm", () => {
     expect(screen.getByLabelText(new RegExp(t.checkout.addressLine))).toHaveAttribute("readonly");
   });
 
+  it("unlocks the details when the server answers with a validation error, which proves no order exists for the key", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValue(json(400, { status: 400, title: "x", errors: { deliveryDate: ["invalid"] } }));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CheckoutForm />);
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+    await screen.findByText(t.checkout.uncertain);
+    expect(screen.getByLabelText(new RegExp(t.checkout.addressLine))).toHaveAttribute("readonly");
+
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+    await waitFor(() =>
+      expect(screen.getByLabelText(new RegExp(t.checkout.addressLine))).not.toHaveAttribute("readonly"),
+    );
+  });
+
   it("points to the cart for stock, price and availability conflicts", async () => {
     vi.stubGlobal(
       "fetch",

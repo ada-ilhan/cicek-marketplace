@@ -1,4 +1,4 @@
-import { filtersToQuery, hasActiveFilters, parseProductFilters } from "./search-params";
+import { filtersToQuery, hasActiveFilters, outOfRangePage, parseProductFilters } from "./search-params";
 
 describe("catalogue query parameters", () => {
   it("keeps valid values", () => {
@@ -53,5 +53,22 @@ describe("hasActiveFilters", () => {
     expect(
       hasActiveFilters(parseProductFilters({ minPrice: "abc", categoryId: "nope", sort: "Bogus" })),
     ).toBe(false);
+  });
+});
+
+describe("outOfRangePage", () => {
+  it("jumps straight to the last page instead of walking back one page per redirect", () => {
+    expect(outOfRangePage(50, 3)).toBe(3);
+    expect(outOfRangePage(4, 3)).toBe(3);
+  });
+
+  it("steps back one page when the page is in range but empty, and never reaches zero", () => {
+    expect(outOfRangePage(3, 3)).toBe(2);
+    expect(outOfRangePage(2, 0)).toBe(1);
+    expect(outOfRangePage(1, 0)).toBe(1);
+  });
+
+  it("always returns a lower page than a page past the end, so a redirect cannot loop", () => {
+    for (let page = 2; page < 60; page++) expect(outOfRangePage(page, 3)).toBeLessThan(page);
   });
 });

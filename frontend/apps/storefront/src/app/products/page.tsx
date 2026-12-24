@@ -5,7 +5,12 @@ import { redirect } from "next/navigation";
 import { Pagination } from "@/components/Pagination";
 import { CatalogFilters } from "@/features/catalog/CatalogFilters";
 import { ProductGrid } from "@/features/catalog/ProductCard";
-import { filtersToQuery, hasActiveFilters, parseProductFilters } from "@/features/catalog/search-params";
+import {
+  filtersToQuery,
+  hasActiveFilters,
+  outOfRangePage,
+  parseProductFilters,
+} from "@/features/catalog/search-params";
 import { format } from "@/lib/format";
 import { getRequestI18n } from "@/lib/i18n/server";
 import { load, publicApi } from "@/lib/public-api";
@@ -45,8 +50,9 @@ export default async function ProductsPage({ searchParams }: Props) {
   // A page number past the end (stale bookmark, filters narrowed meanwhile) would show an empty grid next to a non-zero count:
   // send the customer to the last page that exists instead.
   if (products.ok && products.data.totalCount > 0 && products.data.items.length === 0 && filters.page > 1) {
-    const lastPage = Math.max(1, products.data.totalPages ?? 1);
-    redirect(`/products?${filtersToQuery(filters, { page: Math.min(filters.page - 1, lastPage) })}`);
+    redirect(
+      `/products?${filtersToQuery(filters, { page: outOfRangePage(filters.page, products.data.totalPages ?? 1) })}`,
+    );
   }
 
   const filtered = hasActiveFilters(filters);

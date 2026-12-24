@@ -45,6 +45,15 @@ export function hasActiveFilters(filters: ProductFilters): boolean {
   );
 }
 
+/**
+ * Where to send a customer whose page number is past the end: straight to the last page, or one back when the page is in
+ * range but came back empty (items removed between the count and the page read). Always strictly lower than `page`.
+ */
+export function outOfRangePage(page: number, totalPages: number): number {
+  const lastPage = Math.max(1, totalPages);
+  return page > lastPage ? lastPage : Math.max(1, page - 1);
+}
+
 export function filtersToQuery(filters: ProductFilters, overrides: Partial<ProductFilters> = {}): string {
   const merged = { ...filters, ...overrides };
   const query = new URLSearchParams();

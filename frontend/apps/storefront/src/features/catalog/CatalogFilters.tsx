@@ -64,7 +64,7 @@ export function CatalogFilters({
           </option>
         ))}
       </SelectField>
-      <label className="flex items-center gap-2 text-sm font-medium text-ink-900 lg:col-span-2">
+      <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-ink-900 lg:col-span-2">
         <input
           type="checkbox"
           name="inStock"

@@ -1,7 +1,7 @@
 "use client";
 
 import { ApiError, type OrderDetail } from "@cicek/api-client";
-import { Button, Card, ConfirmDialog, EmptyState, ErrorState, Spinner } from "@cicek/ui";
+import { Alert, Button, Card, ConfirmDialog, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage } from "@/features/cart/api";
@@ -92,6 +92,9 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
               </ConfirmDialog>
             ) : null}
           </Card>
+        ) : cancel.isError ? (
+          // The refusal reloaded the order and the cancel action went away: keep the reason visible.
+          <Alert tone="error">{errorMessage(cancel.error, t)}</Alert>
         ) : null
       }
     />

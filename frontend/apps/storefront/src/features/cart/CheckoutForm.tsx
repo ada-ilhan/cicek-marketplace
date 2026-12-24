@@ -50,7 +50,11 @@ export function CheckoutForm() {
   // One key per checkout attempt: resubmitting (double click, retry after a network error) returns the same orders.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string[]>>>({});
-  const [formError, setFormError] = useState<{ message: string; reviewCart: boolean } | null>(null);
+  const [formError, setFormError] = useState<{
+    message: string;
+    reviewCart: boolean;
+    checkOrders: boolean;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CheckoutResult | null>(null);
   const [invalidAttempts, setInvalidAttempts] = useState(0);
@@ -109,9 +113,15 @@ export function CheckoutForm() {
       ) {
         setFieldErrors(localizeFieldErrors<FieldName>(error.fieldErrors, t.common.invalidValue));
         setInvalidAttempts((n) => n + 1);
+        // A validation answer proves the server holds no order for this key (it replays before validating), so editing is safe.
+        setLocked(false);
       } else {
         setLocked(error instanceof ApiError && isUncertain(error));
-        setFormError({ message: checkoutErrorMessage(error, t), reviewCart: needsCartReview(error) });
+        setFormError({
+          message: checkoutErrorMessage(error, t),
+          reviewCart: needsCartReview(error),
+          checkOrders: error instanceof ApiError && isUncertain(error),
+        });
       }
     } finally {
       inFlight.current = false;
@@ -166,6 +176,14 @@ export function CheckoutForm() {
           <div className="sm:col-span-2">
             <Alert tone="error">
               {formError.message}
+              {formError.checkOrders ? (
+                <>
+                  {" "}
+                  <Link href="/account/orders" className="font-semibold underline">
+                    {t.checkout.viewOrders}
+                  </Link>
+                </>
+              ) : null}
               {formError.reviewCart ? (
                 <>
                   {" "}
