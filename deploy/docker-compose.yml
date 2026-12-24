@@ -3,6 +3,34 @@
 # Host port 5433 avoids clashing with a natively installed PostgreSQL on 5432.
 name: cicek
 
+# Shared by the three portal services. The image is built once (by storefront-customer) and reused: nothing portal-specific
+# is baked into it, the portal and every origin are read at startup.
+x-storefront: &storefront
+  image: ${STOREFRONT_IMAGE:-cicek-storefront:local}
+  pull_policy: never
+  depends_on:
+    api:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/login || exit 1"]
+    interval: 15s
+    timeout: 5s
+    retries: 6
+    start_period: 15s
+  restart: unless-stopped
+
+x-storefront-env: &storefront-env
+  API_BASE_URL: http://api:8080
+  # All three origins are given to every portal so each can validate and link to the others; the portal's own origin must
+  # equal its APP_ORIGIN (checked at startup). This stack is the local/CI stack (http, insecure cookies): it opts in to the
+  # development relaxations explicitly.
+  CUSTOMER_PORTAL_ORIGIN: ${CUSTOMER_PORTAL_ORIGIN:-http://localhost:3000}
+  SELLER_PORTAL_ORIGIN: ${SELLER_PORTAL_ORIGIN:-http://seller.localhost:3001}
+  ADMIN_PORTAL_ORIGIN: ${ADMIN_PORTAL_ORIGIN:-http://admin.localhost:3002}
+  CICEK_ENVIRONMENT: ${CICEK_ENVIRONMENT:-development}
+  COOKIE_SECURE: "false"
+  NEXT_PUBLIC_DEFAULT_LOCALE: az
+
 services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:18}
@@ -91,30 +119,43 @@ services:
       start_period: 15s
     restart: unless-stopped
 
-  storefront:
+  # One portal per process: the customer, florist (seller) and administrator storefronts are three services started from
+  # ONE image (built once, by the customer service). The portal is runtime configuration (PORTAL) and each portal has its
+  # own origin, so its cookies are host-only to that origin. The seller and admin services sit behind Compose profiles, so
+  # a plain `up` starts the customer portal only; add `--profile seller` and/or `--profile admin` for the others.
+  # Local origins: http://localhost:3000 (customer), http://seller.localhost:3001, http://admin.localhost:3002
+  # (*.localhost resolves to the loopback address in current browsers; scripts and CI map the names explicitly).
+  storefront-customer:
+    <<: *storefront
     build:
       context: ../frontend
       dockerfile: ../deploy/docker/storefront.Dockerfile
     environment:
-      API_BASE_URL: http://api:8080
-      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
-      # This stack is the local/CI stack (http, insecure cookies): it opts in to the development relaxations explicitly.
-      PORTAL: ${PORTAL:-all}
-      CICEK_ENVIRONMENT: ${CICEK_ENVIRONMENT:-development}
-      COOKIE_SECURE: "false"
-      NEXT_PUBLIC_DEFAULT_LOCALE: az
+      <<: *storefront-env
+      PORTAL: customer
+      APP_ORIGIN: ${CUSTOMER_PORTAL_ORIGIN:-http://localhost:3000}
     ports:
-      - "${STOREFRONT_HOST_PORT:-3000}:3000"
-    depends_on:
-      api:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/login || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 15s
-    restart: unless-stopped
+      - "${CUSTOMER_HOST_PORT:-3000}:3000"
+
+  storefront-seller:
+    <<: *storefront
+    profiles: ["seller"]
+    environment:
+      <<: *storefront-env
+      PORTAL: seller
+      APP_ORIGIN: ${SELLER_PORTAL_ORIGIN:-http://seller.localhost:3001}
+    ports:
+      - "${SELLER_HOST_PORT:-3001}:3000"
+
+  storefront-admin:
+    <<: *storefront
+    profiles: ["admin"]
+    environment:
+      <<: *storefront-env
+      PORTAL: admin
+      APP_ORIGIN: ${ADMIN_PORTAL_ORIGIN:-http://admin.localhost:3002}
+    ports:
+      - "${ADMIN_HOST_PORT:-3002}:3000"
 
 volumes:
   postgres-data:

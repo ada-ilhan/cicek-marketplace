@@ -1,20 +1,26 @@
-# Test-only addition used by deploy/scripts/e2e-stack.sh, never by a deployment: a second storefront process from the
-# same build, so the suite can send the requests of one browser to two processes and show that session handling does not
-# depend on anything held in one process.
+# Test-only addition used by deploy/scripts/e2e-stack.sh, never by a deployment: a second CUSTOMER storefront process from
+# the same image, so the suite can send the requests of one browser to two processes and show that session handling does
+# not depend on anything held in one process. It keeps the canonical customer origin (APP_ORIGIN and the origin the browser
+# sends stay the first customer instance's), only the published port differs; the suite re-routes requests to it without
+# changing the Origin header. Different ports alone would not isolate cookies, which is why this is a routing test and not
+# a separate origin.
 services:
-  storefront-b:
-    build:
-      context: ../frontend
-      dockerfile: ../deploy/docker/storefront.Dockerfile
+  storefront-customer-b:
+    image: ${STOREFRONT_IMAGE:-cicek-storefront:local}
+    pull_policy: never
     environment:
+      # (YAML anchors do not cross files, so the shared settings are repeated here.)
       API_BASE_URL: http://api:8080
-      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
-      PORTAL: ${PORTAL:-all}
+      CUSTOMER_PORTAL_ORIGIN: ${CUSTOMER_PORTAL_ORIGIN:-http://localhost:3000}
+      SELLER_PORTAL_ORIGIN: ${SELLER_PORTAL_ORIGIN:-http://seller.localhost:3001}
+      ADMIN_PORTAL_ORIGIN: ${ADMIN_PORTAL_ORIGIN:-http://admin.localhost:3002}
       CICEK_ENVIRONMENT: ${CICEK_ENVIRONMENT:-development}
       COOKIE_SECURE: "false"
       NEXT_PUBLIC_DEFAULT_LOCALE: az
+      PORTAL: customer
+      APP_ORIGIN: ${CUSTOMER_PORTAL_ORIGIN:-http://localhost:3000}
     ports:
-      - "${SECOND_STOREFRONT_HOST_PORT:-3101}:3000"
+      - "${CUSTOMER_B_HOST_PORT:-3103}:3000"
     depends_on:
       api:
         condition: service_healthy

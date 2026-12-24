@@ -4,6 +4,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { EXTERNAL_STACK } from "./portals";
 
 // Configuration validation in the real, built server (`next start`). Verified for Next 16.4.6: production does not run
 // instrumentation.ts when the process starts but when it prepares to handle its FIRST REQUEST, and a failure is
@@ -11,7 +12,7 @@ import { expect, test } from "@playwright/test";
 // can never become ready (a readiness probe or health check fails). A process exit at boot needs a container
 // entrypoint, which belongs to the container milestone (M5). A valid control run proves the harness can tell them apart.
 // These tests need the local production build, so they are not registered when the suite targets an external stack
-// (E2E_BASE_URL, as in the Compose job, which has no local build). That is suite separation, not a skip: against the
+// (E2E_EXTERNAL_STACK, as in the Compose job, which has no local build). That is suite separation, not a skip: against the
 // local build they always run, and without a build they FAIL (the server cannot start) instead of being skipped.
 const CONFIGURATION_VARIABLES = [
   "PORTAL",
@@ -134,9 +135,15 @@ const invalidConfigurations: { name: string; configuration: Record<string, strin
     expected: "PORTAL (required",
   },
   {
-    name: "PORTAL=all runs in production",
+    // The combined portal was removed: it is an unknown value in every environment, development included.
+    name: "PORTAL=all is requested in development",
+    configuration: { PORTAL: "all", CICEK_ENVIRONMENT: "development", APP_ORIGIN: "http://localhost:3000" },
+    expected: "PORTAL (required",
+  },
+  {
+    name: "PORTAL=all is requested in production",
     configuration: { PORTAL: "all", APP_ORIGIN: "https://cicek.example" },
-    expected: "PORTAL=all is permitted only",
+    expected: "PORTAL (required",
   },
   {
     name: "production uses an http origin",
@@ -155,7 +162,7 @@ const invalidConfigurations: { name: string; configuration: Record<string, strin
   },
 ];
 
-if (!process.env.E2E_BASE_URL) {
+if (!EXTERNAL_STACK) {
   for (const scenario of invalidConfigurations) {
     test(`the server never serves the application when ${scenario.name}`, async () => {
       test.setTimeout(120_000);
