@@ -59,6 +59,11 @@ export const marketAz: MarketMessages = {
     resultCount: "{count} məhsul",
     noResultsTitle: "Məhsul tapılmadı",
     noResultsDescription: "Axtarış meyarlarını dəyişib yenidən cəhd edin.",
+    clearFilters: "Filtrləri təmizlə",
+    filteredEmptyDescription:
+      "Seçilmiş filtrlərə uyğun məhsul yoxdur. Filtrləri təmizləyib yenidən cəhd edin.",
+    tryAgain: "Yenidən cəhd et",
+    maxPerOrder: "Sifarişdə ən çox {count} ədəd",
     inStock: "Stokda var",
     outOfStock: "Bitib",
     byShop: "Satıcı: {shop}",
@@ -113,6 +118,9 @@ export const marketAz: MarketMessages = {
     browse: "Məhsullara baxın",
     quantity: "Say",
     remove: "Sil",
+    quantityFor: "Say: {name}",
+    removeFor: "Sil: {name}",
+    updated: "Səbət yeniləndi. Ümumi məbləğ: {total}",
     unitPrice: "Vahid qiyməti",
     lineTotal: "Məbləğ",
     subtotal: "Ara cəm",
@@ -145,6 +153,12 @@ export const marketAz: MarketMessages = {
     paymentNotice: 'Onlayn ödəniş hələ aktiv deyil: sifarişiniz "Ödəniş gözlənilir" statusu ilə yaradılır.',
     successTitle: "Sifarişiniz qəbul edildi",
     successDescription: "{count} sifariş yaradıldı. Ödəniş təsdiqlənəndən sonra çiçəkçi hazırlığa başlayır.",
+    errorSummary: "Formda düzəldilməli sahələr var",
+    uncertain:
+      "Nəticəni təsdiqləmək mümkün olmadı: sifarişiniz yaradılmış ola bilər. Yenidən göndərməzdən əvvəl sifarişlərinizi yoxlayın; eyni formanı yenidən göndərmək təhlükəsizdir və ikinci sifariş yaratmaz. Eyni sorğunun göndərilməsi üçün məlumatlar kilidlənib.",
+    successPaymentNote: 'Ödəniş hələ alınmayıb: sifarişlər "Ödəniş gözlənilir" vəziyyətindədir.',
+    viewOrders: "Sifarişlərim",
+    reviewCart: "Səbətə bax",
     errors: {
       required: "Bu sahə mütləqdir.",
       invalidPhone: "Düzgün telefon nömrəsi daxil edin.",
@@ -154,6 +168,8 @@ export const marketAz: MarketMessages = {
       insufficientStock: "Bir məhsulun stoku bitdi. Səbəti yoxlayın.",
       priceChanged: "Bir məhsulun qiyməti siz əməliyyat edərkən dəyişdi. Səbəti yoxlayıb yenidən cəhd edin.",
       cartEmpty: "Səbətiniz boşdur.",
+      cartChanged:
+        "Sifariş verilərkən səbətiniz dəyişdi (başqa tabda və ya cihazda sifariş verilmiş ola bilər). Sifarişlərinizi və səbəti yoxlayın.",
       invalidDeliveryDate: "Seçilmiş çatdırılma tarixi etibarlı deyil.",
     },
   },
@@ -184,6 +200,8 @@ export const marketAz: MarketMessages = {
     cancel: "Sifarişi ləğv et",
     cancelReason: "Ləğv səbəbi",
     cancelConfirm: "Ləğv et",
+    cancelDialogTitle: "Sifarişi ləğv et",
+    cancelDialogBody: "Bu əməliyyat geri qaytarıla bilməz. Ləğv səbəbini yazın.",
     statusFilter: "Statusa görə",
     statuses: {
       PendingPayment: "Ödəniş gözlənilir",

@@ -1,9 +1,16 @@
 import type { Metadata } from "next";
-import { EmptyState, ErrorState } from "@cicek/ui";
+import { buttonClasses, EmptyState, ErrorState } from "@cicek/ui";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Pagination } from "@/components/Pagination";
 import { CatalogFilters } from "@/features/catalog/CatalogFilters";
 import { ProductGrid } from "@/features/catalog/ProductCard";
-import { filtersToQuery, parseProductFilters } from "@/features/catalog/search-params";
+import {
+  filtersToQuery,
+  hasActiveFilters,
+  outOfRangePage,
+  parseProductFilters,
+} from "@/features/catalog/search-params";
 import { format } from "@/lib/format";
 import { getRequestI18n } from "@/lib/i18n/server";
 import { load, publicApi } from "@/lib/public-api";
@@ -40,6 +47,15 @@ export default async function ProductsPage({ searchParams }: Props) {
     ),
   ]);
 
+  // A page number past the end (stale bookmark, filters narrowed meanwhile) would show an empty grid next to a non-zero count:
+  // send the customer to the last page that exists instead.
+  if (products.ok && products.data.totalCount > 0 && products.data.items.length === 0 && filters.page > 1) {
+    redirect(
+      `/products?${filtersToQuery(filters, { page: outOfRangePage(filters.page, products.data.totalPages ?? 1) })}`,
+    );
+  }
+
+  const filtered = hasActiveFilters(filters);
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-bold">{t.catalog.title}</h1>
@@ -53,9 +69,24 @@ export default async function ProductsPage({ searchParams }: Props) {
           title={t.common.loadError}
           reference={products.traceId}
           referenceLabel={t.common.reference}
+          action={
+            <Link href={`/products?${filtersToQuery(filters)}`} className={buttonClasses("secondary")}>
+              {t.catalog.tryAgain}
+            </Link>
+          }
         />
       ) : products.data.totalCount === 0 ? (
-        <EmptyState title={t.catalog.noResultsTitle} description={t.catalog.noResultsDescription} />
+        <EmptyState
+          title={t.catalog.noResultsTitle}
+          description={filtered ? t.catalog.filteredEmptyDescription : t.catalog.noResultsDescription}
+          action={
+            filtered ? (
+              <Link href="/products" className={buttonClasses("secondary")}>
+                {t.catalog.clearFilters}
+              </Link>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           <p className="text-sm text-ink-600" aria-live="polite">

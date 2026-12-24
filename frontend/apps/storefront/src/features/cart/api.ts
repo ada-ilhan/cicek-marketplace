@@ -48,6 +48,8 @@ export function errorMessage(error: unknown, t: Messages["market"]): string {
       return t.checkout.errors.priceChanged;
     case "checkout.items_unavailable":
       return t.checkout.errors.itemsUnavailable;
+    case "checkout.cart_changed":
+      return t.checkout.errors.cartChanged;
     case "checkout.cart_empty":
       return t.checkout.errors.cartEmpty;
     case "checkout.invalid_delivery_date":

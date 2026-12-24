@@ -213,6 +213,46 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
     }
 
     [Fact]
+    public async Task Two_checkouts_of_one_cart_under_different_keys_create_one_order_and_the_second_is_told_the_cart_changed()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 1, stock: 10, customers: 1);
+        var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, productId);
+        await using var a = await NewBuyerAsync(services, clock);
+        await using var b = await NewBuyerAsync(services, clock);
+
+        // Two tabs, two keys, one cart: both stop right before their first reservation, each having priced the same cart.
+        var (aAtGate, releaseA) = PauseBeforeReserve(a.Stock);
+        var (bAtGate, releaseB) = PauseBeforeReserve(b.Stock);
+        var aTask = a.CheckoutAsync(customerId, Guid.NewGuid().ToString());
+        var bTask = b.CheckoutAsync(customerId, Guid.NewGuid().ToString());
+        try
+        {
+            await Task.WhenAll(aAtGate, bAtGate).WaitAsync(Bound, Ct);
+
+            releaseA.SetResult();
+            var aResult = await aTask.WaitAsync(Bound, Ct); // A places the order, deletes the cart rows and commits
+            releaseB.SetResult();
+            var bResult = await bTask.WaitAsync(Bound, Ct); // B reserves, then finds the rows it priced already consumed
+
+            Assert.True(aResult.IsSuccess, aResult.Error?.Code);
+            Assert.Equal("checkout.cart_changed", bResult.Error?.Code);
+            Assert.Equal(StockReservation.Reserved, Assert.Single(b.Stock.Reservations).Result); // B really got as far as reserving
+            Assert.Equal(9, await StockOfAsync(services, productId)); // and its reservation was rolled back
+            Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+        }
+        finally
+        {
+            releaseA.TrySetResult();
+            releaseB.TrySetResult();
+            await DrainAsync(aTask, bTask);
+        }
+    }
+
+    [Fact]
     public async Task A_same_key_checkout_waits_for_the_product_lock_of_the_first_and_replays_it_after_it_commits()
     {
         database.SkipIfUnavailable();

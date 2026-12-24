@@ -1,0 +1,117 @@
+import { expect, test, type Browser, type Page, type Route } from "@playwright/test";
+import { newPortalContext, sessionCookieNames } from "./portals";
+
+// Full stack: browser -> BFF -> ASP.NET Core API -> PostgreSQL, synthetic accounts only.
+// Customer A's session ends while A's data is cached in the tab, and customer B signs in in the same tab. B must never see
+// anything of A, not even for a moment, and a response that was still on its way for A must not reach B.
+test.skip(!process.env.E2E_FULL_STACK, "Requires the API and PostgreSQL (set E2E_FULL_STACK=1).");
+
+const PASSWORD = "correct-horse-battery";
+let accounts = 0;
+const newEmail = (who: string) => `isolation.${who}.${Date.now().toString(36)}.${accounts++}@example.com`;
+
+async function register(page: Page, email: string) {
+  await page.goto("/register");
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/^Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByText(email)).toBeVisible();
+}
+
+/** An account that exists before the scenario starts (own browser context, own cookie jar). */
+async function existingAccount(browser: Browser, who: string): Promise<string> {
+  const email = newEmail(who);
+  const context = await newPortalContext(browser, "customer");
+  await register(await context.newPage(), email);
+  await context.close();
+  return email;
+}
+
+async function signIn(page: Page, email: string) {
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/^Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByText(email)).toBeVisible();
+}
+
+const ordersList = "**/api/bff/v1/me/orders?*";
+const refused = {
+  status: 401,
+  contentType: "application/json",
+  body: JSON.stringify({ status: 401, title: "Unauthorized" }),
+};
+
+test("a session that ends in a tab never shows its data to the next customer who signs in there", async ({
+  browser,
+}) => {
+  const emailB = await existingAccount(browser, "b");
+  const emailA = newEmail("a");
+  const context = await newPortalContext(browser, "customer");
+  const page = await context.newPage();
+
+  // From the moment A's session is over, record whether A's address is ever present in any document of this tab (the
+  // marker survives the full page loads in sessionStorage; it is test-only and holds no credentials).
+  await page.addInitScript(() => {
+    const check = () => {
+      const watched = window.sessionStorage.getItem("watch");
+      if (watched && document.body?.innerText.includes(watched)) window.sessionStorage.setItem("leak", "1");
+    };
+    new MutationObserver(check).observe(document, { childList: true, subtree: true, characterData: true });
+    window.addEventListener("DOMContentLoaded", check);
+  });
+
+  await register(page, emailA);
+
+  // A opens the order list (client-side navigation, so A's cache lives in this tab).
+  await page.getByRole("link", { name: "My orders", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/account\/orders$/);
+  await expect(page.getByText("No orders yet")).toBeVisible();
+
+  // Every further list request of A stays on its way until the test decides.
+  const held: Route[] = [];
+  await page.route(ordersList, (route) => void held.push(route));
+  await page.getByLabel("Filter by status").selectOption({ label: "Paid" });
+  await expect.poll(() => held.length).toBe(1);
+
+  // A's session ends (both cookies gone); the pending request is answered "not signed in".
+  for (const name of sessionCookieNames("customer")) await context.clearCookies({ name });
+  await page.evaluate((watched) => window.sessionStorage.setItem("watch", watched), emailA);
+  await held[0]!.fulfill(refused);
+  await page.unroute(ordersList); // later list requests (B's) go through
+
+  // The tab drops A: opening the account page does not show A's cached account on a dead session, it leads to sign-in.
+  await page
+    .getByRole("link", { name: /^(my )?account$/i })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText(emailA)).toHaveCount(0);
+
+  // B signs in in the same tab (the sign-in ends in a full page load).
+  await signIn(page, emailB);
+
+  await page.getByRole("link", { name: "My orders", exact: true }).first().click();
+  await expect(page.getByText("No orders yet")).toBeVisible();
+  await expect(page.getByText(emailA)).toHaveCount(0);
+  expect(await page.evaluate(() => window.sessionStorage.getItem("leak"))).toBeNull();
+  await context.close();
+});
+
+test("signing out and signing in as someone else in the same tab shows only the new account", async ({
+  browser,
+}) => {
+  const other = await existingAccount(browser, "d");
+  const first = newEmail("c");
+  const context = await newPortalContext(browser, "customer");
+  const page = await context.newPage();
+  await register(page, first);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByText(first)).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
+  await signIn(page, other);
+  await expect(page.getByText(first)).toHaveCount(0);
+  await context.close();
+});

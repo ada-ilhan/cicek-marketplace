@@ -1,9 +1,9 @@
 "use client";
 
 import { ApiError, type OrderDetail } from "@cicek/api-client";
-import { Alert, Button, Card, EmptyState, ErrorState, Spinner, TextField } from "@cicek/ui";
+import { Alert, Button, Card, ConfirmDialog, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -28,13 +28,17 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
   const path = `/api/bff/v1/me/orders/${encodeURIComponent(orderNumber)}`;
   const queryKey = ["orders", "detail", orderNumber];
   const order = useQuery({ queryKey, queryFn: () => bffFetch<OrderDetail>(path) });
-  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const cancel = useMutation({
-    mutationFn: () => bffFetch<OrderDetail>(`${path}/cancel`, { method: "POST", body: { reason } }),
+    mutationFn: (reason: string) =>
+      bffFetch<OrderDetail>(`${path}/cancel`, { method: "POST", body: { reason } }),
     onSuccess: async (updated) => {
+      setConfirming(false);
       queryClient.setQueryData(queryKey, updated);
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
+    // The server may have moved the order on (e.g. the florist accepted it): reload so the offered actions are the current ones.
+    onError: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
   if (order.isPending) {
@@ -58,10 +62,6 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
   }
 
   const canCancel = order.data.availableActions.includes("cancel");
-  const onCancel = (event: FormEvent) => {
-    event.preventDefault();
-    if (reason.trim()) cancel.mutate();
-  };
 
   return (
     <OrderDetailPanel
@@ -69,26 +69,32 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
       actions={
         canCancel ? (
           <Card>
-            <form onSubmit={onCancel} className="flex flex-wrap items-end gap-3">
-              <div className="min-w-64 flex-1">
-                <TextField
-                  label={t.orders.cancelReason}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  maxLength={500}
-                  required
-                />
-              </div>
-              <Button type="submit" variant="secondary" loading={cancel.isPending} disabled={!reason.trim()}>
-                {t.orders.cancelConfirm}
-              </Button>
-            </form>
-            {cancel.isError ? (
-              <div className="mt-3">
-                <Alert tone="error">{errorMessage(cancel.error, t)}</Alert>
-              </div>
+            <Button variant="secondary" onClick={() => setConfirming(true)}>
+              {t.orders.cancel}
+            </Button>
+            {confirming ? (
+              <ConfirmDialog
+                open
+                title={t.orders.cancelDialogTitle}
+                confirmLabel={t.orders.cancelConfirm}
+                cancelLabel={t.common.cancel}
+                confirmVariant="secondary"
+                busy={cancel.isPending}
+                error={cancel.isError ? errorMessage(cancel.error, t) : null}
+                reason={{ label: t.orders.cancelReason, requiredMessage: t.checkout.errors.required }}
+                onConfirm={(reason) => cancel.mutate(reason.trim())}
+                onCancel={() => {
+                  setConfirming(false);
+                  cancel.reset();
+                }}
+              >
+                {t.orders.cancelDialogBody}
+              </ConfirmDialog>
             ) : null}
           </Card>
+        ) : cancel.isError ? (
+          // The refusal reloaded the order and the cancel action went away: keep the reason visible.
+          <Alert tone="error">{errorMessage(cancel.error, t)}</Alert>
         ) : null
       }
     />

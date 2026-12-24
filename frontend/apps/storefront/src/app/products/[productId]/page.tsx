@@ -72,7 +72,14 @@ export default async function ProductPage({ params }: Props) {
           {p.inStock ? t.catalog.inStock : t.catalog.outOfStock}
         </p>
         {p.description ? <p className="whitespace-pre-line text-ink-900">{p.description}</p> : null}
-        {p.inStock ? <AddToCart productId={p.id} maxQuantity={p.maxOrderQuantity} /> : null}
+        {p.inStock ? (
+          <>
+            <p className="text-sm text-ink-600">
+              {format(t.catalog.maxPerOrder, { count: p.maxOrderQuantity })}
+            </p>
+            <AddToCart productId={p.id} maxQuantity={p.maxOrderQuantity} />
+          </>
+        ) : null}
       </div>
     </article>
   );
