@@ -79,6 +79,7 @@ test("a session that ends in a tab never shows its data to the next customer who
   for (const name of sessionCookieNames("customer")) await context.clearCookies({ name });
   await page.evaluate((watched) => window.sessionStorage.setItem("watch", watched), emailA);
   await held[0]!.fulfill(refused);
+  await page.unroute(ordersList); // later list requests (B's) go through
 
   // The tab drops A: opening the account page does not show A's cached account on a dead session, it leads to sign-in.
   await page
