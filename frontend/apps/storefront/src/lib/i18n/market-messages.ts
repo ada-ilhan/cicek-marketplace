@@ -156,7 +156,7 @@ export const marketTr = {
     successDescription: "{count} sipariş oluşturuldu. Ödeme onaylandığında çiçekçi hazırlamaya başlar.",
     errorSummary: "Formda düzeltilmesi gereken alanlar var",
     uncertain:
-      "Sonuç doğrulanamadı: siparişiniz oluşturulmuş olabilir. Tekrar göndermeden önce siparişlerinizi kontrol edin; aynı formu tekrar göndermek güvenlidir, ikinci bir sipariş oluşturmaz.",
+      "Sonuç doğrulanamadı: siparişiniz oluşturulmuş olabilir. Tekrar göndermeden önce siparişlerinizi kontrol edin; aynı formu tekrar göndermek güvenlidir, ikinci bir sipariş oluşturmaz. Aynı isteğin gönderilmesi için bilgiler kilitlendi.",
     successPaymentNote: 'Ödeme henüz alınmadı: siparişler "Ödeme bekleniyor" durumundadır.',
     viewOrders: "Siparişlerim",
     reviewCart: "Sepeti kontrol et",
@@ -457,7 +457,7 @@ export const marketEn: MarketMessages = {
     successDescription: "{count} order(s) created. The florist starts once payment is confirmed.",
     errorSummary: "Some fields need your attention",
     uncertain:
-      "The result could not be confirmed: your order may have been created. Check your orders before submitting again; resubmitting this same form is safe and will not create a second order.",
+      "The result could not be confirmed: your order may have been created. Check your orders before submitting again; resubmitting this same form is safe and will not create a second order. The details are locked so that exactly the same request is sent again.",
     successPaymentNote: 'Payment has not been collected yet: the orders are "Awaiting payment".',
     viewOrders: "My orders",
     reviewCart: "Review the cart",

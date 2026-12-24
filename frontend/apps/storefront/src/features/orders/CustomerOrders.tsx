@@ -37,6 +37,8 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
       queryClient.setQueryData(queryKey, updated);
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
+    // The server may have moved the order on (e.g. the florist accepted it): reload so the offered actions are the current ones.
+    onError: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
   if (order.isPending) {

@@ -99,10 +99,15 @@ describe("CartView", () => {
     expect(screen.getByRole("button", { name: `${t.cart.remove} Roses` })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: `${t.cart.remove} Orchid` })).toBeInTheDocument();
 
+    expect(screen.queryByText(/Cart updated/)).not.toBeInTheDocument();
     await userEvent.selectOptions(quantity, "3");
     const status = await screen.findByText(/Cart updated/);
     expect(status).toHaveAttribute("role", "status");
     expect(status).toHaveTextContent(/330\.00/);
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/bff/v1/cart/items/p1");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(String(init.body))).toEqual({ quantity: 3 });
   });
 
   it("renders the empty state", async () => {
@@ -194,8 +199,11 @@ describe("CheckoutForm", () => {
 
     expect(await screen.findByText(t.checkout.uncertain)).toBeInTheDocument();
     expect(screen.queryByText(t.checkout.errors.itemsUnavailable)).not.toBeInTheDocument();
-    // The form stays usable: resending with the same Idempotency-Key is safe.
+    // The form stays submittable, but the details are locked: the server replays the original order for the same
+    // Idempotency-Key, so an edited resend would report success for details that were never used.
     expect(screen.getByRole("button", { name: t.checkout.submit })).toBeEnabled();
+    expect(screen.getByLabelText(new RegExp(t.checkout.recipientName))).toHaveAttribute("readonly");
+    expect(screen.getByLabelText(new RegExp(t.checkout.addressLine))).toHaveAttribute("readonly");
   });
 
   it("points to the cart for stock, price and availability conflicts", async () => {

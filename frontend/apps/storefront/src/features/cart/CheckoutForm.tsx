@@ -54,6 +54,10 @@ export function CheckoutForm() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CheckoutResult | null>(null);
   const [invalidAttempts, setInvalidAttempts] = useState(0);
+  // After an uncertain outcome the server may already hold the order for this key, and it replays the ORIGINAL order for the
+  // same key whatever the new body says. Editing would then silently show a success for details that were not used, so the
+  // fields are locked: only the unchanged request can be resent.
+  const [locked, setLocked] = useState(false);
   // Synchronous guard: two submit events in the same tick would both see `submitting === false`. Held until the request settles.
   const inFlight = useRef(false);
   const successHeading = useRef<HTMLDivElement>(null);
@@ -106,6 +110,7 @@ export function CheckoutForm() {
         setFieldErrors(localizeFieldErrors<FieldName>(error.fieldErrors, t.common.invalidValue));
         setInvalidAttempts((n) => n + 1);
       } else {
+        setLocked(error instanceof ApiError && isUncertain(error));
         setFormError({ message: checkoutErrorMessage(error, t), reviewCart: needsCartReview(error) });
       }
     } finally {
@@ -147,7 +152,7 @@ export function CheckoutForm() {
     const message = fieldErrors[name]?.[0];
     return message ? [{ field: name, message }] : [];
   });
-  const field = (name: FieldName) => ({ name, errors: fieldErrors[name] });
+  const field = (name: FieldName) => ({ name, errors: fieldErrors[name], readOnly: locked });
   return (
     <Card>
       <form onSubmit={onSubmit} noValidate aria-busy={submitting} className="grid gap-5 sm:grid-cols-2">

@@ -29,7 +29,7 @@ export function parseProductFilters(params: RawParams): ProductFilters {
     maxPrice: price.test(first(params.maxPrice)) ? first(params.maxPrice) : "",
     inStock: first(params.inStock) === "true",
     sort: productSorts.includes(sort) ? sort : "Newest",
-    page: Number.isFinite(page) && page > 0 ? page : 1,
+    page: Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 1,
   };
 }
 

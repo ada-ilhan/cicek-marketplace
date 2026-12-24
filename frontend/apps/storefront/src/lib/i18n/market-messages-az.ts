@@ -155,7 +155,7 @@ export const marketAz: MarketMessages = {
     successDescription: "{count} sifariş yaradıldı. Ödəniş təsdiqlənəndən sonra çiçəkçi hazırlığa başlayır.",
     errorSummary: "Formda düzəldilməli sahələr var",
     uncertain:
-      "Nəticəni təsdiqləmək mümkün olmadı: sifarişiniz yaradılmış ola bilər. Yenidən göndərməzdən əvvəl sifarişlərinizi yoxlayın; eyni formanı yenidən göndərmək təhlükəsizdir və ikinci sifariş yaratmaz.",
+      "Nəticəni təsdiqləmək mümkün olmadı: sifarişiniz yaradılmış ola bilər. Yenidən göndərməzdən əvvəl sifarişlərinizi yoxlayın; eyni formanı yenidən göndərmək təhlükəsizdir və ikinci sifariş yaratmaz. Eyni sorğunun göndərilməsi üçün məlumatlar kilidlənib.",
     successPaymentNote: 'Ödəniş hələ alınmayıb: sifarişlər "Ödəniş gözlənilir" vəziyyətindədir.',
     viewOrders: "Sifarişlərim",
     reviewCart: "Səbətə bax",
