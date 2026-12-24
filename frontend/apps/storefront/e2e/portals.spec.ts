@@ -144,6 +144,25 @@ test("the administrator account is refused at the customer and florist portals, 
   await admin.context().close();
 });
 
+test("private pages redirect anonymous visitors to sign in on the portal that owns them", async ({
+  browser,
+}) => {
+  for (const [portal, paths] of [
+    ["customer", ["/account", "/cart"]],
+    ["seller", ["/seller"]],
+    ["admin", ["/admin", "/admin/users"]],
+  ] as const) {
+    const page = await newPortalPage(browser, portal);
+    for (const path of paths) {
+      await page.goto(path);
+      await expect(page, `${portal} ${path}`).toHaveURL(
+        new RegExp(`/login\\?next=${encodeURIComponent(path)}$`),
+      );
+    }
+    await page.context().close();
+  }
+});
+
 test("an ordinary account is refused at the administrator portal", async ({ browser }) => {
   const customer = await newPortalPage(browser, "customer");
   const email = uniqueEmail("ordinary");

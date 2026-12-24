@@ -4,8 +4,9 @@ import { ApiError } from "@cicek/api-client";
 import { Alert, Button, TextField } from "@cicek/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { hardNavigate } from "@/lib/hard-navigation";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { Messages } from "@/lib/i18n/messages";
 import { safeRedirectPath } from "@/lib/security";
@@ -45,7 +46,6 @@ export function AuthForm({
 }) {
   const { messages } = useI18n();
   const t = messages.auth;
-  const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -75,8 +75,7 @@ export function AuthForm({
       const { user } =
         mode === "login" ? await authApi.login(parsed.data) : await authApi.register(parsed.data);
       queryClient.setQueryData(currentUserKey, user);
-      router.replace(safeRedirectPath(searchParams.get("next"), homePath));
-      router.refresh();
+      hardNavigate(safeRedirectPath(searchParams.get("next"), homePath));
     } catch (error) {
       if (
         error instanceof ApiError &&

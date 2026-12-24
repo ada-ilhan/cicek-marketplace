@@ -8,8 +8,9 @@ import { registerSchema } from "./schemas";
 
 const replace = vi.fn();
 const navigation = vi.hoisted(() => ({ search: "next=/account" }));
+// After signing in the page is left with a full navigation (see lib/hard-navigation.ts); `replace` records its target.
+vi.mock("@/lib/hard-navigation", () => ({ hardNavigate: (path: string) => replace(path) }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 

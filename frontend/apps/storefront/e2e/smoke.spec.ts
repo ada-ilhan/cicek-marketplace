@@ -569,7 +569,8 @@ if (!EXTERNAL_STACK) {
           const names = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
           if (admitted) {
             expect(response.status, label).toBe(200);
-            // This portal's pair plus the four dead pre-portal names, and no cookie of any other portal.
+            // This portal's pair plus the eight dead names (pre-portal and the removed combined portal, both
+            // cookie modes), and no cookie of any other portal.
             expect([...names].sort(), label).toEqual(
               [
                 `cicek_${portal}_at`,
@@ -578,8 +579,14 @@ if (!EXTERNAL_STACK) {
                 "cicek_rt",
                 "__Host-cicek_at",
                 "__Host-cicek_rt",
+                "cicek_all_at",
+                "cicek_all_rt",
+                "__Host-cicek_all_at",
+                "__Host-cicek_all_rt",
               ].sort(),
             );
+            // The portal comes from this deployment's configuration, never from the browser's request body.
+            expect(JSON.parse(api.calls[0]!.body), label).toMatchObject({ portal });
             expect(api.requests, label).toEqual(["POST /api/v1/auth/login"]);
           } else {
             expect(response.status, label).toBe(401);
@@ -630,7 +637,14 @@ if (!EXTERNAL_STACK) {
       expect(response.status).toBe(204);
       const names = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
       expect(names).toEqual(
-        expect.arrayContaining(["cicek_seller_at", "cicek_seller_rt", "cicek_rt", "cicek_at"]),
+        expect.arrayContaining([
+          "cicek_seller_at",
+          "cicek_seller_rt",
+          "cicek_rt",
+          "cicek_at",
+          "cicek_all_at",
+          "cicek_all_rt",
+        ]),
       );
       expect(names).not.toContain("cicek_admin_rt");
       expect(names).not.toContain("cicek_admin_at");
@@ -699,9 +713,14 @@ test("home page renders the shell and navigates to sign in", async ({ page }) =>
 });
 
 test("private pages redirect anonymous visitors to sign in", async ({ page }) => {
-  for (const path of ["/account", "/cart", "/seller", "/admin"]) {
+  for (const path of ["/account", "/cart"]) {
     await page.goto(path);
     await expect(page).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(path)}$`));
+  }
+  // The customer portal does not serve the florist or administrator pages at all: a plain 404, not a sign-in redirect
+  // (the sign-in redirect of those pages is checked on their own portals in portals.spec.ts).
+  for (const path of ["/seller", "/admin"]) {
+    expect((await page.goto(path))?.status(), path).toBe(404);
   }
 });
 
