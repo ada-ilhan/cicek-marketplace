@@ -93,7 +93,7 @@ public sealed class PlaceCheckoutHandler(
             {
                 return await PlaceAsync(customerId, key, request, lines, quote, shopNames, ct);
             }
-            catch (DbUpdateConcurrencyException)
+            catch (ConcurrencyConflictException)
             {
                 // The cart rows this checkout priced were already consumed (deleting them affected no row): either the same key
                 // was just placed by a concurrent request, or the same cart was checked out under another key.
@@ -181,7 +181,7 @@ public sealed class PlaceCheckoutHandler(
             .ToList();
         db.Orders.AddRange(orders);
 
-        cart.Clear(now); // deletes the priced rows; affecting none of them raises DbUpdateConcurrencyException (see HandleAsync)
+        cart.Clear(now); // deletes the priced rows; affecting none of them raises ConcurrencyConflictException (see HandleAsync)
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
