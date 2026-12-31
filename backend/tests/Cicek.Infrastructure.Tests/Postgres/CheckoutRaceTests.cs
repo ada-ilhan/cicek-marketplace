@@ -581,6 +581,14 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
     private static async Task<string> LockTimeoutSettingAsync(AppDbContext db) =>
         (await db.Database.SqlQueryRaw<string>("SELECT current_setting('lock_timeout') AS \"Value\"").ToListAsync(Ct)).Single();
 
+    private static IEnumerable<Exception> InnerChain(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            yield return current;
+        }
+    }
+
     private static DatabaseFailureKind? Classify(ServiceProvider services, Exception exception)
     {
         using var scope = services.CreateScope();
@@ -826,9 +834,12 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         await using var _ = holder;
         await using var a = await NewBuyerAsync(services, clock, TimeSpan.FromMilliseconds(300)); // the same lock_timeout bounds the product waits
 
-        var failure = await Assert.ThrowsAsync<PostgresException>(() => a.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct));
+        // EF wraps a lock timeout raised by a set-based update in its "transient failure" InvalidOperationException; the
+        // classifier (used by the exception handler for the 503 "busy" answer) looks through the whole chain.
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => a.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct));
 
-        Assert.Equal("55P03", failure.SqlState);
+        var postgres = Assert.Single(InnerChain(failure).OfType<PostgresException>());
+        Assert.Equal("55P03", postgres.SqlState);
         Assert.Equal(DatabaseFailureKind.TransientContention, Classify(services, failure));
         Assert.Equal([(first, StockReservation.Reserved)], a.Stock.Reservations); // the first line was reserved, the second timed out
         Assert.Equal(10, await StockOfAsync(services, first)); // and the first reservation was rolled back with the transaction
