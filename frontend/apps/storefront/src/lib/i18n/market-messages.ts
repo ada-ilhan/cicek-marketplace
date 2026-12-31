@@ -235,6 +235,8 @@ export const marketTr = {
     suspendedHint: "Askıya alındı; yalnızca görüntülenebilir.",
     yourRole: "Rolünüz: {role}",
     roles: { Owner: "Sahip", Staff: "Çalışan" },
+    restrictedNotApproved:
+      "Bu çiçekçi henüz onaylanmadı. Bilgileri yalnızca çiçekçi sahibi düzenleyebilir; onaydan sonra ürün ve sipariş işlemleri açılır.",
     restrictedPending:
       "Onay bekleyen çiçekçide ürün ve sipariş işlemleri onaydan sonra açılır. Bu sürede bilgileri ve görseli düzenleyebilirsiniz.",
     restrictedRejected:
@@ -264,7 +266,8 @@ export const marketTr = {
       Suspended: "Askıya alındı",
       Rejected: "Reddedildi",
     },
-    pendingNotice: "Çiçekçiniz onay bekliyor. Bu sürede ürün ekleyebilirsiniz; onaydan sonra satışa açılır.",
+    pendingNotice:
+      "Çiçekçiniz onay bekliyor. Onaydan sonra ürün ekleyip satışa başlayabilirsiniz; bu sürede bilgileri ve görseli düzenleyebilirsiniz.",
     suspendedNotice: "Çiçekçiniz askıya alındı: {reason}",
     rejectedNotice: "Başvurunuz reddedildi: {reason}. Bilgilerinizi düzeltip yeniden başvurabilirsiniz.",
     resubmit: "Yeniden başvur",
@@ -565,6 +568,8 @@ export const marketEn: MarketMessages = {
     suspendedHint: "Suspended; view only.",
     yourRole: "Your role: {role}",
     roles: { Owner: "Owner", Staff: "Staff" },
+    restrictedNotApproved:
+      "This florist is not approved yet. Only the owner can edit the details; products and orders open after approval.",
     restrictedPending:
       "Products and orders open after approval. You can edit the details and the image meanwhile.",
     restrictedRejected:
@@ -595,7 +600,7 @@ export const marketEn: MarketMessages = {
       Rejected: "Rejected",
     },
     pendingNotice:
-      "Your florist is awaiting approval. You can add products now; they go on sale after approval.",
+      "Your florist is awaiting approval. Once approved you can add products and start selling; meanwhile you can edit the details and the image.",
     suspendedNotice: "Your florist has been suspended: {reason}",
     rejectedNotice: "Your application was rejected: {reason}. You can correct your details and apply again.",
     resubmit: "Apply again",

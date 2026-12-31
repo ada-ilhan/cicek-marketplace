@@ -22,11 +22,12 @@ import { SafeImage } from "@/components/SafeImage";
 import { ProductStatusBadge } from "@/components/StatusBadge";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
-import { sessionBoundWrites } from "@/lib/query-client";
+import { sessionBoundWrites, sessionEpoch } from "@/lib/query-client";
 import { localizeFieldErrors } from "@/lib/field-errors";
 import { format, formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sellerKeys, shopPath, useCategories, useShopProducts } from "./api";
+import { useFocusFirstInvalid, useFocusWhen } from "./focus";
 import { ImageManager, type ManagedImage } from "./ImageManager";
 import { ShopGate, ShopNav } from "./ShopDashboard";
 import { ShopRestrictionNotice } from "./ShopRestriction";
@@ -46,7 +47,11 @@ export function ShopProducts({ shopId }: { shopId: string }) {
         `${shopPath(shopId)}/products/${productId}/${active ? "activate" : "deactivate"}`,
         { method: "POST" },
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["seller", "products", shopId] }),
+    onSuccess: async () => {
+      // The edit page of a product keeps its own cached copy (status and version): reload it as well.
+      void queryClient.invalidateQueries({ queryKey: ["seller", "product", shopId] });
+      await queryClient.invalidateQueries({ queryKey: ["seller", "products", shopId] });
+    },
     // Refused because the shop or product is no longer in the state the page showed: reload both.
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: sellerKeys.shop(shopId) });
@@ -61,6 +66,7 @@ export function ShopProducts({ shopId }: { shopId: string }) {
         return (
           <>
             <ShopNav shop={shop} />
+            <h1 className="sr-only">{t.seller.products}</h1>
             {can.manageCatalog ? (
               <div className="mb-4 flex justify-end">
                 <Link
@@ -192,6 +198,7 @@ export function ShopProducts({ shopId }: { shopId: string }) {
                         !can.manageCatalog ? null : (
                           <Button
                             variant="ghost"
+                            aria-label={`${product.status === "Active" ? t.seller.deactivate : t.seller.activate}: ${product.name}`}
                             disabled={toggleStatus.isPending}
                             onClick={() =>
                               toggleStatus.mutate({
@@ -243,6 +250,13 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
   const inFlight = useRef(false);
   // null = "not edited yet": the list is derived from the loaded product, then owned by the form until saved.
   const [editedImages, setEditedImages] = useState<ManagedImage[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const savedBox = useRef<HTMLDivElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
+  useFocusFirstInvalid(formRef, attempt);
+  useFocusWhen(savedBox, saved);
+  useFocusWhen(errorBox, formError);
 
   if (productId && existing.isPending) return <Spinner label={t.common.loading} />;
   if (productId && existing.isError) {
@@ -294,13 +308,19 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
       clientErrors.images = [format(t.media.errors.tooMany, { max: MAX_PRODUCT_IMAGES })];
     }
     setErrors(clientErrors);
-    if (Object.keys(clientErrors).length > 0) return;
+    if (Object.keys(clientErrors).length > 0) {
+      setAttempt((n) => n + 1);
+      return;
+    }
 
     setFormError(null);
     setSaved(false);
     inFlight.current = true;
     setSubmitting(true);
     const startedIn = sessionBoundWrites(queryClient).onMutate();
+    // After a successful create the page navigates away: the form stays busy until then, so a second click or Enter cannot
+    // create a second product while the navigation is still pending.
+    let leaving = false;
     try {
       const result = await bffFetch<ShopProduct>(
         productId ? `${shopPath(shopId)}/products/${productId}` : `${shopPath(shopId)}/products`,
@@ -311,7 +331,9 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
         sessionBoundWrites(queryClient).writeAnswer(startedIn, sellerKeys.product(shopId, productId), result);
         setEditedImages(null);
         setSaved(true);
-      } else {
+      } else if (startedIn === sessionEpoch(queryClient)) {
+        // Not after the session changed: the next account must not be sent to the previous account's product.
+        leaving = true;
         router.push(`/seller/shops/${shopId}/products/${result.id}`);
       }
     } catch (error) {
@@ -325,12 +347,15 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
         );
         if (next.images) next.images = [t.media.errors.invalidUrl];
         setErrors(next);
+        setAttempt((n) => n + 1);
       } else {
         setFormError(errorMessage(error, t));
       }
     } finally {
-      inFlight.current = false;
-      setSubmitting(false);
+      if (!leaving) {
+        inFlight.current = false;
+        setSubmitting(false);
+      }
     }
   }
 
@@ -352,16 +377,17 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
                 </div>
               )}
               {saved ? (
-                <div className="mb-4">
+                <div ref={savedBox} tabIndex={-1} className="mb-4 outline-none">
                   <Alert tone="success">{t.seller.saved}</Alert>
                 </div>
               ) : null}
               {formError ? (
-                <div className="mb-4">
+                <div ref={errorBox} tabIndex={-1} className="mb-4 outline-none">
                   <Alert tone="error">{formError}</Alert>
                 </div>
               ) : null}
               <form
+                ref={formRef}
                 key={product?.version ?? "new"}
                 onSubmit={onSubmit}
                 noValidate

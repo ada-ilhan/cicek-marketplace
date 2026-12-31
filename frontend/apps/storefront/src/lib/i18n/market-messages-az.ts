@@ -235,6 +235,8 @@ export const marketAz: MarketMessages = {
     suspendedHint: "Dayandırılıb; yalnız baxmaq mümkündür.",
     yourRole: "Rolunuz: {role}",
     roles: { Owner: "Sahib", Staff: "İşçi" },
+    restrictedNotApproved:
+      "Bu çiçəkçi hələ təsdiqlənməyib. Məlumatları yalnız sahib redaktə edə bilər; təsdiqdən sonra məhsul və sifariş əməliyyatları açılır.",
     restrictedPending:
       "Təsdiq gözləyən çiçəkçidə məhsul və sifariş əməliyyatları təsdiqdən sonra açılır. Bu müddətdə məlumatları və şəkli redaktə edə bilərsiniz.",
     restrictedRejected:
@@ -265,7 +267,7 @@ export const marketAz: MarketMessages = {
       Rejected: "Rədd edilib",
     },
     pendingNotice:
-      "Çiçəkçiniz təsdiq gözləyir. Bu müddətdə məhsul əlavə edə bilərsiniz; təsdiqdən sonra satışa çıxır.",
+      "Çiçəkçiniz təsdiq gözləyir. Təsdiqdən sonra məhsul əlavə edib satışa başlaya bilərsiniz; bu müddətdə məlumatları və şəkli redaktə edə bilərsiniz.",
     suspendedNotice: "Çiçəkçiniz dayandırılıb: {reason}",
     rejectedNotice:
       "Müraciətiniz rədd edildi: {reason}. Məlumatları düzəldib yenidən müraciət edə bilərsiniz.",

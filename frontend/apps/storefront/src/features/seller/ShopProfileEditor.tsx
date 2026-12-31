@@ -6,9 +6,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
+import { localizeFieldErrors } from "@/lib/field-errors";
 import { sessionBoundWrites } from "@/lib/query-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sellerKeys, shopPath } from "./api";
+import { useFocusFirstInvalid, useFocusWhen } from "./focus";
 import { ShopImageField } from "./ImageManager";
 import { profileFromShop, profileSchema, validationMessage, type ProfileField } from "./profile";
 
@@ -25,8 +27,19 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
   const [errors, setErrors] = useState<Partial<Record<ProfileField, string[]>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [imageUrl, setImageUrl] = useState(shop.imageUrl ?? "");
+  // The image belongs to the version it was loaded with: a newer version of the shop (saved here, or changed by someone
+  // else) replaces it, exactly as it replaces the text fields.
+  const [image, setImage] = useState({ version: shop.version, url: shop.imageUrl ?? "" });
+  if (image.version !== shop.version) setImage({ version: shop.version, url: shop.imageUrl ?? "" });
+  const imageUrl = image.url;
   const [submitting, setSubmitting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const savedBox = useRef<HTMLDivElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
+  useFocusFirstInvalid(formRef, attempt);
+  useFocusWhen(savedBox, saved);
+  useFocusWhen(errorBox, formError);
   // Synchronous guard against a second submit event before the busy state is rendered.
   const inFlight = useRef(false);
 
@@ -42,6 +55,7 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
         (next[name] ??= []).push(validationMessage(issue, name, messages));
       }
       setErrors(next);
+      setAttempt((n) => n + 1);
       return;
     }
 
@@ -68,7 +82,8 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
       setSaved(true);
     } catch (error) {
       if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
-        setFormError(t.common.genericError);
+        setErrors(localizeFieldErrors<ProfileField>(error.fieldErrors, t.common.invalidValue));
+        setAttempt((n) => n + 1);
       } else {
         setFormError(errorMessage(error, t));
       }
@@ -83,16 +98,17 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
     <Card>
       <h2 className="mb-4 text-lg font-semibold">{t.seller.editProfile}</h2>
       {saved ? (
-        <div className="mb-4">
+        <div ref={savedBox} tabIndex={-1} className="mb-4 outline-none">
           <Alert tone="success">{t.seller.profileSaved}</Alert>
         </div>
       ) : null}
       {formError ? (
-        <div className="mb-4">
+        <div ref={errorBox} tabIndex={-1} className="mb-4 outline-none">
           <Alert tone="error">{formError}</Alert>
         </div>
       ) : null}
       <form
+        ref={formRef}
         key={`${shop.id}:${shop.version}`}
         onSubmit={onSubmit}
         noValidate
@@ -108,7 +124,11 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
         <TextField label={t.seller.district} required {...field("district")} />
         <TextField label={t.seller.city} required {...field("city")} />
         <TextField label={t.seller.postalCode} {...field("postalCode")} />
-        <ShopImageField shopId={shop.id} value={imageUrl} onChange={setImageUrl} />
+        <ShopImageField
+          shopId={shop.id}
+          value={imageUrl}
+          onChange={(url) => setImage({ version: shop.version, url })}
+        />
         <div className="sm:col-span-2">
           <Button type="submit" loading={submitting}>
             {t.common.save}

@@ -22,6 +22,10 @@ export function ShopRestrictionNotice({ shop, area }: { shop: ShopManagement; ar
         : capabilities.ordersBlockedBy;
   if (blocked === null) return null;
   if (blocked === "role") return <Alert tone="info">{t.ownerOnlyProfile}</Alert>;
+  // Staff cannot edit the profile or resubmit, so they get the status without the owner's guidance.
+  if (shop.myRole === "Staff" && (shop.status === "PendingApproval" || shop.status === "Rejected")) {
+    return <Alert tone="info">{t.restrictedNotApproved}</Alert>;
+  }
   switch (shop.status) {
     case "PendingApproval":
       return <Alert tone="info">{t.restrictedPending}</Alert>;

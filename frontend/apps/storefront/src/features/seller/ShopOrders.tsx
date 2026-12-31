@@ -12,6 +12,8 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sellerKeys, shopPath } from "./api";
 import { ShopGate, ShopNav } from "./ShopDashboard";
 import { ShopRestrictionNotice } from "./ShopRestriction";
+import { useFocusWhen } from "./focus";
+import { shopCapabilities } from "./shop-policy";
 
 export function ShopOrders({ shopId }: { shopId: string }) {
   const t = useI18n().messages.market.seller;
@@ -23,6 +25,7 @@ export function ShopOrders({ shopId }: { shopId: string }) {
           <div className="mb-4 empty:hidden">
             <ShopRestrictionNotice shop={shop} area="orders" />
           </div>
+          <h1 className="sr-only">{t.orders}</h1>
           <OrderList
             endpoint={`${shopPath(shopId)}/orders`}
             detailHref={(orderNumber) => `/seller/shops/${shopId}/orders/${orderNumber}`}
@@ -83,7 +86,15 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
   // The reloaded order no longer offers the action that was being confirmed: the dialog closes instead of leaving a button
   // that would be refused, and the page says that the order changed.
   const confirmingStale = confirming !== null && available !== undefined && !available.includes(confirming);
-  const dialogAction = confirming !== null && !confirmingStale ? confirming : null;
+  // Derived reset during render (not an effect): the dialog is closed for good, so it cannot reopen by itself if a later
+  // reload lists the action again.
+  if (confirmingStale) {
+    setConfirming(null);
+    setStale(true);
+  }
+  const dialogAction = confirming;
+  const outcome = useRef<HTMLDivElement>(null);
+  useFocusWhen(outcome, stale);
 
   function send(action: ShopAction, reason?: string) {
     if (inFlight.current) return;
@@ -122,12 +133,19 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
                   {order.data.status === "PendingPayment" ? (
                     <Alert tone="info">{t.seller.awaitingPayment}</Alert>
                   ) : null}
-                  {stale || confirmingStale ? <Alert tone="info">{t.common.stateChanged}</Alert> : null}
-                  {act.isError && !dialogAction && !stale && !confirmingStale ? (
+                  {stale ? (
+                    <div ref={outcome} tabIndex={-1} className="outline-none">
+                      <Alert tone="info">{t.common.stateChanged}</Alert>
+                    </div>
+                  ) : null}
+                  {act.isError && !dialogAction && !stale ? (
                     <Alert tone="error">{errorMessage(act.error, t)}</Alert>
                   ) : null}
                   <div className="flex flex-wrap items-end gap-3">
-                    {(order.data.availableActions as ShopAction[]).map((action) => (
+                    {(shopCapabilities(shop).fulfilOrders
+                      ? (order.data.availableActions as ShopAction[])
+                      : []
+                    ).map((action) => (
                       <Button
                         key={action}
                         variant={action === "reject" ? "secondary" : "primary"}

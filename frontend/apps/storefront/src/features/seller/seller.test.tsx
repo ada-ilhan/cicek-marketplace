@@ -202,7 +202,9 @@ describe("product management follows the shop's status", () => {
     const can = shopCapabilities({ status, myRole: "Owner" }).manageCatalog;
 
     expect(screen.queryByRole("link", { name: t.seller.newProduct }) !== null).toBe(can);
-    expect(screen.queryByRole("button", { name: t.seller.deactivate }) !== null).toBe(can);
+    expect(screen.queryByRole("button", { name: new RegExp(`^${t.seller.deactivate}: `) }) !== null).toBe(
+      can,
+    );
     expect(screen.queryByText(t.seller.restrictedSuspended) !== null).toBe(status === "Suspended");
     expect(screen.queryByText(t.seller.restrictedPending) !== null).toBe(status === "PendingApproval");
     expect(screen.queryByText(t.seller.restrictedRejected) !== null).toBe(status === "Rejected");
@@ -217,7 +219,7 @@ describe("product management follows the shop's status", () => {
     wrapWith(testClient(), <ShopProducts shopId="s1" />);
 
     expect(await screen.findByRole("link", { name: t.seller.newProduct })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: t.seller.deactivate })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: new RegExp(`^${t.seller.deactivate}: `) })).toBeInTheDocument();
   });
 });
 
@@ -303,6 +305,43 @@ describe("product form", () => {
     );
     // The form can be sent again after the failure.
     expect(screen.getByRole("button", { name: t.common.save })).toBeEnabled();
+  });
+  it("stays busy after a successful create so an extra submit cannot create a second product", async () => {
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      { method: "POST", match: /\/products$/, handle: () => json(201, { id: "np1" }) },
+      ...categories,
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    const view = wrapWith(testClient(), <ProductForm shopId="s1" />);
+    await screen.findByRole("button", { name: t.common.save });
+    await fillProduct("12");
+    const form = view.container.querySelector("form")!;
+
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.count("POST", /\/products$/)).toBe(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.count("POST", /\/products$/)).toBe(1);
+  });
+
+  it("focuses the first invalid field when the form is refused", async () => {
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      ...categories,
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), <ProductForm shopId="s1" />);
+    await screen.findByRole("button", { name: t.common.save });
+    await fillProduct("abc");
+    await userEvent.click(screen.getByRole("button", { name: t.common.save }));
+    await waitFor(() => expect(screen.getByLabelText(new RegExp(`^${t.seller.priceLabel}`))).toHaveFocus());
   });
 });
 

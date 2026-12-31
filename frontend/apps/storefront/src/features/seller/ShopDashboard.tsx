@@ -4,6 +4,7 @@ import { ApiError, type ShopManagement } from "@cicek/api-client";
 import { Alert, Button, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 import { SafeImage } from "@/components/SafeImage";
 import { ShopStatusBadge } from "@/components/StatusBadge";
@@ -55,16 +56,28 @@ export function ShopGate({
 
 export function ShopNav({ shop }: { shop: ShopManagement }) {
   const t = useI18n().messages.market.seller;
-  const link = "rounded-lg px-3 py-2 text-sm font-medium hover:bg-ink-100";
+  const pathname = usePathname();
+  const link =
+    "inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium hover:bg-ink-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+  const current = (href: string) =>
+    pathname === href || pathname.startsWith(`${href}/`) ? "page" : undefined;
   return (
     <nav aria-label={shop.name} className="mb-6 flex flex-wrap items-center gap-2">
       <Link href={`/seller/shops/${shop.id}`} className="mr-2 text-xl font-bold">
         {shop.name}
       </Link>
-      <Link href={`/seller/shops/${shop.id}/products`} className={link}>
+      <Link
+        href={`/seller/shops/${shop.id}/products`}
+        className={link}
+        aria-current={current(`/seller/shops/${shop.id}/products`)}
+      >
         {t.products}
       </Link>
-      <Link href={`/seller/shops/${shop.id}/orders`} className={link}>
+      <Link
+        href={`/seller/shops/${shop.id}/orders`}
+        className={link}
+        aria-current={current(`/seller/shops/${shop.id}/orders`)}
+      >
         {t.orders}
       </Link>
     </nav>
@@ -108,6 +121,7 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
         return (
           <>
             <ShopNav shop={shop} />
+            <h1 className="sr-only">{shop.name}</h1>
             <Card className="flex flex-col gap-4">
               <div className="flex items-center gap-3">
                 <div className="size-14 shrink-0 overflow-hidden rounded-xl bg-ink-100">
@@ -133,13 +147,13 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
               {shop.status === "PendingApproval" ? <Alert tone="info">{t.seller.pendingNotice}</Alert> : null}
               {shop.status === "Rejected" ? (
                 <Alert tone="error">
-                  {format(t.seller.rejectedNotice, { reason: shop.statusReason ?? "" })}
+                  {format(t.seller.rejectedNotice, { reason: shop.statusReason ?? "—" })}
                 </Alert>
               ) : null}
               {shop.status === "Inactive" ? <Alert tone="info">{t.seller.inactiveNotice}</Alert> : null}
               {shop.status === "Suspended" ? (
                 <Alert tone="error">
-                  {format(t.seller.suspendedNotice, { reason: shop.statusReason ?? "" })}
+                  {format(t.seller.suspendedNotice, { reason: shop.statusReason ?? "—" })}
                 </Alert>
               ) : null}
               {toggle.isError ? <Alert tone="error">{errorMessage(toggle.error, t)}</Alert> : null}
