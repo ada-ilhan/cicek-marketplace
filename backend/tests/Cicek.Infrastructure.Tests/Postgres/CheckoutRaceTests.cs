@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 
 namespace Cicek.Infrastructure.Tests.Postgres;
 
@@ -105,34 +106,38 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
     }
 
     /// <summary>One checkout request with its own scope, database session (pinned, so its pid is known) and gateable stock port.</summary>
-    private sealed class Buyer(AsyncServiceScope scope, GatingStock stock, PlaceCheckoutHandler handler, CartPricer pricer, CheckoutRequest request, int pid)
+    private sealed class Buyer(AsyncServiceScope scope, GatingStock stock, PlaceCheckoutHandler handler, CartPricer pricer, CheckoutRequest request, int pid, AppDbContext db)
         : IAsyncDisposable
     {
+        public AppDbContext Db { get; } = db;
+
         public GatingStock Stock { get; } = stock;
 
         public CartPricer Pricer { get; } = pricer;
 
         public int Pid { get; } = pid;
 
-        public Task<Result<CheckoutResultDto>> CheckoutAsync(Guid customerId, string key) =>
-            Task.Run(() => handler.HandleAsync(customerId, key, request, Ct), Ct);
+        public Task<Result<CheckoutResultDto>> CheckoutAsync(Guid customerId, string key, CancellationToken? token = null) =>
+            Task.Run(() => handler.HandleAsync(customerId, key, request, token ?? Ct), Ct);
 
         public ValueTask DisposeAsync() => scope.DisposeAsync();
     }
 
-    private static async Task<Buyer> NewBuyerAsync(ServiceProvider services, TimeProvider clock)
+    private static async Task<Buyer> NewBuyerAsync(ServiceProvider services, TimeProvider clock, TimeSpan? lockTimeout = null)
     {
         var scope = services.CreateAsyncScope();
         var provider = scope.ServiceProvider;
-        var pid = await PostgresSessions.PinSessionAsync(provider.GetRequiredService<AppDbContext>(), Ct);
+        var db = provider.GetRequiredService<AppDbContext>();
+        var pid = await PostgresSessions.PinSessionAsync(db, Ct);
         var stock = new GatingStock(provider.GetRequiredService<IProductStock>());
         var pricer = provider.GetRequiredService<CartPricer>();
         var calendar = provider.GetRequiredService<MarketCalendar>();
         var handler = new PlaceCheckoutHandler(
-            provider.GetRequiredService<IAppDbContext>(), stock, provider.GetRequiredService<ICartLock>(), pricer, calendar,
+            provider.GetRequiredService<IAppDbContext>(), stock,
+            lockTimeout is { } bound ? new CartLock(db) { LockTimeout = bound } : provider.GetRequiredService<ICartLock>(), pricer, calendar,
             provider.GetRequiredService<IDatabaseErrorClassifier>(), clock, NullLogger<PlaceCheckoutHandler>.Instance);
         var request = new CheckoutRequest("Ayşe", "+905550000000", "Moda Cad. 5", "Kadıköy", "İstanbul", "34710", calendar.Today.AddDays(1), null);
-        return new Buyer(scope, stock, handler, pricer, request, pid);
+        return new Buyer(scope, stock, handler, pricer, request, pid, db);
     }
 
     private static (Task AtGate, TaskCompletionSource Release) PauseBeforeReserve(GatingStock stock)
@@ -552,6 +557,242 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             releaseA.TrySetResult();
             await DrainAsync(aTask, bTask);
         }
+    }
+    /// <summary>A session that holds one customer's cart lock (a checkout or edit in progress) until it is released or disposed.</summary>
+    private sealed class CartLockHolder(AsyncServiceScope scope, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) : IAsyncDisposable
+    {
+        public Task ReleaseAsync() => transaction.CommitAsync(Ct);
+
+        public async ValueTask DisposeAsync()
+        {
+            await transaction.DisposeAsync();
+            await scope.DisposeAsync();
+        }
+    }
+
+    private static async Task<CartLockHolder> HoldCartLockAsync(ServiceProvider services, Guid customerId)
+    {
+        var scope = services.CreateAsyncScope();
+        var transaction = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.BeginTransactionAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<ICartLock>().AcquireAsync(customerId, Ct);
+        return new CartLockHolder(scope, transaction);
+    }
+
+    private static async Task<string> LockTimeoutSettingAsync(AppDbContext db) =>
+        (await db.Database.SqlQueryRaw<string>("SELECT current_setting('lock_timeout') AS \"Value\"").ToListAsync(Ct)).Single();
+
+    private static DatabaseFailureKind? Classify(ServiceProvider services, Exception exception)
+    {
+        using var scope = services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<IDatabaseErrorClassifier>().Classify(exception)?.Kind;
+    }
+
+    [Fact]
+    public async Task A_checkout_that_waits_longer_than_the_lock_timeout_fails_as_transient_contention_changes_nothing_and_the_next_one_succeeds()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 1, stock: 10, customers: 1);
+        var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, productId);
+        var key = Guid.NewGuid().ToString();
+
+        await using var holder = await HoldCartLockAsync(services, customerId);
+        await using var a = await NewBuyerAsync(services, clock, TimeSpan.FromMilliseconds(300));
+        var settingBefore = await LockTimeoutSettingAsync(a.Db);
+
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => a.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct));
+
+        Assert.Equal("55P03", failure.SqlState);
+        Assert.Equal(DatabaseFailureKind.TransientContention, Classify(services, failure)); // 503 "busy": no order, nothing retried
+        Assert.Empty(a.Stock.Reservations);
+        Assert.Equal(10, await StockOfAsync(services, productId));
+        Assert.Equal((0, 0, 1), await CountsAsync(services, customerId));
+        Assert.Equal(settingBefore, await LockTimeoutSettingAsync(a.Db)); // the transaction-local timeout did not stay on the pooled connection
+
+        // The holder is still there and is not disturbed; once it is done the same customer can check out with the same key.
+        await holder.ReleaseAsync();
+        await using var b = await NewBuyerAsync(services, clock);
+        var retry = await b.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct);
+        Assert.True(retry.IsSuccess, retry.Error?.Code);
+        Assert.False(retry.Value.Replayed);
+        Assert.Equal(9, await StockOfAsync(services, productId));
+        Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+    }
+
+    [Fact]
+    public async Task A_cart_edit_that_waits_longer_than_the_lock_timeout_fails_as_transient_contention_and_the_same_edit_succeeds_afterwards()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 1, stock: 10, customers: 1);
+        var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, productId);
+
+        await using var holder = await HoldCartLockAsync(services, customerId);
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var db = provider.GetRequiredService<AppDbContext>();
+        var edit = new SetCartItemHandler(
+            db, new CartLock(db) { LockTimeout = TimeSpan.FromMilliseconds(300) }, provider.GetRequiredService<CartPricer>(), clock,
+            provider.GetRequiredService<IDatabaseErrorClassifier>());
+
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => edit.HandleAsync(customerId, productId, 3, Ct).WaitAsync(Bound, Ct));
+
+        Assert.Equal("55P03", failure.SqlState);
+        Assert.Equal(DatabaseFailureKind.TransientContention, Classify(services, failure));
+        Assert.Equal([(productId, 1)], await CartContentAsync(services, customerId)); // not changed
+
+        await holder.ReleaseAsync();
+        db.ChangeTracker.Clear();
+        Assert.True((await edit.HandleAsync(customerId, productId, 3, Ct).WaitAsync(Bound, Ct)).IsSuccess);
+        Assert.Equal([(productId, 3)], await CartContentAsync(services, customerId));
+    }
+
+    [Fact]
+    public async Task A_checkout_cancelled_while_it_waits_for_the_cart_lock_changes_nothing_and_leaves_the_lock_to_the_next_one()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 1, stock: 10, customers: 1);
+        var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, productId);
+
+        await using var holder = await HoldCartLockAsync(services, customerId);
+        await using var a = await NewBuyerAsync(services, clock);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var aTask = a.CheckoutAsync(customerId, Guid.NewGuid().ToString(), cancellation.Token);
+        await database.WaitUntilBlockedAsync(a.Pid, Ct);
+
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => aTask.WaitAsync(Bound, Ct));
+
+        Assert.Empty(a.Stock.Reservations);
+        Assert.Equal(10, await StockOfAsync(services, productId));
+        Assert.Equal((0, 0, 1), await CountsAsync(services, customerId));
+
+        await holder.ReleaseAsync();
+        await using var b = await NewBuyerAsync(services, clock);
+        Assert.True((await b.CheckoutAsync(customerId, Guid.NewGuid().ToString()).WaitAsync(Bound, Ct)).IsSuccess);
+        Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+    }
+
+    [Fact]
+    public async Task A_same_key_checkout_that_waited_behind_a_failing_one_runs_its_own_attempt_and_the_key_stays_usable()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 1, stock: 10, customers: 1);
+        var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, productId);
+        var key = Guid.NewGuid().ToString();
+        var (a, aTask, releaseA) = await StartPausedCheckoutAsync(services, clock, customerId, key);
+        await using var _ = a;
+        await using var b = await NewBuyerAsync(services, clock);
+        Task<Result<CheckoutResultDto>>? bTask = null;
+        try
+        {
+            bTask = b.CheckoutAsync(customerId, key);
+            await database.WaitUntilBlockedAsync(b.Pid, Ct);
+            await CompeteForAsync(services, clock, productId, LaterLineFailure.PriceChanged); // the price moves while both wait
+
+            releaseA.SetResult();
+            var aResult = await aTask.WaitAsync(Bound, Ct);
+            var bResult = await bTask.WaitAsync(Bound, Ct);
+
+            Assert.Equal("checkout.price_changed", aResult.Error?.Code);
+            Assert.Equal("checkout.price_changed", bResult.Error?.Code); // its own attempt, not a replay of a checkout that never existed
+            Assert.Equal(StockReservation.PriceChanged, Assert.Single(b.Stock.Reservations).Result);
+            Assert.Equal(10, await StockOfAsync(services, productId));
+            Assert.Equal((0, 0, 1), await CountsAsync(services, customerId));
+
+            // Nothing was poisoned: the lock is free and the same key places the order at the new price.
+            await using var c = await NewBuyerAsync(services, clock);
+            var retry = await c.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct);
+            Assert.True(retry.IsSuccess, retry.Error?.Code);
+            Assert.False(retry.Value.Replayed);
+            Assert.Equal(9, await StockOfAsync(services, productId));
+            Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+        }
+        finally
+        {
+            releaseA.TrySetResult();
+            await DrainAsync(aTask, bTask);
+        }
+    }
+
+    [Fact]
+    public async Task A_failure_after_every_reservation_rolls_all_of_them_back_and_the_same_key_then_succeeds()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 2, stock: 10, customers: 1);
+        var (first, last, customerId) = (seeded.Products[0], seeded.Products[1], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, first, last);
+        var key = Guid.NewGuid().ToString();
+        await using var a = await NewBuyerAsync(services, clock);
+        a.Stock.AfterReserve = (productId, _) =>
+            productId == last ? throw new InvalidOperationException("simulated failure after the last reservation") : Task.CompletedTask;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => a.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct));
+
+        Assert.Equal([(first, StockReservation.Reserved), (last, StockReservation.Reserved)], a.Stock.Reservations);
+        Assert.Equal(10, await StockOfAsync(services, first));
+        Assert.Equal(10, await StockOfAsync(services, last));
+        Assert.Equal((0, 0, 2), await CountsAsync(services, customerId));
+
+        await using var b = await NewBuyerAsync(services, clock);
+        var retry = await b.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct); // the lock and the product rows were released
+        Assert.True(retry.IsSuccess, retry.Error?.Code);
+        Assert.Equal(9, await StockOfAsync(services, first));
+        Assert.Equal(9, await StockOfAsync(services, last));
+        Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
+    }
+
+    [Fact]
+    public async Task Concurrent_edits_of_one_cart_are_applied_one_after_the_other_and_none_is_lost()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(MicrosecondAlignedNow());
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 2, stock: 10, customers: 1);
+        var (first, second, customerId) = (seeded.Products[0], seeded.Products[1], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, first);
+
+        async Task<(AsyncServiceScope Scope, int Pid)> PinnedAsync()
+        {
+            var scope = services.CreateAsyncScope();
+            return (scope, await PostgresSessions.PinSessionAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), Ct));
+        }
+
+        var (scope1, pid1) = await PinnedAsync();
+        var (scope2, pid2) = await PinnedAsync();
+        var (scope3, pid3) = await PinnedAsync();
+        await using var s1 = scope1;
+        await using var s2 = scope2;
+        await using var s3 = scope3;
+        await using var holder = await HoldCartLockAsync(services, customerId);
+
+        var edits = new[]
+        {
+            Task.Run(() => scope1.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, first, 3, Ct), Ct),
+            Task.Run(() => scope2.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, first, 5, Ct), Ct),
+            Task.Run(() => scope3.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, second, 2, Ct), Ct),
+        };
+        await database.WaitUntilBlockedAsync([pid1, pid2, pid3], Ct); // all three queue on the one cart lock
+        await holder.ReleaseAsync();
+        var results = await Task.WhenAll(edits).WaitAsync(Bound, Ct);
+
+        Assert.All(results, r => Assert.True(r.IsSuccess, r.Error?.Code)); // no conflict, no duplicate line
+        var content = await CartContentAsync(services, customerId);
+        Assert.Equal([first, second], content.Select(i => i.ProductId));
+        Assert.Contains(content[0].Quantity, new[] { 3, 5 }); // whichever was applied last
+        Assert.Equal(2, content[1].Quantity);
     }
     [Fact]
     public async Task Checkouts_with_opposite_cart_order_lock_stock_in_the_same_ascending_order_and_queue_instead_of_deadlocking()

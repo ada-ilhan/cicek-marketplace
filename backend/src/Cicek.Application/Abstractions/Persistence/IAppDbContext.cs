@@ -87,7 +87,8 @@ public interface ICartLock
 {
     /// <summary>
     /// Waits for and takes the lock on the customer's cart row (a no-op when the customer has no cart yet: the unique index on the
-    /// customer then decides between two first-time creators). Requires an open transaction.
+    /// customer then decides between two first-time creators). Requires an open transaction. The wait is bounded: when it expires
+    /// the database reports transient contention, the transaction is rolled back by the caller's disposal and nothing was changed.
     /// </summary>
     Task AcquireAsync(Guid customerId, CancellationToken cancellationToken);
 }
