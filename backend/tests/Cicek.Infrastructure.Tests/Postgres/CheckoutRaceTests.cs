@@ -669,6 +669,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
 
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => aTask.WaitAsync(Bound, Ct));
+        Assert.Equal("0", await LockTimeoutSettingAsync(a.Db)); // the cancelled session is still usable and kept no transaction-local setting
 
         Assert.Empty(a.Stock.Reservations);
         Assert.Equal(10, await StockOfAsync(services, productId));
@@ -778,21 +779,68 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         await using var s3 = scope3;
         await using var holder = await HoldCartLockAsync(services, customerId);
 
-        var edits = new[]
+        Task<Result<CartDto>>[] edits = [];
+        try
         {
-            Task.Run(() => scope1.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, first, 3, Ct), Ct),
+            edits =
+            [
+                Task.Run(() => scope1.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, first, 3, Ct), Ct),
             Task.Run(() => scope2.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, first, 5, Ct), Ct),
             Task.Run(() => scope3.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, second, 2, Ct), Ct),
-        };
-        await database.WaitUntilBlockedAsync([pid1, pid2, pid3], Ct); // all three queue on the one cart lock
-        await holder.ReleaseAsync();
-        var results = await Task.WhenAll(edits).WaitAsync(Bound, Ct);
+        ];
+            await database.WaitUntilBlockedAsync([pid1, pid2, pid3], Ct); // all three queue on the one cart lock
+            await holder.ReleaseAsync();
+            var results = await Task.WhenAll(edits).WaitAsync(Bound, Ct);
 
-        Assert.All(results, r => Assert.True(r.IsSuccess, r.Error?.Code)); // no conflict, no duplicate line
-        var content = await CartContentAsync(services, customerId);
-        Assert.Equal([first, second], content.Select(i => i.ProductId));
-        Assert.Contains(content[0].Quantity, new[] { 3, 5 }); // whichever was applied last
-        Assert.Equal(2, content[1].Quantity);
+            Assert.All(results, r => Assert.True(r.IsSuccess, r.Error?.Code)); // no conflict, no duplicate line
+            var content = await CartContentAsync(services, customerId);
+            Assert.Equal([first, second], content.Select(i => i.ProductId));
+            Assert.Contains(content[0].Quantity, new[] { 3, 5 }); // whichever was applied last
+            Assert.Equal(2, content[1].Quantity);
+        }
+        finally
+        {
+            try
+            {
+                await holder.ReleaseAsync(); // already released on the success path
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
+            await DrainAsync(edits);
+        }
+    }
+
+    [Fact]
+    public async Task A_lock_wait_that_expires_on_a_later_product_line_rolls_back_the_earlier_reservation_and_the_same_key_then_succeeds()
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 2, stock: 10, customers: 1);
+        var (first, last, customerId) = (seeded.Products[0], seeded.Products[1], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, first, last);
+        var key = Guid.NewGuid().ToString();
+        var (holder, holding) = await database.HoldProductLockAsync(last, 0, Ct); // another session keeps the last product row locked
+        await using var _ = holder;
+        await using var a = await NewBuyerAsync(services, clock, TimeSpan.FromMilliseconds(300)); // the same lock_timeout bounds the product waits
+
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => a.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct));
+
+        Assert.Equal("55P03", failure.SqlState);
+        Assert.Equal(DatabaseFailureKind.TransientContention, Classify(services, failure));
+        Assert.Equal([(first, StockReservation.Reserved)], a.Stock.Reservations); // the first line was reserved, the second timed out
+        Assert.Equal(10, await StockOfAsync(services, first)); // and the first reservation was rolled back with the transaction
+        Assert.Equal((0, 0, 2), await CountsAsync(services, customerId));
+
+        await holding.RollbackAsync(Ct);
+        await using var b = await NewBuyerAsync(services, clock);
+        var retry = await b.CheckoutAsync(customerId, key).WaitAsync(Bound, Ct);
+        Assert.True(retry.IsSuccess, retry.Error?.Code);
+        Assert.Equal(9, await StockOfAsync(services, first));
+        Assert.Equal(9, await StockOfAsync(services, last));
+        Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
     }
     [Fact]
     public async Task Checkouts_with_opposite_cart_order_lock_stock_in_the_same_ascending_order_and_queue_instead_of_deadlocking()
