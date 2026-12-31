@@ -12,6 +12,7 @@ import {
   resetOnRestoredPage,
   sessionBoundWrites,
 } from "./query-client";
+import { listenForSessionChange } from "./session-signal";
 import { useCurrentUser } from "@/features/auth/api";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -262,5 +263,41 @@ describe("answers that arrive after the session was reset", () => {
     await mutation.mutate(undefined);
 
     expect(client.getQueryData(["cart"])).toEqual({ owner: "account A" });
+  });
+});
+
+describe("two tabs that both hold a dead session", () => {
+  it("do not keep resetting each other: a refusal during a reset neither starts nor announces another one", async () => {
+    // Real BroadcastChannel between two clients of one process: the same wiring as two tabs (Providers + 401 announce).
+    const tabs = [createAppQueryClient(), createAppQueryClient()];
+    const refused = [0, 0];
+    const stops: Array<() => void> = [];
+    tabs.forEach((client, index) => {
+      const publicAnswer = new QueryObserver(client, {
+        queryKey: ["catalogue"],
+        queryFn: () => "public",
+        retry: false,
+      });
+      const privateAnswer = new QueryObserver(client, {
+        queryKey: ["me"],
+        queryFn: () => {
+          refused[index]! += 1;
+          return Promise.reject(unauthorized());
+        },
+        retry: false,
+      });
+      stops.push(
+        publicAnswer.subscribe(() => undefined),
+        privateAnswer.subscribe(() => undefined),
+      );
+      stops.push(listenForSessionChange(() => void endClientSession(client)));
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    stops.forEach((stop) => stop());
+
+    // A handful of requests at most (first load, the reset reload, one per tab told by the other); never a lap after lap.
+    expect(refused[0]!).toBeLessThanOrEqual(4);
+    expect(refused[1]!).toBeLessThanOrEqual(4);
   });
 });
