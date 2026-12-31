@@ -8,7 +8,8 @@ test.skip(!process.env.E2E_FULL_STACK, "Requires the API and PostgreSQL (set E2E
 
 const PASSWORD = "correct-horse-battery";
 let accounts = 0;
-const newEmail = (who: string) => `isolation.${who}.${Date.now().toString(36)}.${accounts++}@example.com`;
+const newEmail = (who: string) =>
+  `isolation.${who}.${Date.now().toString(36)}.${process.pid}.${accounts++}@example.com`;
 
 async function register(page: Page, email: string) {
   await page.goto("/register");
@@ -135,8 +136,8 @@ test("a second tab drops the first account when another customer signs in elsewh
   await first.goto("/login");
   await signIn(first, emailB);
 
+  await expect(second.getByText(emailB)).toBeVisible({ timeout: 15_000 });
   await expect(second.getByText(emailA)).toHaveCount(0);
-  await expect(second.getByText(emailB)).toBeVisible();
   await context.close();
 });
 
@@ -151,7 +152,8 @@ test("signing out in one tab leads the other tabs away from the account", async 
 
   await first.getByRole("button", { name: "Sign out" }).click();
 
-  await expect(second).toHaveURL(/\/login/);
+  await expect(second).toHaveURL(/\/login/, { timeout: 15_000 });
+  await expect(second.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(second.getByText(emailA)).toHaveCount(0);
   await context.close();
 });

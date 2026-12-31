@@ -11,6 +11,7 @@ import {
   endClientSession,
   resetOnRestoredPage,
   sessionBoundWrites,
+  sessionEpoch,
 } from "./query-client";
 import { listenForSessionChange } from "./session-signal";
 import { useCurrentUser } from "@/features/auth/api";
@@ -55,6 +56,8 @@ describe("query cache and the end of a session", () => {
         retry: false,
       }),
     ).rejects.toBeInstanceOf(ApiError);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sessionEpoch(empty)).toBe(0); // nothing was dropped, nothing was announced to other tabs
 
     const client = createAppQueryClient();
     client.setQueryData(["cart"], { shops: ["a"] });
@@ -71,8 +74,9 @@ describe("query cache and the end of a session", () => {
         }),
       ).rejects.toBeInstanceOf(ApiError);
     }
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(client.getQueryData(["cart"])).toEqual({ shops: ["a"] });
+    expect(sessionEpoch(client)).toBe(0);
   });
 
   it("a successful reload keeps unrelated valid state", async () => {
@@ -83,8 +87,9 @@ describe("query cache and the end of a session", () => {
       queryFn: () => Promise.resolve({ items: [] }),
       retry: false,
     });
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(client.getQueryData(["cart"])).toEqual({ shops: ["a"] });
+    expect(sessionEpoch(client)).toBe(0);
   });
 
   it("never renders the previous account after its session ended, not even for one frame", async () => {

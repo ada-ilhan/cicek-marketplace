@@ -290,7 +290,7 @@ describe("CheckoutForm", () => {
     expect(screen.getByRole("link", { name: t.checkout.reviewCart })).toHaveAttribute("href", "/cart");
   });
 
-  it("tells a cart that changed meanwhile to be reviewed, never claims an order exists, and reloads the cart it links to", async () => {
+  it("tells a cart that changed meanwhile to be reviewed, never claims an order exists, and marks the cart it links to as stale", async () => {
     const fetchMock = vi
       .fn()
       .mockImplementation((url: string) =>

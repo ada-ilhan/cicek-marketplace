@@ -174,7 +174,14 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var buyer = await NewBuyerAsync(services, clock);
         var (atGate, release) = PauseBeforeReserve(buyer.Stock);
         var task = buyer.CheckoutAsync(customerId, key);
-        await atGate.WaitAsync(Bound, Ct);
+        // If the checkout ends before it reaches the gate, say how, instead of timing out without a reason.
+        if (await Task.WhenAny(atGate, task).WaitAsync(Bound, Ct) == task)
+        {
+            var early = await task;
+            await buyer.DisposeAsync();
+            Assert.Fail($"The checkout ended before reaching its first reservation: {early.Error?.Code ?? "success"}");
+        }
+
         return (buyer, task, release);
     }
 
@@ -434,14 +441,16 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         return provider.GetRequiredService<CartPricer>().ToDto(await provider.GetRequiredService<CartPricer>().LoadLinesAsync(customerId, Ct));
     }
 
-    [Fact]
-    public async Task A_cart_edit_prepared_before_a_checkout_committed_is_refused_instead_of_resurrecting_the_consumed_cart()
+    [Theory]
+    [InlineData(CartEdit.QuantityChanged)]
+    [InlineData(CartEdit.ProductAdded)] // only the cart row's version can stop this one: it touches no row the checkout consumed
+    public async Task A_cart_edit_prepared_before_a_checkout_committed_is_refused_instead_of_resurrecting_the_consumed_cart(CartEdit edit)
     {
         database.SkipIfUnavailable();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new FakeTimeProvider(MicrosecondAlignedNow());
         await using var services = AppServices(clock);
-        var seeded = await SeedAsync(services, clock, products: 1, stock: 10, customers: 1);
-        var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
+        var seeded = await SeedAsync(services, clock, products: 2, stock: 10, customers: 1);
+        var (productId, second, customerId) = (seeded.Products[0], seeded.Products[1], seeded.Customers[0]);
         await FillCartAsync(services, clock, customerId, productId);
 
         // A writer that did not take the cart lock (it loaded the cart as it was, the checkout committed, then it saves) still
@@ -455,7 +464,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             Assert.True((await buyer.CheckoutAsync(customerId, Guid.NewGuid().ToString())).IsSuccess);
         }
 
-        cart.SetQuantity(productId, 4, clock.GetUtcNow()); // same clock reading as the last cart write
+        ApplyEdit(cart, edit, productId, second, clock.GetUtcNow()); // same clock reading as the last cart write
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => ((IAppDbContext)editDb).SaveChangesAsync(Ct));
         Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
         Assert.Empty(await CartContentAsync(services, customerId));
