@@ -7,6 +7,7 @@ import { useState } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { OrderDetailPanel, OrderList } from "@/features/orders/OrderComponents";
 import { bffFetch } from "@/lib/bff-client";
+import { sessionBoundWrites } from "@/lib/query-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { shopPath } from "./api";
 import { ShopGate, ShopNav } from "./ShopDashboard";
@@ -47,15 +48,17 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
   // while the shop could fulfil orders is never shown again from memory after its status changed.
   const order = useQuery({ queryKey, queryFn: () => bffFetch<OrderDetail>(path), gcTime: 0 });
   const [confirming, setConfirming] = useState<ConfirmedAction | null>(null);
+  const session = sessionBoundWrites(queryClient);
   const act = useMutation({
     mutationFn: ({ action, reason }: { action: ShopAction; reason?: string }) =>
       bffFetch<OrderDetail>(`${path}/${action}`, {
         method: "POST",
         ...(action === "reject" ? { body: { reason } } : {}),
       }),
-    onSuccess: async (updated) => {
+    onMutate: session.onMutate,
+    onSuccess: async (updated, _action, startedIn) => {
       setConfirming(null);
-      queryClient.setQueryData(queryKey, updated);
+      session.writeAnswer(startedIn, queryKey, updated);
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });

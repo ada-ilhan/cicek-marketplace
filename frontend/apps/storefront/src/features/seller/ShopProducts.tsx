@@ -22,6 +22,7 @@ import { SafeImage } from "@/components/SafeImage";
 import { ProductStatusBadge } from "@/components/StatusBadge";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
+import { sessionBoundWrites } from "@/lib/query-client";
 import { localizeFieldErrors } from "@/lib/field-errors";
 import { format, formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -266,6 +267,7 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
     setFormError(null);
     setSaved(false);
     setSubmitting(true);
+    const startedIn = sessionBoundWrites(queryClient).onMutate();
     try {
       const result = await bffFetch<ShopProduct>(
         productId ? `${shopPath(shopId)}/products/${productId}` : `${shopPath(shopId)}/products`,
@@ -273,7 +275,7 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
       );
       await queryClient.invalidateQueries({ queryKey: ["seller", "products", shopId] });
       if (productId) {
-        queryClient.setQueryData(sellerKeys.product(shopId, productId), result);
+        sessionBoundWrites(queryClient).writeAnswer(startedIn, sellerKeys.product(shopId, productId), result);
         setEditedImages(null);
         setSaved(true);
       } else {

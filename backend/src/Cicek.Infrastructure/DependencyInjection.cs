@@ -63,6 +63,7 @@ public static class DependencyInjection
         services.AddScoped<IRefreshSessionStore, RefreshSessionStore>();
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<IProductStock, ProductStock>();
+        services.AddScoped<ICartLock, CartLock>();
         services.AddScoped<IShopStatusLock, ShopStatusLock>();
         services.AddScoped<IShopMediaQuotaLock, ShopMediaQuotaLock>();
         services.AddScoped<IShopApplicantLock, ShopApplicantLock>();

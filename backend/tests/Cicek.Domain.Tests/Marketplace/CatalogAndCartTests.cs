@@ -85,6 +85,30 @@ public sealed class CatalogAndCartTests
     }
 
     [Fact]
+    public void Every_cart_change_moves_the_timestamp_forward_even_when_the_clock_reads_the_same_instant_or_went_back()
+    {
+        var cart = Cart.Create(Guid.NewGuid(), Now);
+        var productId = Guid.NewGuid();
+        var seen = cart.UpdatedAt;
+
+        void ChangesTimestamp(Action change)
+        {
+            change();
+            Assert.True(cart.UpdatedAt > seen);
+            seen = cart.UpdatedAt;
+        }
+
+        ChangesTimestamp(() => cart.SetQuantity(productId, 2, Now)); // same instant as the cart's creation
+        ChangesTimestamp(() => cart.SetQuantity(productId, 3, Now)); // same instant again
+        ChangesTimestamp(() => cart.SetQuantity(productId, 4, Now.AddMinutes(-5))); // the clock went back
+        ChangesTimestamp(() => cart.Remove(productId, Now));
+        cart.SetQuantity(productId, 1, Now.AddHours(1));
+        Assert.Equal(Now.AddHours(1), cart.UpdatedAt); // a later reading is used as it is
+        seen = cart.UpdatedAt;
+        ChangesTimestamp(() => cart.Clear(Now.AddHours(1)));
+    }
+
+    [Fact]
     public void Cart_limits_distinct_products()
     {
         var cart = Cart.Create(Guid.NewGuid(), Now);

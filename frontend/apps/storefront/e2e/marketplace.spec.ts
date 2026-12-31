@@ -134,6 +134,11 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   const customer = await newUser(browser);
   const customerEmail = `customer.${marker}@example.com`;
   await register(customer, customerEmail);
+  // A search without matches explains itself and offers a way back to the whole catalogue.
+  await customer.goto(`/products?q=no-such-product-${marker}`);
+  await expect(customer.getByText("No products found")).toBeVisible();
+  await customer.getByRole("link", { name: "Clear filters" }).first().click();
+  await expect(customer).toHaveURL(/\/products$/);
   await customer.goto(`/shops?q=${marker}`);
   await customer.getByRole("link", { name: shopName }).click();
   await expect(customer.getByRole("heading", { name: shopName, level: 1 })).toBeVisible();
@@ -146,6 +151,8 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await customer.goto("/cart");
   await expect(customer.getByText(productName)).toBeVisible();
   await expect(customer.getByText(/96[.,]00/).first()).toBeVisible(); // 2 × 48 computed by the server
+  await expect(customer.getByRole("combobox", { name: `Quantity: ${productName}` })).toHaveValue("2");
+  await expect(customer.getByRole("button", { name: `Remove ${productName}` })).toBeVisible();
   await customer.getByRole("link", { name: "Proceed to checkout" }).click();
   await customer.getByRole("button", { name: "Place order" }).click();
   await expect(customer.getByText("This field is required.").first()).toBeVisible(); // empty delivery form
@@ -163,6 +170,8 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await customer.getByRole("button", { name: "Place order" }).click();
   await renewed;
   await expect(customer.getByText("Order received")).toBeVisible();
+  // Creating the order is not payment: the confirmation says so.
+  await expect(customer.getByText("Payment has not been collected yet", { exact: false })).toBeVisible();
   const orderLink = customer.getByRole("link", { name: /^CS\d{6}-/ });
   const orderNumber = (await orderLink.textContent())!.trim();
 

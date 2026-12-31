@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
+import { sessionBoundWrites } from "@/lib/query-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sellerKeys, shopPath } from "./api";
 import { ShopImageField } from "./ImageManager";
@@ -19,6 +20,7 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
   const { messages } = useI18n();
   const t = messages.market;
   const queryClient = useQueryClient();
+  const session = sessionBoundWrites(queryClient);
   const initial = profileFromShop(shop);
   const [errors, setErrors] = useState<Partial<Record<ProfileField, string[]>>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -43,6 +45,7 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
     setErrors({});
     setFormError(null);
     setSubmitting(true);
+    const startedIn = session.onMutate();
     try {
       const updated = await bffFetch<ShopManagement>(shopPath(shop.id), {
         method: "PUT",
@@ -56,7 +59,7 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
           version: shop.version,
         },
       });
-      queryClient.setQueryData(sellerKeys.shop(shop.id), updated);
+      session.writeAnswer(startedIn, sellerKeys.shop(shop.id), updated);
       await queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
       setSaved(true);
     } catch (error) {

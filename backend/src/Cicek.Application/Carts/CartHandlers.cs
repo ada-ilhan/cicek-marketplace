@@ -114,7 +114,7 @@ public sealed class GetCartHandler(CartPricer pricer)
 }
 
 /// <summary>Adds a product or sets its quantity, after checking it is purchasable in that quantity.</summary>
-public sealed class SetCartItemHandler(IAppDbContext db, CartPricer pricer, TimeProvider time, IDatabaseErrorClassifier errors)
+public sealed class SetCartItemHandler(IAppDbContext db, ICartLock cartLock, CartPricer pricer, TimeProvider time, IDatabaseErrorClassifier errors)
 {
     public async Task<Result<CartDto>> HandleAsync(Guid customerId, Guid productId, int quantity, CancellationToken ct)
     {
@@ -152,6 +152,8 @@ public sealed class SetCartItemHandler(IAppDbContext db, CartPricer pricer, Time
     private async Task SaveAsync(Guid customerId, Guid productId, int quantity, CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await cartLock.AcquireAsync(customerId, ct); // a checkout of this cart that is running finishes first; this edit then applies to what is left
         var cart = await db.Carts.Include(c => c.Items).SingleOrDefaultAsync(c => c.CustomerId == customerId, ct);
         if (cart is null)
         {
@@ -161,13 +163,16 @@ public sealed class SetCartItemHandler(IAppDbContext db, CartPricer pricer, Time
 
         cart.SetQuantity(productId, quantity, now);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 }
 
-public sealed class RemoveCartItemHandler(IAppDbContext db, CartPricer pricer, TimeProvider time)
+public sealed class RemoveCartItemHandler(IAppDbContext db, ICartLock cartLock, CartPricer pricer, TimeProvider time)
 {
     public async Task<Result<CartDto>> HandleAsync(Guid customerId, Guid productId, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await cartLock.AcquireAsync(customerId, ct);
         var cart = await db.Carts.Include(c => c.Items).SingleOrDefaultAsync(c => c.CustomerId == customerId, ct);
         if (cart is null || !cart.Remove(productId, time.GetUtcNow()))
         {
@@ -175,19 +180,23 @@ public sealed class RemoveCartItemHandler(IAppDbContext db, CartPricer pricer, T
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return pricer.ToDto(await pricer.LoadLinesAsync(customerId, ct));
     }
 }
 
-public sealed class ClearCartHandler(IAppDbContext db, TimeProvider time)
+public sealed class ClearCartHandler(IAppDbContext db, ICartLock cartLock, TimeProvider time)
 {
     public async Task HandleAsync(Guid customerId, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await cartLock.AcquireAsync(customerId, ct);
         var cart = await db.Carts.Include(c => c.Items).SingleOrDefaultAsync(c => c.CustomerId == customerId, ct);
         if (cart is not null && cart.Items.Count > 0)
         {
             cart.Clear(time.GetUtcNow());
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
     }
 }

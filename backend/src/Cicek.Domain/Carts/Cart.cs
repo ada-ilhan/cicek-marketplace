@@ -59,7 +59,7 @@ public sealed class Cart : Entity
             _items.Add(new CartItem(Id, productId, quantity, now));
         }
 
-        UpdatedAt = now;
+        Touch(now);
     }
 
     public bool Remove(Guid productId, DateTimeOffset now)
@@ -67,7 +67,7 @@ public sealed class Cart : Entity
         var removed = _items.RemoveAll(i => i.ProductId == productId) > 0;
         if (removed)
         {
-            UpdatedAt = now;
+            Touch(now);
         }
 
         return removed;
@@ -76,8 +76,16 @@ public sealed class Cart : Entity
     public void Clear(DateTimeOffset now)
     {
         _items.Clear();
-        UpdatedAt = now;
+        Touch(now);
     }
+
+    /// <summary>
+    /// Every change moves <see cref="UpdatedAt"/> to a strictly later value, even when the clock reads the same instant (or
+    /// went back). A changed cart row is what bumps its row version, and the row version is what makes a checkout that already
+    /// read this cart fail instead of consuming a cart that was edited meanwhile; an edit that left the timestamp as it was
+    /// would not be seen by that check.
+    /// </summary>
+    private void Touch(DateTimeOffset now) => UpdatedAt = now > UpdatedAt ? now : UpdatedAt.AddTicks(1);
 }
 
 public sealed class CartItem
