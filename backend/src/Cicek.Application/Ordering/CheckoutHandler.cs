@@ -47,6 +47,7 @@ public static class CheckoutErrors
 public sealed class PlaceCheckoutHandler(
     IAppDbContext db,
     IProductStock stock,
+    ICartLock cartLock,
     CartPricer pricer,
     MarketCalendar calendar,
     IDatabaseErrorClassifier errors,
@@ -132,6 +133,11 @@ public sealed class PlaceCheckoutHandler(
     {
         var now = time.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // First lock of the checkout path: this customer's cart. A concurrent checkout of the same cart (any key) or a cart edit
+        // finishes first, so what is read next is what that request committed, and nobody can change or consume the cart until
+        // this transaction ends. Lock order: cart, then products by ascending id, then the shop (shared).
+        await cartLock.AcquireAsync(customerId, ct);
 
         // The cart as it is now, inside the transaction. If it no longer holds exactly what was priced (another request already
         // consumed or changed it), nothing is reserved: replay the same key's order if there is one, otherwise ask for a review.

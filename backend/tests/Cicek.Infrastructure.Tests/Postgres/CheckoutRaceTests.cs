@@ -129,7 +129,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var pricer = provider.GetRequiredService<CartPricer>();
         var calendar = provider.GetRequiredService<MarketCalendar>();
         var handler = new PlaceCheckoutHandler(
-            provider.GetRequiredService<IAppDbContext>(), stock, pricer, calendar,
+            provider.GetRequiredService<IAppDbContext>(), stock, provider.GetRequiredService<ICartLock>(), pricer, calendar,
             provider.GetRequiredService<IDatabaseErrorClassifier>(), clock, NullLogger<PlaceCheckoutHandler>.Instance);
         var request = new CheckoutRequest("Ayşe", "+905550000000", "Moda Cad. 5", "Kadıköy", "İstanbul", "34710", calendar.Today.AddDays(1), null);
         return new Buyer(scope, stock, handler, pricer, request, pid);
@@ -164,11 +164,24 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             await db.Carts.Where(c => c.CustomerId == customerId).SelectMany(c => c.Items).CountAsync(Ct));
     }
 
+    /// <summary>
+    /// Starts a checkout that pauses right before its first reservation, i.e. after it took the cart lock and re-read the cart.
+    /// Returns the buyer, its task and the release.
+    /// </summary>
+    private static async Task<(Buyer Buyer, Task<Result<CheckoutResultDto>> Task, TaskCompletionSource Release)> StartPausedCheckoutAsync(
+        ServiceProvider services, FakeTimeProvider clock, Guid customerId, string key)
+    {
+        var buyer = await NewBuyerAsync(services, clock);
+        var (atGate, release) = PauseBeforeReserve(buyer.Stock);
+        var task = buyer.CheckoutAsync(customerId, key);
+        await atGate.WaitAsync(Bound, Ct);
+        return (buyer, task, release);
+    }
+
     [Theory]
-    [InlineData(10, StockReservation.Reserved, 9)]
-    [InlineData(1, StockReservation.InsufficientStock, 0)]
-    public async Task Same_key_checkouts_that_both_passed_the_idempotency_check_create_one_order_and_the_loser_replays(
-        int stock, StockReservation loserReservation, int finalStock)
+    [InlineData(10, 9)]
+    [InlineData(1, 0)] // the winner took the last unit: the loser must replay, not report "insufficient stock"
+    public async Task Same_key_checkouts_create_one_order_and_the_one_that_waited_for_the_cart_lock_replays_it(int stock, int finalStock)
     {
         database.SkipIfUnavailable();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
@@ -176,23 +189,20 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var seeded = await SeedAsync(services, clock, products: 1, stock, customers: 1);
         var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
         await FillCartAsync(services, clock, customerId, productId);
-        await using var a = await NewBuyerAsync(services, clock);
-        await using var b = await NewBuyerAsync(services, clock);
         var key = Guid.NewGuid().ToString();
-
-        // Both stop right before their first reservation: each has already found no checkout for the key and priced the cart.
-        var (aAtGate, releaseA) = PauseBeforeReserve(a.Stock);
-        var (bAtGate, releaseB) = PauseBeforeReserve(b.Stock);
-        var aTask = a.CheckoutAsync(customerId, key);
-        var bTask = b.CheckoutAsync(customerId, key);
+        var (a, aTask, releaseA) = await StartPausedCheckoutAsync(services, clock, customerId, key);
+        await using var _ = a;
+        await using var b = await NewBuyerAsync(services, clock);
+        Task<Result<CheckoutResultDto>>? bTask = null;
         try
         {
-            await Task.WhenAll(aAtGate, bAtGate).WaitAsync(Bound, Ct);
+            bTask = b.CheckoutAsync(customerId, key); // found no checkout for the key yet; queues on A's cart lock
+            await database.WaitUntilBlockedAsync(b.Pid, Ct);
+            Assert.False(bTask.IsCompleted);
 
             releaseA.SetResult();
-            var aResult = await aTask.WaitAsync(Bound, Ct); // A places the order and commits
-            releaseB.SetResult();
-            var bResult = await bTask.WaitAsync(Bound, Ct); // B loses at the unique index (stock left) or at the reservation (no stock left)
+            var aResult = await aTask.WaitAsync(Bound, Ct);
+            var bResult = await bTask.WaitAsync(Bound, Ct);
 
             Assert.True(aResult.IsSuccess, aResult.Error?.Code);
             Assert.True(bResult.IsSuccess, bResult.Error?.Code);
@@ -200,54 +210,49 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             Assert.True(bResult.Value.Replayed);
             Assert.Equal(aResult.Value.CheckoutId, bResult.Value.CheckoutId);
             Assert.Equal(aResult.Value.Orders.Select(o => o.OrderNumber), bResult.Value.Orders.Select(o => o.OrderNumber));
-            Assert.Equal(loserReservation, Assert.Single(b.Stock.Reservations).Result); // proves which path the loser took
-            Assert.Equal(finalStock, await StockOfAsync(services, productId)); // the loser's reservation was rolled back
+            Assert.Empty(b.Stock.Reservations); // the cart was consumed before B got to reserve anything
+            Assert.Equal(finalStock, await StockOfAsync(services, productId));
             Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
         }
         finally
         {
             releaseA.TrySetResult();
-            releaseB.TrySetResult();
             await DrainAsync(aTask, bTask);
         }
     }
 
     [Fact]
-    public async Task Two_checkouts_of_one_cart_under_different_keys_create_one_order_and_the_second_is_told_the_cart_changed()
+    public async Task A_second_checkout_of_one_cart_under_another_key_waits_for_the_first_and_is_told_the_cart_changed()
     {
         database.SkipIfUnavailable();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var services = AppServices(clock);
-        var seeded = await SeedAsync(services, clock, products: 1, stock: 10, customers: 1);
+        var seeded = await SeedAsync(services, clock, products: 1, stock: 1, customers: 1);
         var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
         await FillCartAsync(services, clock, customerId, productId);
-        await using var a = await NewBuyerAsync(services, clock);
+        var (a, aTask, releaseA) = await StartPausedCheckoutAsync(services, clock, customerId, Guid.NewGuid().ToString());
+        await using var _ = a;
         await using var b = await NewBuyerAsync(services, clock);
-
-        // Two tabs, two keys, one cart: both stop right before their first reservation, each having priced the same cart.
-        var (aAtGate, releaseA) = PauseBeforeReserve(a.Stock);
-        var (bAtGate, releaseB) = PauseBeforeReserve(b.Stock);
-        var aTask = a.CheckoutAsync(customerId, Guid.NewGuid().ToString());
-        var bTask = b.CheckoutAsync(customerId, Guid.NewGuid().ToString());
+        Task<Result<CheckoutResultDto>>? bTask = null;
         try
         {
-            await Task.WhenAll(aAtGate, bAtGate).WaitAsync(Bound, Ct);
+            bTask = b.CheckoutAsync(customerId, Guid.NewGuid().ToString()); // two tabs, two keys, one cart
+            await database.WaitUntilBlockedAsync(b.Pid, Ct);
 
             releaseA.SetResult();
-            var aResult = await aTask.WaitAsync(Bound, Ct); // A places the order, deletes the cart rows and commits
-            releaseB.SetResult();
-            var bResult = await bTask.WaitAsync(Bound, Ct); // B reserves, then finds the rows it priced already consumed
+            var aResult = await aTask.WaitAsync(Bound, Ct);
+            var bResult = await bTask.WaitAsync(Bound, Ct);
 
             Assert.True(aResult.IsSuccess, aResult.Error?.Code);
+            // Not "insufficient stock", although A took the last unit: B never got to reserve, it saw the cart already consumed.
             Assert.Equal("checkout.cart_changed", bResult.Error?.Code);
-            Assert.Equal(StockReservation.Reserved, Assert.Single(b.Stock.Reservations).Result); // B really got as far as reserving
-            Assert.Equal(9, await StockOfAsync(services, productId)); // and its reservation was rolled back
+            Assert.Empty(b.Stock.Reservations);
+            Assert.Equal(0, await StockOfAsync(services, productId));
             Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
         }
         finally
         {
             releaseA.TrySetResult();
-            releaseB.TrySetResult();
             await DrainAsync(aTask, bTask);
         }
     }
@@ -277,18 +282,36 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         return [.. items.OrderBy(i => i.ProductId).Select(i => (i.ProductId, i.Quantity))];
     }
 
+    private static void ApplyEdit(Cicek.Domain.Carts.Cart cart, CartEdit edit, Guid first, Guid second, DateTimeOffset now)
+    {
+        switch (edit)
+        {
+            case CartEdit.QuantityChanged:
+                cart.SetQuantity(first, 3, now);
+                break;
+            case CartEdit.ProductAdded:
+                cart.SetQuantity(second, 1, now);
+                break;
+            case CartEdit.ProductRemoved:
+                cart.Remove(first, now);
+                break;
+            default:
+                cart.Clear(now);
+                break;
+        }
+    }
+
     /// <summary>
-    /// The customer edits the cart (another tab, another device) after the checkout has re-read it inside its transaction and
-    /// before it consumed it. The edit is committed first; the checkout must then be refused as a whole (stock given back, no
-    /// order) and the edit must survive, instead of being swallowed by an order built from the old cart. The clock is NOT advanced
-    /// for the edit, so the protection cannot depend on the cart's timestamp happening to change.
+    /// A cart edit commits after the checkout priced the cart but before it took the cart lock (the edit's own session holds the
+    /// lock meanwhile). The checkout must see the edit and refuse as a whole, reserving nothing, and the edit must survive. The
+    /// clock is NOT advanced for the edit, so the outcome cannot depend on the cart's timestamp happening to change.
     /// </summary>
     [Theory]
     [InlineData(CartEdit.QuantityChanged)]
     [InlineData(CartEdit.ProductAdded)]
     [InlineData(CartEdit.ProductRemoved)]
     [InlineData(CartEdit.CartCleared)]
-    public async Task A_cart_edit_committed_while_the_checkout_is_in_flight_refuses_the_checkout_and_is_kept(CartEdit edit)
+    public async Task A_cart_edit_committed_before_the_checkout_takes_the_cart_lock_refuses_the_checkout_and_is_kept(CartEdit edit)
     {
         database.SkipIfUnavailable();
         var clock = new FakeTimeProvider(MicrosecondAlignedNow());
@@ -296,39 +319,32 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var seeded = await SeedAsync(services, clock, products: 2, stock: 10, customers: 1);
         var (first, second, customerId) = (seeded.Products[0], seeded.Products[1], seeded.Customers[0]);
         await FillCartAsync(services, clock, customerId, first);
+
+        // The editing session takes the cart lock and keeps it while the checkout starts.
+        await using var editScope = services.CreateAsyncScope();
+        var editDb = editScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var editTransaction = await editDb.Database.BeginTransactionAsync(Ct);
+        await editScope.ServiceProvider.GetRequiredService<ICartLock>().AcquireAsync(customerId, Ct);
+        var cart = await editDb.Carts.Include(c => c.Items).SingleAsync(c => c.CustomerId == customerId, Ct);
+
         await using var a = await NewBuyerAsync(services, clock);
-        var (aAtGate, releaseA) = PauseBeforeReserve(a.Stock);
-        var aTask = a.CheckoutAsync(customerId, Guid.NewGuid().ToString());
+        var editCommitted = false;
+        Task<Result<CheckoutResultDto>>? aTask = null;
         try
         {
-            await aAtGate.WaitAsync(Bound, Ct); // A has priced and re-read the cart, and reserves nothing yet
+            aTask = a.CheckoutAsync(customerId, Guid.NewGuid().ToString()); // prices the old cart, then waits for the cart lock
+            await database.WaitUntilBlockedAsync(a.Pid, Ct);
 
-            await using (var scope = services.CreateAsyncScope())
-            {
-                var provider = scope.ServiceProvider;
-                switch (edit)
-                {
-                    case CartEdit.QuantityChanged:
-                        Assert.True((await provider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, first, 3, Ct)).IsSuccess);
-                        break;
-                    case CartEdit.ProductAdded:
-                        Assert.True((await provider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, second, 1, Ct)).IsSuccess);
-                        break;
-                    case CartEdit.ProductRemoved:
-                        Assert.True((await provider.GetRequiredService<RemoveCartItemHandler>().HandleAsync(customerId, first, Ct)).IsSuccess);
-                        break;
-                    default:
-                        await provider.GetRequiredService<ClearCartHandler>().HandleAsync(customerId, Ct);
-                        break;
-                }
-            }
+            ApplyEdit(cart, edit, first, second, clock.GetUtcNow());
+            await ((IAppDbContext)editDb).SaveChangesAsync(Ct);
+            await editTransaction.CommitAsync(Ct);
+            editCommitted = true;
 
-            releaseA.SetResult();
             var result = await aTask.WaitAsync(Bound, Ct);
 
             Assert.Equal("checkout.cart_changed", result.Error?.Code);
-            Assert.Equal(StockReservation.Reserved, Assert.Single(a.Stock.Reservations).Result); // A really got as far as reserving
-            Assert.Equal(10, await StockOfAsync(services, first)); // and its reservation was rolled back
+            Assert.Empty(a.Stock.Reservations);
+            Assert.Equal(10, await StockOfAsync(services, first));
             var counts = await CountsAsync(services, customerId);
             Assert.Equal((0, 0), (counts.Checkouts, counts.Orders));
             (Guid ProductId, int Quantity)[] expected = edit switch
@@ -341,9 +357,81 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         }
         finally
         {
-            releaseA.TrySetResult();
+            if (!editCommitted)
+            {
+                await editTransaction.RollbackAsync(CancellationToken.None); // only if the edit did not get as far as its commit
+            }
+
             await DrainAsync(aTask);
         }
+    }
+
+    /// <summary>
+    /// A cart edit arrives while the checkout is running (it holds the cart lock). The edit waits, then applies to what the
+    /// checkout left: the order was placed from the cart the customer confirmed, and the edit is neither lost nor merged into it.
+    /// </summary>
+    [Theory]
+    [InlineData(CartEdit.QuantityChanged, null)]
+    [InlineData(CartEdit.ProductAdded, null)]
+    [InlineData(CartEdit.ProductRemoved, "cart.item_not_found")]
+    [InlineData(CartEdit.CartCleared, null)]
+    public async Task A_cart_edit_that_arrives_during_a_checkout_waits_for_it_and_applies_to_the_cart_that_is_left(CartEdit edit, string? editError)
+    {
+        database.SkipIfUnavailable();
+        var clock = new FakeTimeProvider(MicrosecondAlignedNow());
+        await using var services = AppServices(clock);
+        var seeded = await SeedAsync(services, clock, products: 2, stock: 10, customers: 1);
+        var (first, second, customerId) = (seeded.Products[0], seeded.Products[1], seeded.Customers[0]);
+        await FillCartAsync(services, clock, customerId, first);
+        var (a, aTask, releaseA) = await StartPausedCheckoutAsync(services, clock, customerId, Guid.NewGuid().ToString());
+        await using var _ = a;
+
+        await using var editScope = services.CreateAsyncScope();
+        var provider = editScope.ServiceProvider;
+        var editPid = await PostgresSessions.PinSessionAsync(provider.GetRequiredService<AppDbContext>(), Ct);
+        Task<Result<CartDto>>? editTask = null;
+        try
+        {
+            editTask = Task.Run(
+                async () => edit switch
+                {
+                    CartEdit.QuantityChanged => await provider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, first, 3, Ct),
+                    CartEdit.ProductAdded => await provider.GetRequiredService<SetCartItemHandler>().HandleAsync(customerId, second, 1, Ct),
+                    CartEdit.ProductRemoved => await provider.GetRequiredService<RemoveCartItemHandler>().HandleAsync(customerId, first, Ct),
+                    _ => await ClearAsync(provider, customerId),
+                },
+                Ct);
+            await database.WaitUntilBlockedAsync(editPid, Ct); // the edit queues behind the checkout's cart lock
+            Assert.False(editTask.IsCompleted);
+
+            releaseA.SetResult();
+            var order = await aTask.WaitAsync(Bound, Ct);
+            var editResult = await editTask.WaitAsync(Bound, Ct);
+
+            Assert.True(order.IsSuccess, order.Error?.Code);
+            Assert.Equal(9, await StockOfAsync(services, first));
+            Assert.Equal(editError, editResult.Error?.Code);
+            var counts = await CountsAsync(services, customerId);
+            Assert.Equal((1, 1), (counts.Checkouts, counts.Orders));
+            (Guid ProductId, int Quantity)[] expected = edit switch
+            {
+                CartEdit.QuantityChanged => [(first, 3)],
+                CartEdit.ProductAdded => [(second, 1)],
+                _ => [],
+            };
+            Assert.Equal(expected, await CartContentAsync(services, customerId));
+        }
+        finally
+        {
+            releaseA.TrySetResult();
+            await DrainAsync(aTask, editTask);
+        }
+    }
+
+    private static async Task<Result<CartDto>> ClearAsync(IServiceProvider provider, Guid customerId)
+    {
+        await provider.GetRequiredService<ClearCartHandler>().HandleAsync(customerId, Ct);
+        return provider.GetRequiredService<CartPricer>().ToDto(await provider.GetRequiredService<CartPricer>().LoadLinesAsync(customerId, Ct));
     }
 
     [Fact]
@@ -356,7 +444,8 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var (productId, customerId) = (seeded.Products[0], seeded.Customers[0]);
         await FillCartAsync(services, clock, customerId, productId);
 
-        // The edit is loaded (another tab holds the cart as it was), then the checkout places the order, then the edit is saved.
+        // A writer that did not take the cart lock (it loaded the cart as it was, the checkout committed, then it saves) still
+        // cannot write: the row version of the cart and the consumed rows stop it.
         await using var editScope = services.CreateAsyncScope();
         var editDb = editScope.ServiceProvider.GetRequiredService<AppDbContext>();
         var cart = await editDb.Carts.Include(c => c.Items).SingleAsync(c => c.CustomerId == customerId, Ct);
@@ -373,7 +462,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
     }
 
     [Fact]
-    public async Task A_cart_edit_by_an_unrelated_customer_does_not_disturb_a_checkout()
+    public async Task A_cart_edit_by_an_unrelated_customer_does_not_wait_for_a_checkout()
     {
         database.SkipIfUnavailable();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
@@ -382,15 +471,14 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var (productId, buyerId, otherId) = (seeded.Products[0], seeded.Customers[0], seeded.Customers[1]);
         await FillCartAsync(services, clock, buyerId, productId);
         await FillCartAsync(services, clock, otherId, productId);
-        await using var a = await NewBuyerAsync(services, clock);
-        var (aAtGate, releaseA) = PauseBeforeReserve(a.Stock);
-        var aTask = a.CheckoutAsync(buyerId, Guid.NewGuid().ToString());
+        var (a, aTask, releaseA) = await StartPausedCheckoutAsync(services, clock, buyerId, Guid.NewGuid().ToString());
+        await using var _ = a;
         try
         {
-            await aAtGate.WaitAsync(Bound, Ct);
             await using (var scope = services.CreateAsyncScope())
             {
-                Assert.True((await scope.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(otherId, productId, 5, Ct)).IsSuccess);
+                // Completes while the other customer's checkout holds its own cart lock.
+                Assert.True((await scope.ServiceProvider.GetRequiredService<SetCartItemHandler>().HandleAsync(otherId, productId, 5, Ct).WaitAsync(Bound, Ct)).IsSuccess);
             }
 
             releaseA.SetResult();
@@ -409,7 +497,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
     }
 
     [Fact]
-    public async Task A_same_key_checkout_waits_for_the_product_lock_of_the_first_and_replays_it_after_it_commits()
+    public async Task A_same_key_checkout_queues_behind_the_cart_lock_of_the_first_even_while_the_first_holds_its_stock_row()
     {
         database.SkipIfUnavailable();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
@@ -425,7 +513,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         a.Stock.AfterReserve = async (_, _) =>
         {
-            aHolds.TrySetResult(); // the stock row is now locked by A's open transaction
+            aHolds.TrySetResult(); // the stock row is now locked by A's open transaction, next to its cart lock
             await releaseA.Task.WaitAsync(Bound, Ct);
         };
         Task<Result<CheckoutResultDto>>? aTask = null;
@@ -435,7 +523,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             aTask = a.CheckoutAsync(customerId, key);
             await aHolds.Task.WaitAsync(Bound, Ct);
 
-            bTask = b.CheckoutAsync(customerId, key); // finds no checkout yet (A has not committed) and queues on the row
+            bTask = b.CheckoutAsync(customerId, key); // finds no checkout yet (A has not committed) and queues on the cart
             await database.WaitUntilBlockedAsync(b.Pid, Ct);
             Assert.False(bTask.IsCompleted);
 
@@ -446,7 +534,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             Assert.False(aResult.Value.Replayed);
             Assert.True(bResult.Value.Replayed);
             Assert.Equal(aResult.Value.CheckoutId, bResult.Value.CheckoutId);
-            Assert.Equal(StockReservation.Reserved, Assert.Single(b.Stock.Reservations).Result); // B did reserve, then lost at the unique index
+            Assert.Empty(b.Stock.Reservations);
             Assert.Equal(9, await StockOfAsync(services, productId));
             Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
         }
@@ -456,7 +544,6 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
             await DrainAsync(aTask, bTask);
         }
     }
-
     [Fact]
     public async Task Checkouts_with_opposite_cart_order_lock_stock_in_the_same_ascending_order_and_queue_instead_of_deadlocking()
     {

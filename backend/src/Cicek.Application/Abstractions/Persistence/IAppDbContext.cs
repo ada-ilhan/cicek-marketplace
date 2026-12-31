@@ -75,3 +75,19 @@ public interface IProductStock
     /// <summary>Returns stock after an order ended without delivery.</summary>
     Task ReleaseAsync(Guid productId, int quantity, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Serialises everything that changes or consumes ONE customer's cart: checkout and every cart edit take it first, inside their
+/// own transaction, and hold it until that transaction ends. Different customers never wait for each other.
+/// <para>Lock order for the whole checkout path is: this cart lock, then product rows in ascending id order, then the shop row
+/// (shared). Cart edits take only the cart lock and then their own rows, so no cycle is possible. The optimistic row version on
+/// the cart stays as a second line of defence for any writer that did not take the lock.</para>
+/// </summary>
+public interface ICartLock
+{
+    /// <summary>
+    /// Waits for and takes the lock on the customer's cart row (a no-op when the customer has no cart yet: the unique index on the
+    /// customer then decides between two first-time creators). Requires an open transaction.
+    /// </summary>
+    Task AcquireAsync(Guid customerId, CancellationToken cancellationToken);
+}
