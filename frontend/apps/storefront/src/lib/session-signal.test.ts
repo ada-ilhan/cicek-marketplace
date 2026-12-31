@@ -65,6 +65,23 @@ describe("session signal between tabs", () => {
     expect(ends[0]!.closed).toBe(true);
   });
 
+  it("is a harmless no-op where creating a channel throws (blocked or opaque-origin contexts)", () => {
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        constructor() {
+          throw new DOMException("blocked", "SecurityError");
+        }
+      },
+    );
+    try {
+      expect(() => announceSessionChange()).not.toThrow();
+      expect(() => listenForSessionChange(() => undefined)()).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("is a harmless no-op where BroadcastChannel does not exist", () => {
     expect(() => announceSessionChange(() => undefined)).not.toThrow();
     expect(() =>

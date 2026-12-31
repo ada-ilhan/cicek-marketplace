@@ -17,8 +17,15 @@ export type ChannelLike = Pick<
 >;
 export type OpenChannel = () => ChannelLike | undefined;
 
-const openBrowserChannel: OpenChannel = () =>
-  typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(CHANNEL_NAME);
+const openBrowserChannel: OpenChannel = () => {
+  if (typeof BroadcastChannel === "undefined") return undefined;
+  try {
+    return new BroadcastChannel(CHANNEL_NAME);
+  } catch {
+    // Blocked or opaque-origin contexts can refuse to create one: the signal is a nudge, never a requirement.
+    return undefined;
+  }
+};
 
 export function announceSessionChange(open: OpenChannel = openBrowserChannel): void {
   const channel = open();

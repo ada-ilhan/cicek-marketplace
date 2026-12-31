@@ -11,7 +11,8 @@ import { announceSessionChange } from "./session-signal";
  *    holds answers, every cached answer is dropped at once and the mounted views reload. Nothing is rendered from the old
  *    session while the page is still open, e.g. the signed-in account in the header of the sign-in page of the same tab.
  *    An anonymous visitor's 401 finds nothing cached and changes nothing, and a reload that finds no data in the cache
- *    cannot trigger another reset, and a reset that is running (here or asked for by another tab) absorbs further refusals, so\n *    neither one tab nor several tabs can loop.
+ *    cannot trigger another reset, and a reset that is running (here or asked for by another tab) absorbs further refusals, so
+ *    neither one tab nor several tabs can loop.
  *  - A successful renewal of the same session never reaches this code (the request is simply repeated), so valid state is kept.
  *  - Signing in always ends in a full page load (see hardNavigate), which starts with an empty cache; sign-out clears it.
  */
@@ -59,7 +60,9 @@ export function sessionBoundWrites(client: QueryClient) {
 }
 
 export function createAppQueryClient(): QueryClient {
-  // One reset at a time, whoever started it (this tab's 401 or another tab's signal): a 401 that keeps coming back during the\n  // reload of the active views must not start another reset, nor announce one to the other tabs, or two tabs could keep\n  // resetting each other.
+  // One reset at a time, whoever started it (this tab's 401 or another tab's signal): a 401 that keeps coming back during the
+  // reload of the active views must not start another reset, nor announce one to the other tabs, or two tabs could keep
+  // resetting each other.
   let resetting = false;
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({
