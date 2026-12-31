@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
+import { sessionBoundWrites } from "@/lib/query-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { OrderDetailPanel, OrderList } from "./OrderComponents";
 
@@ -29,12 +30,14 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
   const queryKey = ["orders", "detail", orderNumber];
   const order = useQuery({ queryKey, queryFn: () => bffFetch<OrderDetail>(path) });
   const [confirming, setConfirming] = useState(false);
+  const session = sessionBoundWrites(queryClient);
   const cancel = useMutation({
     mutationFn: (reason: string) =>
       bffFetch<OrderDetail>(`${path}/cancel`, { method: "POST", body: { reason } }),
-    onSuccess: async (updated) => {
+    onMutate: session.onMutate,
+    onSuccess: async (updated, _reason, startedIn) => {
       setConfirming(false);
-      queryClient.setQueryData(queryKey, updated);
+      session.writeAnswer(startedIn, queryKey, updated);
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
     // The server may have moved the order on (e.g. the florist accepted it): reload so the offered actions are the current ones.

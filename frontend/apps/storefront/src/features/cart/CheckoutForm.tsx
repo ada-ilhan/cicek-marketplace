@@ -117,16 +117,20 @@ export function CheckoutForm() {
         setLocked(false);
       } else {
         setLocked(error instanceof ApiError && isUncertain(error));
-        setFormError({
-          message: checkoutErrorMessage(error, t),
-          reviewCart: needsCartReview(error),
-          // An empty or changed cart after a lost answer may mean the order exists: point to the orders.
-          checkOrders:
-            error instanceof ApiError &&
-            (isUncertain(error) ||
-              error.code === "checkout.cart_empty" ||
-              error.code === "checkout.cart_changed"),
-        });
+        const reviewCart = needsCartReview(error);
+        // An empty or changed cart after a lost answer may mean the order exists: point to the orders.
+        const checkOrders =
+          error instanceof ApiError &&
+          (isUncertain(error) ||
+            error.code === "checkout.cart_empty" ||
+            error.code === "checkout.cart_changed");
+        setFormError({ message: checkoutErrorMessage(error, t), reviewCart, checkOrders });
+        // What the cart and the order list hold may no longer be what the cache says (another tab edited or consumed the cart):
+        // reload them now, so the pages this message links to do not show a stale answer for the rest of the freshness window.
+        if (reviewCart || (error instanceof ApiError && error.code === "checkout.cart_empty")) {
+          void queryClient.invalidateQueries({ queryKey: cartKey });
+        }
+        if (checkOrders) void queryClient.invalidateQueries({ queryKey: ["orders"] });
       }
     } finally {
       inFlight.current = false;

@@ -1,6 +1,7 @@
 import { ApiError, type Cart, type CheckoutRequest, type CheckoutResult } from "@cicek/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { bffFetch } from "@/lib/bff-client";
+import { sessionBoundWrites } from "@/lib/query-client";
 import type { Messages } from "@/lib/i18n/messages";
 
 export const cartKey = ["cart"] as const;
@@ -28,10 +29,11 @@ export function useCart() {
 
 /** Cart mutations return the re-priced cart from the server, which replaces the cached one. */
 export function useCartMutation<TArgs>(mutate: (args: TArgs) => Promise<Cart>) {
-  const queryClient = useQueryClient();
+  const session = sessionBoundWrites(useQueryClient());
   return useMutation({
     mutationFn: mutate,
-    onSuccess: (cart) => queryClient.setQueryData(cartKey, cart),
+    onMutate: session.onMutate,
+    onSuccess: (cart, _args, startedIn) => session.writeAnswer(startedIn, cartKey, cart),
   });
 }
 

@@ -9,6 +9,7 @@ import { SafeImage } from "@/components/SafeImage";
 import { ShopStatusBadge } from "@/components/StatusBadge";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
+import { sessionBoundWrites } from "@/lib/query-client";
 import { format } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sellerKeys, shopPath, useMyShop, useShopProducts } from "./api";
@@ -69,19 +70,22 @@ export function ShopNav({ shop }: { shop: ShopManagement }) {
 export function ShopDashboard({ shopId }: { shopId: string }) {
   const t = useI18n().messages.market;
   const queryClient = useQueryClient();
+  const session = sessionBoundWrites(queryClient);
   const toggle = useMutation({
     mutationFn: (open: boolean) =>
       bffFetch<ShopManagement>(`${shopPath(shopId)}/${open ? "open" : "close"}`, { method: "POST" }),
-    onSuccess: async (shop) => {
-      queryClient.setQueryData(sellerKeys.shop(shopId), shop);
+    onMutate: session.onMutate,
+    onSuccess: async (shop, _open, startedIn) => {
+      session.writeAnswer(startedIn, sellerKeys.shop(shopId), shop);
       await queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
     },
   });
 
   const resubmit = useMutation({
     mutationFn: () => bffFetch<ShopManagement>(`${shopPath(shopId)}/resubmit`, { method: "POST" }),
-    onSuccess: async (shop) => {
-      queryClient.setQueryData(sellerKeys.shop(shopId), shop);
+    onMutate: session.onMutate,
+    onSuccess: async (shop, _variables, startedIn) => {
+      session.writeAnswer(startedIn, sellerKeys.shop(shopId), shop);
       await queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
     },
   });

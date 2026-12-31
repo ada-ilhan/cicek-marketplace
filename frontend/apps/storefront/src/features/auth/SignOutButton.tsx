@@ -5,6 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { clearClientSession } from "@/lib/query-client";
+import { announceSessionChange } from "@/lib/session-signal";
 import { rememberUnconfirmedSignOut } from "@/lib/signout-notice";
 import { authApi, type LogoutOutcome } from "./api";
 
@@ -43,7 +45,8 @@ export function SignOutButton({
 
     // The browser's session is gone either way. Only the server-side revocation can be unconfirmed, and then the user is told.
     if (outcome === "unconfirmed") rememberUnconfirmedSignOut();
-    queryClient.clear();
+    clearClientSession(queryClient);
+    announceSessionChange();
     router.replace(redirectTo);
     router.refresh();
   }

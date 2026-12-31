@@ -115,3 +115,43 @@ test("signing out and signing in as someone else in the same tab shows only the 
   await expect(page.getByText(first)).toHaveCount(0);
   await context.close();
 });
+
+// Two tabs of one browser share the portal's cookies, so a tab that stays open must not go on presenting the account the
+// browser no longer has. Real browser, same context (same cookie jar), nothing is done in the second tab.
+test("a second tab drops the first account when another customer signs in elsewhere in the browser", async ({
+  browser,
+}) => {
+  const emailB = await existingAccount(browser, "f");
+  const emailA = newEmail("e");
+  const context = await newPortalContext(browser, "customer");
+  const first = await context.newPage();
+  await register(first, emailA);
+  const second = await context.newPage();
+  await second.goto("/account");
+  await expect(second.getByText(emailA)).toBeVisible();
+
+  // A's session ends for the whole browser, and B signs in in the first tab.
+  for (const name of sessionCookieNames("customer")) await context.clearCookies({ name });
+  await first.goto("/login");
+  await signIn(first, emailB);
+
+  await expect(second.getByText(emailA)).toHaveCount(0);
+  await expect(second.getByText(emailB)).toBeVisible();
+  await context.close();
+});
+
+test("signing out in one tab leads the other tabs away from the account", async ({ browser }) => {
+  const emailA = newEmail("g");
+  const context = await newPortalContext(browser, "customer");
+  const first = await context.newPage();
+  await register(first, emailA);
+  const second = await context.newPage();
+  await second.goto("/account");
+  await expect(second.getByText(emailA)).toBeVisible();
+
+  await first.getByRole("button", { name: "Sign out" }).click();
+
+  await expect(second).toHaveURL(/\/login/);
+  await expect(second.getByText(emailA)).toHaveCount(0);
+  await context.close();
+});

@@ -1,7 +1,17 @@
 import { ApiError } from "@cicek/api-client";
-import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import {
+  MutationObserver as QueryMutationObserver,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import { createAppQueryClient, resetOnRestoredPage } from "./query-client";
+import {
+  createAppQueryClient,
+  clearClientSession,
+  endClientSession,
+  resetOnRestoredPage,
+  sessionBoundWrites,
+} from "./query-client";
 import { useCurrentUser } from "@/features/auth/api";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -174,5 +184,83 @@ describe("a session that stays refused", () => {
 
     expect(badCalls).toBeLessThanOrEqual(3);
     expect(okCalls).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("answers that arrive after the session was reset", () => {
+  /** A request that is still open when the session ends, answered later by the test. */
+  function held<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  it("does not let a late 200 of the previous account repopulate a query that was reset meanwhile", async () => {
+    const client = createAppQueryClient();
+    const late = held<string>();
+    let calls = 0;
+    const observer = new QueryObserver(client, {
+      queryKey: ["orders", "mine"],
+      queryFn: () => {
+        calls += 1;
+        return calls === 1 ? late.promise : Promise.reject(unauthorized());
+      },
+      retry: false,
+    });
+    const stop = observer.subscribe(() => undefined);
+    await waitFor(() => expect(calls).toBe(1)); // account A's request is in flight
+
+    await endClientSession(client); // the session ended
+    late.resolve("orders of account A"); // ... and the old answer arrives afterwards
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    stop();
+
+    expect(client.getQueryData(["orders", "mine"])).toBeUndefined();
+  });
+
+  it("cannot make a mutation that finishes after the reset write the previous account's answer into the cache", async () => {
+    const client = createAppQueryClient();
+    const late = held<{ owner: string }>();
+    const session = sessionBoundWrites(client);
+    const mutation = new QueryMutationObserver(client, {
+      mutationFn: () => late.promise,
+      onMutate: session.onMutate,
+      onSuccess: (cart, _vars, startedIn) => session.writeAnswer(startedIn, ["cart"], cart),
+    });
+    const done = mutation.mutate(undefined);
+    await endClientSession(client); // the session ended while the mutation was in flight
+    late.resolve({ owner: "account A" });
+    await done;
+
+    expect(client.getQueryData(["cart"])).toBeUndefined();
+  });
+  it("also ends the epoch when the person signs out, so a mutation still in flight cannot refill the cleared cache", async () => {
+    const client = createAppQueryClient();
+    const late = held<{ owner: string }>();
+    const session = sessionBoundWrites(client);
+    const mutation = new QueryMutationObserver(client, {
+      mutationFn: () => late.promise,
+      onMutate: session.onMutate,
+      onSuccess: (cart, _vars, startedIn) => session.writeAnswer(startedIn, ["cart"], cart),
+    });
+    const done = mutation.mutate(undefined);
+    clearClientSession(client);
+    late.resolve({ owner: "account A" });
+    await done;
+
+    expect(client.getQueryData(["cart"])).toBeUndefined();
+  });
+
+  it("keeps the answer of a mutation that finishes within the same session (a renewed session never moves the epoch)", async () => {
+    const client = createAppQueryClient();
+    const session = sessionBoundWrites(client);
+    const mutation = new QueryMutationObserver(client, {
+      mutationFn: () => Promise.resolve({ owner: "account A" }),
+      onMutate: session.onMutate,
+      onSuccess: (cart, _vars, startedIn) => session.writeAnswer(startedIn, ["cart"], cart),
+    });
+    await mutation.mutate(undefined);
+
+    expect(client.getQueryData(["cart"])).toEqual({ owner: "account A" });
   });
 });

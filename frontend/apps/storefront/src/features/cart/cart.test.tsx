@@ -290,6 +290,37 @@ describe("CheckoutForm", () => {
     expect(screen.getByRole("link", { name: t.checkout.reviewCart })).toHaveAttribute("href", "/cart");
   });
 
+  it("tells a cart that changed meanwhile to be reviewed, never claims an order exists, and reloads the cart it links to", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((url: string) =>
+        Promise.resolve(
+          url === "/api/bff/v1/checkout"
+            ? json(409, { code: "checkout.cart_changed", status: 409, title: "x" })
+            : json(200, { currency: "TRY", total: 0, itemCount: 0, canCheckout: false, shops: [] }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    client.setQueryData(["cart"], { currency: "TRY", total: 1, itemCount: 1, canCheckout: true, shops: [] });
+    render(
+      <I18nProvider locale="en" messages={messages}>
+        <QueryClientProvider client={client}>
+          <CheckoutForm />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+
+    expect(await screen.findByText(t.checkout.errors.cartChanged)).toBeInTheDocument();
+    expect(screen.queryByText(t.checkout.successTitle)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: t.checkout.reviewCart })).toHaveAttribute("href", "/cart");
+    // The details are not locked (no order exists for the key), and the cached cart is marked stale, so the cart page the
+    // message links to loads it again instead of showing the old answer for the rest of the freshness window.
+    expect(screen.getByLabelText(new RegExp(t.checkout.addressLine))).not.toHaveAttribute("readonly");
+    await waitFor(() => expect(client.getQueryState(["cart"])?.isInvalidated).toBe(true));
+  });
   it("reuses the same idempotency key when the submission is retried", async () => {
     const result = {
       checkoutId: "c1",

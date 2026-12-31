@@ -8,6 +8,7 @@ import { useState, type FormEvent } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { OrderDetailPanel, OrderList } from "@/features/orders/OrderComponents";
 import { bffFetch } from "@/lib/bff-client";
+import { sessionBoundWrites } from "@/lib/query-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { adminKeys } from "./api";
 
@@ -42,8 +43,9 @@ export function AdminOrderDetail({ orderNumber }: { orderNumber: string }) {
   const [cancelling, setCancelling] = useState(false);
   const [done, setDone] = useState(false);
 
-  const onSuccess = async (updated: OrderDetail) => {
-    queryClient.setQueryData(queryKey, updated);
+  const session = sessionBoundWrites(queryClient);
+  const onSuccess = async (updated: OrderDetail, _variables: unknown, startedIn: number | undefined) => {
+    session.writeAnswer(startedIn, queryKey, updated);
     setCancelling(false);
     setDone(true);
     await queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -55,11 +57,13 @@ export function AdminOrderDetail({ orderNumber }: { orderNumber: string }) {
         method: "POST",
         body: { reference: reference.trim() },
       }),
+    onMutate: session.onMutate,
     onSuccess,
   });
   const cancel = useMutation({
     mutationFn: (reason: string) =>
       bffFetch<OrderDetail>(`${path}/cancel`, { method: "POST", body: { reason } }),
+    onMutate: session.onMutate,
     onSuccess,
   });
 

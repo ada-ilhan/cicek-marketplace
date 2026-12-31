@@ -1,6 +1,7 @@
 import { ApiError } from "@cicek/api-client";
 import { QueryCache, QueryClient } from "@tanstack/react-query";
 import { retryTransientOnly } from "./query-retry";
+import { announceSessionChange } from "./session-signal";
 
 /**
  * The browser's query cache holds one person's private data (account, cart, orders, delivery details). It must never outlive
@@ -14,6 +15,42 @@ import { retryTransientOnly } from "./query-retry";
  *  - A successful renewal of the same session never reaches this code (the request is simply repeated), so valid state is kept.
  *  - Signing in always ends in a full page load (see hardNavigate), which starts with an empty cache; sign-out clears it.
  */
+/**
+ * Counts how many times this tab's private state was dropped. A request or mutation started under one epoch must not write
+ * its answer into the cache after the epoch moved on: that answer belongs to a session the page no longer holds (aborting the
+ * request in the browser does not undo what the server already did; this only stops its result from being shown).
+ */
+const epochs = new WeakMap<QueryClient, number>();
+
+export function sessionEpoch(client: QueryClient): number {
+  return epochs.get(client) ?? 0;
+}
+
+/** Drops every cached answer and starts a new epoch. Cancels queries still in flight, so their late answers are discarded. */
+export function endClientSession(client: QueryClient): Promise<void> {
+  epochs.set(client, sessionEpoch(client) + 1);
+  return client.resetQueries();
+}
+
+/** Sign-out: forgets everything cached and starts a new epoch, so requests still in flight cannot refill the cache. */
+export function clearClientSession(client: QueryClient): void {
+  epochs.set(client, sessionEpoch(client) + 1);
+  client.clear();
+}
+
+/**
+ * For a mutation that writes its answer into the cache: `onMutate` remembers the epoch, `writeAnswer` skips the write if the
+ * session was dropped in the meantime. Invalidating afterwards is harmless (it reloads under the current session).
+ */
+export function sessionBoundWrites(client: QueryClient) {
+  return {
+    onMutate: (): number => sessionEpoch(client),
+    writeAnswer: <T>(startedIn: number | undefined, key: readonly unknown[], data: T): void => {
+      if (startedIn === sessionEpoch(client)) client.setQueryData(key, data);
+    },
+  };
+}
+
 export function createAppQueryClient(): QueryClient {
   // One reset at a time: a 401 that keeps coming back during the reload of the active views must not start another reset.
   let resetting = false;
@@ -22,8 +59,10 @@ export function createAppQueryClient(): QueryClient {
       onError: (error) => {
         if (error instanceof ApiError && error.kind === "unauthorized" && !resetting && holdsData(client)) {
           resetting = true;
+          // Other tabs share these cookies: they hold the same dead session.
+          announceSessionChange();
           // Not synchronously: this runs inside the cache's own notification.
-          queueMicrotask(() => void client.resetQueries().finally(() => (resetting = false)));
+          queueMicrotask(() => void endClientSession(client).finally(() => (resetting = false)));
         }
       },
     }),
@@ -43,7 +82,7 @@ export function resetOnRestoredPage(
   target: Pick<Window, "addEventListener" | "removeEventListener">,
 ) {
   const onPageShow = (event: Event) => {
-    if ((event as PageTransitionEvent).persisted) void client.resetQueries();
+    if ((event as PageTransitionEvent).persisted) void endClientSession(client);
   };
   target.addEventListener("pageshow", onPageShow);
   return () => target.removeEventListener("pageshow", onPageShow);

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { hardNavigate } from "@/lib/hard-navigation";
+import { announceSessionChange } from "@/lib/session-signal";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { Messages } from "@/lib/i18n/messages";
 import { safeRedirectPath } from "@/lib/security";
@@ -100,6 +101,7 @@ export function AuthForm({
       const { user } =
         mode === "login" ? await authApi.login(parsed.data) : await authApi.register(parsed.data);
       queryClient.setQueryData(currentUserKey, user);
+      announceSessionChange();
       hardNavigate(safeRedirectPath(searchParams.get("next"), homePath));
       // Success: the guard and the pending state stay in place until the page is replaced, so nothing can start a second
       // authentication (and a second session family) while the full-page navigation is under way.
