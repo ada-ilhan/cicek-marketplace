@@ -260,6 +260,14 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         CartCleared,
     }
 
+    /// <summary>The database stores microseconds. A clock reading with finer ticks would differ from what a cart row reads back, which
+    /// would make a "same instant" edit look like a changed timestamp for a reason that has nothing to do with the code under test.</summary>
+    private static DateTimeOffset MicrosecondAlignedNow()
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new DateTimeOffset(now.Ticks - (now.Ticks % 10), TimeSpan.Zero);
+    }
+
     private static async Task<(Guid ProductId, int Quantity)[]> CartContentAsync(ServiceProvider services, Guid customerId)
     {
         await using var scope = services.CreateAsyncScope();
@@ -283,7 +291,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
     public async Task A_cart_edit_committed_while_the_checkout_is_in_flight_refuses_the_checkout_and_is_kept(CartEdit edit)
     {
         database.SkipIfUnavailable();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new FakeTimeProvider(MicrosecondAlignedNow());
         await using var services = AppServices(clock);
         var seeded = await SeedAsync(services, clock, products: 2, stock: 10, customers: 1);
         var (first, second, customerId) = (seeded.Products[0], seeded.Products[1], seeded.Customers[0]);
@@ -359,7 +367,7 @@ public sealed class CheckoutRaceTests(PostgresTestDatabase database)
         }
 
         cart.SetQuantity(productId, 4, clock.GetUtcNow()); // same clock reading as the last cart write
-        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => editDb.SaveChangesAsync(Ct));
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => ((IAppDbContext)editDb).SaveChangesAsync(Ct));
         Assert.Equal((1, 1, 0), await CountsAsync(services, customerId));
         Assert.Empty(await CartContentAsync(services, customerId));
     }
