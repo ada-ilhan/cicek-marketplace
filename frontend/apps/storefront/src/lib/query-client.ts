@@ -1,5 +1,5 @@
 import { ApiError } from "@cicek/api-client";
-import { QueryCache, QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { retryTransientOnly } from "./query-retry";
 import { announceSessionChange } from "./session-signal";
 
@@ -27,9 +27,38 @@ export function sessionEpoch(client: QueryClient): number {
   return epochs.get(client) ?? 0;
 }
 
+/**
+ * Components that keep one person's private state in React state or in uncontrolled inputs (the checkout form: delivery
+ * details, the idempotency key, the order links of a finished checkout) are keyed on this counter, so a session change
+ * mounts them fresh instead of showing the previous session's state to whoever signs in next. A successful renewal of the
+ * same session never reaches here, so an active form survives it.
+ */
+const generations = new WeakMap<QueryClient, number>();
+const generationListeners = new WeakMap<QueryClient, Set<() => void>>();
+
+export function sessionGeneration(client: QueryClient): number {
+  return generations.get(client) ?? 0;
+}
+
+export function subscribeSessionGeneration(client: QueryClient, listener: () => void): () => void {
+  let set = generationListeners.get(client);
+  if (!set) generationListeners.set(client, (set = new Set()));
+  set.add(listener);
+  return () => void set.delete(listener);
+}
+
+/** The session this tab holds ended: new epoch, new generation, and no mutation (its variables, answer or error) is kept. */
+function startNewSession(client: QueryClient): void {
+  epochs.set(client, sessionEpoch(client) + 1);
+  generations.set(client, sessionGeneration(client) + 1);
+  // A mutation still running keeps going on the server (nothing is rolled back); only its result is no longer held here.
+  client.getMutationCache().clear();
+  generationListeners.get(client)?.forEach((listener) => listener());
+}
+
 /** Drops every cached answer and starts a new epoch. Cancels queries still in flight, so their late answers are discarded. */
 export function endClientSession(client: QueryClient): Promise<void> {
-  epochs.set(client, sessionEpoch(client) + 1);
+  startNewSession(client);
   const running: Promise<void> = client.resetQueries().finally(() => {
     if (resets.get(client) === running) resets.delete(client);
   });
@@ -42,7 +71,7 @@ const resets = new WeakMap<QueryClient, Promise<void>>();
 
 /** Sign-out: forgets everything cached and starts a new epoch, so requests still in flight cannot refill the cache. */
 export function clearClientSession(client: QueryClient): void {
-  epochs.set(client, sessionEpoch(client) + 1);
+  startNewSession(client);
   client.clear();
 }
 
@@ -64,24 +93,25 @@ export function createAppQueryClient(): QueryClient {
   // reload of the active views must not start another reset, nor announce one to the other tabs, or two tabs could keep
   // resetting each other.
   let resetting = false;
+  // A refusal from a query or from a mutation ("not signed in", after the renewal failed) means the same: the session is gone.
+  const onRefused = (error: unknown) => {
+    if (
+      error instanceof ApiError &&
+      error.kind === "unauthorized" &&
+      !resetting &&
+      !resets.has(client) &&
+      holdsData(client)
+    ) {
+      resetting = true;
+      // Other tabs share these cookies: they hold the same dead session.
+      announceSessionChange();
+      // Not synchronously: this runs inside the cache's own notification.
+      queueMicrotask(() => void endClientSession(client).finally(() => (resetting = false)));
+    }
+  };
   const client: QueryClient = new QueryClient({
-    queryCache: new QueryCache({
-      onError: (error) => {
-        if (
-          error instanceof ApiError &&
-          error.kind === "unauthorized" &&
-          !resetting &&
-          !resets.has(client) &&
-          holdsData(client)
-        ) {
-          resetting = true;
-          // Other tabs share these cookies: they hold the same dead session.
-          announceSessionChange();
-          // Not synchronously: this runs inside the cache's own notification.
-          queueMicrotask(() => void endClientSession(client).finally(() => (resetting = false)));
-        }
-      },
-    }),
+    queryCache: new QueryCache({ onError: onRefused }),
+    mutationCache: new MutationCache({ onError: onRefused }),
     defaultOptions: {
       queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: retryTransientOnly },
     },

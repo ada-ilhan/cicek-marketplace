@@ -157,3 +157,32 @@ test("signing out in one tab leads the other tabs away from the account", async 
   await expect(second.getByText(emailA)).toHaveCount(0);
   await context.close();
 });
+
+// The checkout form keeps what a customer typed in the page itself, not in the query cache. When the browser's account
+// changes in another tab, the next customer must find an empty form in this tab, not the previous customer's delivery details.
+test("a checkout form left open in one tab does not show its delivery details to the next customer", async ({
+  browser,
+}) => {
+  const emailB = await existingAccount(browser, "h");
+  const emailA = newEmail("i");
+  const context = await newPortalContext(browser, "customer");
+  const first = await context.newPage();
+  await register(first, emailA);
+  await first.goto("/checkout");
+  await first.getByLabel(/^Recipient name/).fill("Customer A Private Name");
+  await first.getByLabel(/^Address/).fill("Private Street 5");
+  await first.getByLabel(/^Gift message/).fill("a private note");
+  await expect(first.getByLabel(/^Address/)).toHaveValue("Private Street 5");
+
+  // A's session ends for the whole browser and B signs in in a second tab.
+  const second = await context.newPage();
+  for (const name of sessionCookieNames("customer")) await context.clearCookies({ name });
+  await second.goto("/login");
+  await signIn(second, emailB);
+
+  await expect(first.getByLabel(/^Recipient name/)).toHaveValue("", { timeout: 15_000 });
+  await expect(first.getByLabel(/^Address/)).toHaveValue("");
+  await expect(first.getByLabel(/^Gift message/)).toHaveValue("");
+  await expect(first.getByText("Customer A Private Name")).toHaveCount(0);
+  await context.close();
+});
