@@ -76,6 +76,7 @@ describe("seller application form shows the localized refusal", () => {
         ),
     );
     wrap(<SellerHome />, "az");
+    await screen.findByRole("button", { name: getMessages("az").market.seller.applySubmit });
     await fill("name", "Gül Evi");
     await fill("contactEmail", "g@example.com");
     await fill("contactPhone", "+994 12 000 00 00");

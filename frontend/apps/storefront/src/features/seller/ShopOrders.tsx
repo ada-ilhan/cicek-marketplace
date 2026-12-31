@@ -3,14 +3,15 @@
 import { ApiError, type OrderDetail } from "@cicek/api-client";
 import { Alert, Button, Card, ConfirmDialog, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { OrderDetailPanel, OrderList } from "@/features/orders/OrderComponents";
 import { bffFetch } from "@/lib/bff-client";
 import { sessionBoundWrites } from "@/lib/query-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { shopPath } from "./api";
+import { sellerKeys, shopPath } from "./api";
 import { ShopGate, ShopNav } from "./ShopDashboard";
+import { ShopRestrictionNotice } from "./ShopRestriction";
 
 export function ShopOrders({ shopId }: { shopId: string }) {
   const t = useI18n().messages.market.seller;
@@ -19,6 +20,9 @@ export function ShopOrders({ shopId }: { shopId: string }) {
       {(shop) => (
         <>
           <ShopNav shop={shop} />
+          <div className="mb-4 empty:hidden">
+            <ShopRestrictionNotice shop={shop} area="orders" />
+          </div>
           <OrderList
             endpoint={`${shopPath(shopId)}/orders`}
             detailHref={(orderNumber) => `/seller/shops/${shopId}/orders/${orderNumber}`}
@@ -48,6 +52,10 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
   // while the shop could fulfil orders is never shown again from memory after its status changed.
   const order = useQuery({ queryKey, queryFn: () => bffFetch<OrderDetail>(path), gcTime: 0 });
   const [confirming, setConfirming] = useState<ConfirmedAction | null>(null);
+  // Set when the order turned out to be in another state than the page showed (another transition won the race).
+  const [stale, setStale] = useState(false);
+  // Synchronous guard: a double click must not send the same transition twice before the busy state is rendered.
+  const inFlight = useRef(false);
   const session = sessionBoundWrites(queryClient);
   const act = useMutation({
     mutationFn: ({ action, reason }: { action: ShopAction; reason?: string }) =>
@@ -58,16 +66,40 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
     onMutate: session.onMutate,
     onSuccess: async (updated, _action, startedIn) => {
       setConfirming(null);
+      setStale(false);
       session.writeAnswer(startedIn, queryKey, updated);
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
+    // A refused transition is never shown as done. Reload the order (and the lists) so the page shows what the server holds.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void queryClient.invalidateQueries({ queryKey: sellerKeys.shop(shopId) });
+    },
+    onSettled: () => {
+      inFlight.current = false;
+    },
   });
+  const available = order.data?.availableActions as string[] | undefined;
+  // The reloaded order no longer offers the action that was being confirmed: the dialog closes instead of leaving a button
+  // that would be refused, and the page says that the order changed.
+  const confirmingStale = confirming !== null && available !== undefined && !available.includes(confirming);
+  const dialogAction = confirming !== null && !confirmingStale ? confirming : null;
+
+  function send(action: ShopAction, reason?: string) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setStale(false);
+    act.mutate(reason === undefined ? { action } : { action, reason });
+  }
 
   return (
     <ShopGate shopId={shopId}>
       {(shop) => (
         <>
           <ShopNav shop={shop} />
+          <div className="mb-4 empty:hidden">
+            <ShopRestrictionNotice shop={shop} area="orders" />
+          </div>
           {order.isPending ? (
             <Card className="flex justify-center py-16">
               <Spinner label={t.common.loading} />
@@ -90,7 +122,10 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
                   {order.data.status === "PendingPayment" ? (
                     <Alert tone="info">{t.seller.awaitingPayment}</Alert>
                   ) : null}
-                  {act.isError ? <Alert tone="error">{errorMessage(act.error, t)}</Alert> : null}
+                  {stale || confirmingStale ? <Alert tone="info">{t.common.stateChanged}</Alert> : null}
+                  {act.isError && !dialogAction && !stale && !confirmingStale ? (
+                    <Alert tone="error">{errorMessage(act.error, t)}</Alert>
+                  ) : null}
                   <div className="flex flex-wrap items-end gap-3">
                     {(order.data.availableActions as ShopAction[]).map((action) => (
                       <Button
@@ -98,22 +133,22 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
                         variant={action === "reject" ? "secondary" : "primary"}
                         loading={act.isPending && act.variables?.action === action}
                         disabled={act.isPending}
-                        onClick={() => (isConfirmed(action) ? setConfirming(action) : act.mutate({ action }))}
+                        onClick={() => (isConfirmed(action) ? setConfirming(action) : send(action))}
                       >
                         {t.seller.actions[action]}
                       </Button>
                     ))}
                   </div>
-                  {confirming ? (
+                  {dialogAction ? (
                     <ConfirmDialog
                       open
-                      title={t.seller.confirm[confirming].title}
-                      confirmLabel={t.seller.actions[confirming]}
+                      title={t.seller.confirm[dialogAction].title}
+                      confirmLabel={t.seller.actions[dialogAction]}
                       cancelLabel={t.common.cancel}
-                      confirmVariant={confirming === "reject" ? "secondary" : "primary"}
+                      confirmVariant={dialogAction === "reject" ? "secondary" : "primary"}
                       busy={act.isPending}
                       error={act.isError ? errorMessage(act.error, t) : null}
-                      {...(confirming === "reject"
+                      {...(dialogAction === "reject"
                         ? {
                             reason: {
                               label: t.seller.rejectReason,
@@ -121,13 +156,13 @@ export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; order
                             },
                           }
                         : {})}
-                      onConfirm={(reason) => act.mutate({ action: confirming, reason })}
+                      onConfirm={(reason) => send(dialogAction, reason)}
                       onCancel={() => {
                         setConfirming(null);
                         act.reset();
                       }}
                     >
-                      {t.seller.confirm[confirming].body}
+                      {t.seller.confirm[dialogAction].body}
                     </ConfirmDialog>
                   ) : null}
                 </Card>

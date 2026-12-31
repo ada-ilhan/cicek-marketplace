@@ -4,7 +4,7 @@ import { ApiError, type ShopManagement } from "@cicek/api-client";
 import { Alert, Button, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { SafeImage } from "@/components/SafeImage";
 import { ShopStatusBadge } from "@/components/StatusBadge";
 import { errorMessage } from "@/features/cart/api";
@@ -14,6 +14,8 @@ import { format } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sellerKeys, shopPath, useMyShop, useShopProducts } from "./api";
 import { ShopProfileEditor } from "./ShopProfileEditor";
+import { ShopRestrictionNotice } from "./ShopRestriction";
+import { shopCapabilities } from "./shop-policy";
 
 /** Loads the shop (API enforces membership) and renders children with it; handles loading/403/404/error. */
 export function ShopGate({
@@ -46,7 +48,9 @@ export function ShopGate({
     );
   }
 
-  return <>{children(shop.data)}</>;
+  // Keyed by the shop: switching shops mounts everything below fresh, so form fields, drafts and results of one shop
+  // are never shown (or saved) for another.
+  return <Fragment key={shop.data.id}>{children(shop.data)}</Fragment>;
 }
 
 export function ShopNav({ shop }: { shop: ShopManagement }) {
@@ -71,6 +75,11 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
   const t = useI18n().messages.market;
   const queryClient = useQueryClient();
   const session = sessionBoundWrites(queryClient);
+  // A refusal because the shop is no longer in the state the page showed (another tab, an administrator) reloads the shop.
+  const refreshShop = () => {
+    void queryClient.invalidateQueries({ queryKey: sellerKeys.shop(shopId) });
+    void queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
+  };
   const toggle = useMutation({
     mutationFn: (open: boolean) =>
       bffFetch<ShopManagement>(`${shopPath(shopId)}/${open ? "open" : "close"}`, { method: "POST" }),
@@ -79,6 +88,7 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
       session.writeAnswer(startedIn, sellerKeys.shop(shopId), shop);
       await queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
     },
+    onError: refreshShop,
   });
 
   const resubmit = useMutation({
@@ -88,66 +98,83 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
       session.writeAnswer(startedIn, sellerKeys.shop(shopId), shop);
       await queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
     },
+    onError: refreshShop,
   });
 
   return (
     <ShopGate shopId={shopId}>
-      {(shop) => (
-        <>
-          <ShopNav shop={shop} />
-          <Card className="flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="size-14 shrink-0 overflow-hidden rounded-xl bg-ink-100">
-                <SafeImage
-                  src={shop.imageUrl}
-                  alt=""
-                  fallbackLabel=""
-                  className="[&_span]:hidden [&_svg]:size-6"
-                />
+      {(shop) => {
+        const can = shopCapabilities(shop);
+        return (
+          <>
+            <ShopNav shop={shop} />
+            <Card className="flex flex-col gap-4">
+              <div className="flex items-center gap-3">
+                <div className="size-14 shrink-0 overflow-hidden rounded-xl bg-ink-100">
+                  <SafeImage
+                    src={shop.imageUrl}
+                    alt=""
+                    fallbackLabel=""
+                    className="[&_span]:hidden [&_svg]:size-6"
+                  />
+                </div>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ShopStatusBadge status={shop.status} labels={t.seller.shopStatuses} />
+                    <span className="break-all text-sm text-ink-600">/{shop.slug}</span>
+                  </div>
+                  {shop.myRole ? (
+                    <span className="text-xs text-ink-600">
+                      {format(t.seller.yourRole, { role: t.seller.roles[shop.myRole] })}
+                    </span>
+                  ) : null}
+                </div>
               </div>
-              <ShopStatusBadge status={shop.status} labels={t.seller.shopStatuses} />
-              <span className="text-sm text-ink-600">/{shop.slug}</span>
-            </div>
-            {shop.status === "PendingApproval" ? <Alert tone="info">{t.seller.pendingNotice}</Alert> : null}
-            {shop.status === "Rejected" ? (
-              <Alert tone="error">
-                {format(t.seller.rejectedNotice, { reason: shop.statusReason ?? "" })}
-              </Alert>
-            ) : null}
-            {shop.status === "Inactive" ? <Alert tone="info">{t.seller.inactiveNotice}</Alert> : null}
-            {shop.status === "Suspended" ? (
-              <Alert tone="error">
-                {format(t.seller.suspendedNotice, { reason: shop.statusReason ?? "" })}
-              </Alert>
-            ) : null}
-            {toggle.isError ? <Alert tone="error">{errorMessage(toggle.error, t)}</Alert> : null}
-            {resubmit.isError ? <Alert tone="error">{errorMessage(resubmit.error, t)}</Alert> : null}
-            {shop.myRole === "Owner" && shop.status === "Rejected" ? (
-              <div>
-                <Button loading={resubmit.isPending} onClick={() => resubmit.mutate()}>
-                  {t.seller.resubmit}
-                </Button>
-              </div>
-            ) : null}
-            {shop.myRole === "Owner" && shop.status === "Active" ? (
-              <div>
-                <Button variant="secondary" loading={toggle.isPending} onClick={() => toggle.mutate(false)}>
-                  {t.seller.close}
-                </Button>
-              </div>
-            ) : null}
-            {shop.myRole === "Owner" && shop.status === "Inactive" ? (
-              <div>
-                <Button loading={toggle.isPending} onClick={() => toggle.mutate(true)}>
-                  {t.seller.open}
-                </Button>
-              </div>
-            ) : null}
-          </Card>
-          <ShopOverview shopId={shopId} />
-          {shop.myRole === "Owner" ? <ShopProfileEditor shop={shop} /> : null}
-        </>
-      )}
+              {shop.status === "PendingApproval" ? <Alert tone="info">{t.seller.pendingNotice}</Alert> : null}
+              {shop.status === "Rejected" ? (
+                <Alert tone="error">
+                  {format(t.seller.rejectedNotice, { reason: shop.statusReason ?? "" })}
+                </Alert>
+              ) : null}
+              {shop.status === "Inactive" ? <Alert tone="info">{t.seller.inactiveNotice}</Alert> : null}
+              {shop.status === "Suspended" ? (
+                <Alert tone="error">
+                  {format(t.seller.suspendedNotice, { reason: shop.statusReason ?? "" })}
+                </Alert>
+              ) : null}
+              {toggle.isError ? <Alert tone="error">{errorMessage(toggle.error, t)}</Alert> : null}
+              {resubmit.isError ? <Alert tone="error">{errorMessage(resubmit.error, t)}</Alert> : null}
+              {can.resubmit ? (
+                <div>
+                  <Button loading={resubmit.isPending} onClick={() => resubmit.mutate()}>
+                    {t.seller.resubmit}
+                  </Button>
+                </div>
+              ) : null}
+              {can.close ? (
+                <div>
+                  <Button variant="secondary" loading={toggle.isPending} onClick={() => toggle.mutate(false)}>
+                    {t.seller.close}
+                  </Button>
+                </div>
+              ) : null}
+              {can.open ? (
+                <div>
+                  <Button loading={toggle.isPending} onClick={() => toggle.mutate(true)}>
+                    {t.seller.open}
+                  </Button>
+                </div>
+              ) : null}
+            </Card>
+            <ShopOverview shopId={shopId} />
+            {can.editProfile ? (
+              <ShopProfileEditor shop={shop} />
+            ) : (
+              <ShopRestrictionNotice shop={shop} area="profile" />
+            )}
+          </>
+        );
+      }}
     </ShopGate>
   );
 }

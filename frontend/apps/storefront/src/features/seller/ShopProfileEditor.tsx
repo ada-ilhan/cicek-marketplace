@@ -3,7 +3,7 @@
 import { ApiError, type ShopManagement } from "@cicek/api-client";
 import { Alert, Button, Card, TextAreaField, TextField } from "@cicek/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { sessionBoundWrites } from "@/lib/query-client";
@@ -13,7 +13,7 @@ import { ShopImageField } from "./ImageManager";
 import { profileFromShop, profileSchema, validationMessage, type ProfileField } from "./profile";
 
 /**
- * Owner-only profile form. Sends the version that was loaded, so an edit that raced with another change is rejected
+ * Owner-only profile form (the caller renders it only when the shop's status allows editing). Sends the version that was loaded, so an edit that raced with another change is rejected
  * (409) instead of silently overwriting it. Editing never changes the approval status.
  */
 export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
@@ -27,9 +27,12 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
   const [saved, setSaved] = useState(false);
   const [imageUrl, setImageUrl] = useState(shop.imageUrl ?? "");
   const [submitting, setSubmitting] = useState(false);
+  // Synchronous guard against a second submit event before the busy state is rendered.
+  const inFlight = useRef(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inFlight.current) return;
     setSaved(false);
     const parsed = profileSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
     if (!parsed.success) {
@@ -44,6 +47,7 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
 
     setErrors({});
     setFormError(null);
+    inFlight.current = true;
     setSubmitting(true);
     const startedIn = session.onMutate();
     try {
@@ -69,6 +73,7 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
         setFormError(errorMessage(error, t));
       }
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -87,7 +92,12 @@ export function ShopProfileEditor({ shop }: { shop: ShopManagement }) {
           <Alert tone="error">{formError}</Alert>
         </div>
       ) : null}
-      <form key={shop.version} onSubmit={onSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
+      <form
+        key={`${shop.id}:${shop.version}`}
+        onSubmit={onSubmit}
+        noValidate
+        className="grid gap-4 sm:grid-cols-2"
+      >
         <TextField label={t.seller.name} required maxLength={100} {...field("name")} />
         <TextField label={t.seller.contactEmail} type="email" required {...field("contactEmail")} />
         <div className="sm:col-span-2">

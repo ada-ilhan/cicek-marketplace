@@ -38,6 +38,8 @@ export const marketAz: MarketMessages = {
       "Mağaza sahibinin təsdiq gözləyən başqa müraciəti var. Əvvəlcə həmin müraciət nəticələndirilməlidir.",
     invalidValue: "Bu dəyər etibarlı deyil.",
     signInRequired: "Bu əməliyyat üçün daxil olmalısınız.",
+    stateChanged: "Bu qeydin vəziyyəti dəyişib; aktual məlumat yükləndi. Yoxlayıb yenidən cəhd edin.",
+    shopOperationNotAllowed: "Çiçəkçinin hazırkı vəziyyətində bu əməliyyat aparıla bilməz.",
   },
   catalog: {
     title: "Məhsullar",
@@ -219,6 +221,29 @@ export const marketAz: MarketMessages = {
   seller: {
     title: "Satıcı paneli",
     intro: "Çiçəkçinizi idarə edin, məhsul əlavə edin və sifarişləri izləyin.",
+    noShopsTitle: "Hələ çiçəkçiniz yoxdur",
+    noShopsDescription: "Aşağıdakı formla ilk müraciətinizi göndərin.",
+    applyProcess:
+      "Müraciət göndərilir, inzibatçı yoxlayır; təsdiqdən sonra məhsul əlavə edib satışa başlaya bilərsiniz.",
+    applyLimitNote:
+      "24 saat ərzində ən çox 3 müraciət göndərilə bilər; eyni anda yalnız bir müraciət təsdiq gözləyə bilər.",
+    applyPendingBlock:
+      "Təsdiq gözləyən müraciətiniz var. Nəticələnənə qədər yeni müraciət edə bilməzsiniz; mövcud müraciətinizi yuxarıdakı siyahıdan izləyə bilərsiniz.",
+    viewApplication: "Müraciətə bax",
+    rejectionReasonLabel: "Rədd səbəbi",
+    resubmitHint: "Məlumatları düzəldib yenidən müraciət etmək üçün açın.",
+    suspendedHint: "Dayandırılıb; yalnız baxmaq mümkündür.",
+    yourRole: "Rolunuz: {role}",
+    roles: { Owner: "Sahib", Staff: "İşçi" },
+    restrictedPending:
+      "Təsdiq gözləyən çiçəkçidə məhsul və sifariş əməliyyatları təsdiqdən sonra açılır. Bu müddətdə məlumatları və şəkli redaktə edə bilərsiniz.",
+    restrictedRejected:
+      "Rədd edilmiş çiçəkçidə məhsul və sifariş əməliyyatları aparıla bilməz. Məlumatları düzəldib yenidən müraciət edə bilərsiniz.",
+    restrictedSuspended:
+      "Dayandırılmış çiçəkçidə redaktə, məhsul və sifariş əməliyyatları aparıla bilməz; qeydlərə yalnız baxmaq olar. Suallar üçün inzibatçı ilə əlaqə saxlayın.",
+    ownerOnlyProfile: "Çiçəkçinin məlumatlarını redaktə etməyi və açıb-bağlamağı yalnız sahibi edə bilər.",
+    invalidPrice: "Düzgün qiymət daxil edin: 0-dan böyük, ən çox iki onluq.",
+    invalidStock: "Stok sıfır və ya daha böyük tam ədəd olmalıdır.",
     myShops: "Çiçəkçilərim",
     applyTitle: "Çiçəkçi müraciəti",
     applyDescription: "Müraciətiniz inzibatçı təsdiqindən sonra yayımlanır.",

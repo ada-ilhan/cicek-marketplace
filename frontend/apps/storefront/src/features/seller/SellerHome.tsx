@@ -1,17 +1,19 @@
 "use client";
 
 import { ApiError, type ShopManagement } from "@cicek/api-client";
-import { Alert, Button, Card, ErrorState, Spinner, TextAreaField, TextField } from "@cicek/ui";
+import { Alert, Button, Card, EmptyState, ErrorState, Spinner, TextAreaField, TextField } from "@cicek/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ShopStatusBadge } from "@/components/StatusBadge";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { localizeFieldErrors } from "@/lib/field-errors";
+import { format } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sellerKeys, useMyShops } from "./api";
 import { profileSchema, validationMessage, type ProfileField } from "./profile";
+import { hasPendingApplication, sortByAttention } from "./shop-policy";
 
 export function SellerHome() {
   const t = useI18n().messages.market;
@@ -29,29 +31,60 @@ export function SellerHome() {
             onRetry={() => void shops.refetch()}
             retryLabel={t.common.retry}
           />
-        ) : shops.data.length === 0 ? null : (
+        ) : shops.data.length === 0 ? (
+          <EmptyState title={t.seller.noShopsTitle} description={t.seller.noShopsDescription} />
+        ) : (
           <ul className="grid gap-4 sm:grid-cols-2">
-            {shops.data.map((shop) => (
+            {sortByAttention(shops.data).map((shop) => (
               <li key={shop.id}>
-                <Card className="flex items-center justify-between gap-4">
-                  <div>
-                    <p className="font-semibold">{shop.name}</p>
-                    <ShopStatusBadge status={shop.status} labels={t.seller.shopStatuses} />
-                  </div>
-                  <Link
-                    href={`/seller/shops/${shop.id}`}
-                    className="font-medium text-brand-700 hover:underline"
-                  >
-                    {t.seller.manage}
-                  </Link>
-                </Card>
+                <ShopCard shop={shop} />
               </li>
             ))}
           </ul>
         )}
       </section>
-      <ShopApplicationForm />
+      {/* While the list loads the form is not offered (it could be refused as a second pending application); if the list
+          cannot be loaded the form stays available and the server decides. */}
+      {shops.isPending ? null : shops.isSuccess && hasPendingApplication(shops.data) ? (
+        <Alert tone="info">{t.seller.applyPendingBlock}</Alert>
+      ) : (
+        <ShopApplicationForm />
+      )}{" "}
     </div>
+  );
+}
+
+function ShopCard({ shop }: { shop: ShopManagement }) {
+  const t = useI18n().messages.market.seller;
+  return (
+    <Card className="flex h-full flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="break-words font-semibold">{shop.name}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <ShopStatusBadge status={shop.status} labels={t.shopStatuses} />
+            {shop.myRole ? (
+              <span className="text-xs text-ink-600">
+                {format(t.yourRole, { role: t.roles[shop.myRole] })}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <Link
+          href={`/seller/shops/${shop.id}`}
+          className="inline-flex min-h-11 items-center font-medium text-brand-700 hover:underline"
+        >
+          {t.manage}
+        </Link>
+      </div>
+      {shop.status === "Rejected" ? (
+        <p className="text-sm text-ink-700">
+          <strong>{t.rejectionReasonLabel}:</strong> {shop.statusReason ?? "—"}
+          <span className="mt-1 block text-ink-600">{t.resubmitHint}</span>
+        </p>
+      ) : null}
+      {shop.status === "Suspended" ? <p className="text-sm text-ink-600">{t.suspendedHint}</p> : null}
+    </Card>
   );
 }
 
@@ -63,9 +96,16 @@ function ShopApplicationForm() {
   const [formError, setFormError] = useState<string | null>(null);
   const [created, setCreated] = useState<ShopManagement | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Synchronous guard: two submit events in the same tick would both see `submitting === false`.
+  const inFlight = useRef(false);
+  const success = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (created) success.current?.focus();
+  }, [created]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inFlight.current) return;
     const form = event.currentTarget;
     const parsed = profileSchema.safeParse(Object.fromEntries(new FormData(form)));
     if (!parsed.success) {
@@ -78,6 +118,7 @@ function ShopApplicationForm() {
       return;
     }
 
+    inFlight.current = true;
     setErrors({});
     setFormError(null);
     setSubmitting(true);
@@ -98,8 +139,13 @@ function ShopApplicationForm() {
         setErrors(localizeFieldErrors<ProfileField>(error.fieldErrors, t.common.invalidValue));
       } else {
         setFormError(errorMessage(error, t));
+        // A refused application (409 pending / 429 limit) may mean the list on the page is out of date: reload it.
+        if (error instanceof ApiError && (error.kind === "conflict" || error.kind === "rate_limited")) {
+          void queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
+        }
       }
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -108,10 +154,17 @@ function ShopApplicationForm() {
   return (
     <Card>
       <h2 className="text-xl font-semibold">{t.seller.applyTitle}</h2>
-      <p className="mb-4 text-sm text-ink-600">{t.seller.applyDescription}</p>
+      <p className="mb-1 text-sm text-ink-600">{t.seller.applyDescription}</p>
+      <p className="mb-1 text-sm text-ink-600">{t.seller.applyProcess}</p>
+      <p className="mb-4 text-sm text-ink-600">{t.seller.applyLimitNote}</p>
       {created ? (
-        <div className="mb-4">
-          <Alert tone="success">{t.seller.pendingNotice}</Alert>
+        <div ref={success} tabIndex={-1} className="mb-4 outline-none">
+          <Alert tone="success">
+            {t.seller.pendingNotice}{" "}
+            <Link href={`/seller/shops/${created.id}`} className="font-semibold underline">
+              {t.seller.viewApplication}
+            </Link>
+          </Alert>
         </div>
       ) : null}
       {formError ? (
@@ -119,7 +172,7 @@ function ShopApplicationForm() {
           <Alert tone="error">{formError}</Alert>
         </div>
       ) : null}
-      <form onSubmit={onSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={onSubmit} noValidate aria-busy={submitting} className="grid gap-4 sm:grid-cols-2">
         <TextField label={t.seller.name} required maxLength={100} {...field("name")} />
         <TextField label={t.seller.contactEmail} type="email" required {...field("contactEmail")} />
         <div className="sm:col-span-2">

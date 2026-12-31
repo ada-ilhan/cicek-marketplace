@@ -373,6 +373,10 @@ const SCREENSHOT_PAGES: ReadonlySet<string> = new Set([
   "login",
   "seller-home",
   "seller-dashboard",
+  "seller-products",
+  "seller-product-form",
+  "seller-orders",
+  "seller-order-detail",
   "admin-overview",
   "admin-shops",
 ]);
@@ -455,6 +459,47 @@ test("the customer purchase screens fit 320 px and their primary controls are to
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
+/**
+ * The florist screens held to 320 px (M4.3): home, dashboard, products, product form, orders and an order. Primary controls
+ * (the shop navigation links and the first form submit button) must be touch targets; selectors are language independent.
+ */
+test("the florist screens fit 320 px and their navigation is touch friendly", async () => {
+  test.setTimeout(120_000);
+  const page = world.seller;
+  await page.setViewportSize({ width: 320, height: 640 });
+  const overflowing: string[] = [];
+  const screens = [
+    { name: "seller-home", path: "/seller" },
+    { name: "seller-dashboard", path: `/seller/shops/${world.shopId}` },
+    { name: "seller-products", path: `/seller/shops/${world.shopId}/products` },
+    { name: "seller-product-form", path: `/seller/shops/${world.shopId}/products/${world.productId}` },
+    { name: "seller-orders", path: `/seller/shops/${world.shopId}/orders` },
+    { name: "seller-order-detail", path: `/seller/shops/${world.shopId}/orders/${world.orderNumber}` },
+  ];
+  const heights: Record<string, number> = {};
+  for (const screen of screens) {
+    await page.goto(screen.path);
+    await page.waitForLoadState("networkidle");
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    if (scrollWidth > innerWidth + 1) overflowing.push(`${screen.name}@320: ${scrollWidth}>${innerWidth}`);
+    if (screen.name === "seller-products") {
+      const link = page.locator(`main nav a[href="/seller/shops/${world.shopId}/orders"]`).first();
+      await expect(link).toBeVisible();
+      heights[screen.name] = (await link.boundingBox())!.height;
+    }
+    if (screen.name === "seller-product-form") {
+      const submit = page.locator('main form button[type="submit"]').first();
+      await expect(submit).toBeVisible();
+      heights[screen.name] = (await submit.boundingBox())!.height;
+    }
+  }
+  expect(overflowing).toEqual([]);
+  for (const [name, height] of Object.entries(heights)) expect(height, name).toBeGreaterThanOrEqual(43.5);
+  await page.setViewportSize({ width: 1280, height: 800 });
+});
 test("the mobile menu opens, exposes its state and closes with Escape", async () => {
   const page = world.visitor;
   await page.setViewportSize({ width: 390, height: 844 });

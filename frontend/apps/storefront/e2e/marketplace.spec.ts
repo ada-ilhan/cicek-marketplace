@@ -121,7 +121,10 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await seller.getByLabel(label("Price")).fill("0");
   await seller.getByLabel(label("Stock quantity")).fill("5");
   await seller.getByRole("button", { name: "Save" }).click();
-  await expect(seller.getByText("This field is required.").first()).toBeVisible(); // validation error shown
+  // A price of 0 is refused with the specific price message (an empty price still says "required").
+  await expect(
+    seller.getByText("Enter a valid price: more than 0, with at most two decimals.").first(),
+  ).toBeVisible();
 
   await seller.getByLabel(label("Price")).fill("45.50");
   await seller.getByRole("button", { name: "Save" }).click();
