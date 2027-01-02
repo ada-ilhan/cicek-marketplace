@@ -30,13 +30,19 @@ import { adminKeys, adminShopPath, useAdminShop, useAdminShops } from "./api";
 
 const statuses: ShopStatus[] = ["PendingApproval", "Active", "Inactive", "Suspended", "Rejected"];
 
+/** The status filter starts from the address (`?status=`); a navigation to another filter remounts the list on it. */
 export function AdminShopList() {
+  const requested = useSearchParams().get("status");
+  const initial: ShopStatus | "" = statuses.includes(requested as ShopStatus)
+    ? (requested as ShopStatus)
+    : "";
+  return <AdminShopListView key={initial} initial={initial} />;
+}
+
+function AdminShopListView({ initial }: { initial: ShopStatus | "" }) {
   const { messages } = useI18n();
   const t = messages.admin.shops;
-  const initial = useSearchParams().get("status");
-  const [status, setStatus] = useState<ShopStatus | "">(
-    statuses.includes(initial as ShopStatus) ? (initial as ShopStatus) : "",
-  );
+  const [status, setStatus] = useState<ShopStatus | "">(initial);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -138,6 +144,7 @@ export function AdminShopList() {
                 cell: ({ shop }) => (
                   <Link
                     href={`/admin/shops/${shop.id}`}
+                    aria-label={`${t.open}: ${shop.name}`}
                     className="font-medium text-brand-700 hover:underline"
                   >
                     {t.open}

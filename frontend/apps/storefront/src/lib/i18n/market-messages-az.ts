@@ -89,6 +89,7 @@ export const marketAz: MarketMessages = {
     upload: "Şəkil yüklə",
     uploading: "Yüklənir",
     fileHint: "JPEG, PNG və ya WebP; ən çoxu 5 MB. Hər məhsul üçün ən çoxu {max} şəkil.",
+    shopFileHint: "JPEG, PNG və ya WebP; ən çoxu 5 MB. Hər çiçəkçi üçün bir şəkil.",
     remove: "Sil",
     moveEarlier: "Önə çək",
     moveLater: "Sona çək",

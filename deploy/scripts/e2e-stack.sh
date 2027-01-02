@@ -102,6 +102,16 @@ fi
 compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrator create-admin --email e2e-admin@example.com \
   > /dev/null || { dump_logs; exit 1; }
 
+# A read-only back-office account for the Support scenarios. TEST STACK ONLY (an isolated, throw-away database): it is created
+# with the same DbMigrator command, then its role is switched from Administrator to Support, the role the product defines for
+# customer support. No production provisioning path exists or is changed by this; the password is the stack's random one.
+SUPPORT_SQL="DELETE FROM cicek.idn_user_roles WHERE user_id = (SELECT id FROM cicek.idn_users WHERE normalized_email = 'E2E-SUPPORT@EXAMPLE.COM') AND role_id = (SELECT id FROM cicek.idn_roles WHERE name = 'Administrator');
+INSERT INTO cicek.idn_user_roles (user_id, role_id) SELECT u.id, r.id FROM cicek.idn_users u CROSS JOIN cicek.idn_roles r WHERE u.normalized_email = 'E2E-SUPPORT@EXAMPLE.COM' AND r.name = 'Support' ON CONFLICT DO NOTHING;"
+compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrator create-admin --email e2e-support@example.com \
+  > /dev/null || { dump_logs; exit 1; }
+compose exec -T -e PGPASSWORD="$(setting POSTGRES_ADMIN_PASSWORD)" postgres \
+  psql -U postgres -d cicek -v ON_ERROR_STOP=1 -q -c "$SUPPORT_SQL" > /dev/null || { dump_logs; exit 1; }
+
 cd "$ROOT/frontend/apps/storefront"
 # The stack is external to Playwright (no webServer is started); every portal has its own URL.
 export E2E_EXTERNAL_STACK=1
@@ -112,8 +122,10 @@ export E2E_CUSTOMER_B_URL="http://localhost:$CUSTOMER_B_PORT"
 export E2E_API_URL="http://localhost:$API_PORT"
 export E2E_FULL_STACK=1
 export E2E_ADMIN_EMAIL=e2e-admin@example.com
+export E2E_SUPPORT_EMAIL=e2e-support@example.com
 E2E_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)"
 export E2E_ADMIN_PASSWORD
+export E2E_SUPPORT_PASSWORD="$E2E_ADMIN_PASSWORD"
 
 # shellcheck disable=SC2086
 if ! npx playwright test ${E2E_PLAYWRIGHT_ARGS:-}; then

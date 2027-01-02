@@ -46,6 +46,32 @@ export function ConfirmDialog({
   const [reasonText, setReasonText] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
 
+  // While open, the rest of the page is inert (not focusable, not clickable, hidden from assistive technology) and the page
+  // behind does not scroll. Declared before the focus effect so that, on close, the page is live again before focus returns.
+  useEffect(() => {
+    if (!open) return;
+    const overlay = panelRef.current?.parentElement;
+    if (!overlay) return;
+    const made: Element[] = [];
+    for (let node: HTMLElement | null = overlay; node && node !== document.body; node = node.parentElement) {
+      const parent: HTMLElement | null = node.parentElement;
+      if (!parent) break;
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling !== node && !sibling.hasAttribute("inert")) {
+          sibling.setAttribute("inert", "");
+          made.push(sibling);
+        }
+      }
+    }
+
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      for (const element of made) element.removeAttribute("inert");
+      document.body.style.overflow = overflow;
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -96,7 +122,7 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex w-full max-w-md flex-col gap-4 rounded-card bg-surface p-6 shadow-xl"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-card bg-surface p-6 shadow-xl"
       >
         <h2 id={titleId} className="text-lg font-semibold">
           {title}

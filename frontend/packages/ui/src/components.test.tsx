@@ -167,3 +167,64 @@ describe("ConfirmDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+describe("ConfirmDialog page isolation", () => {
+  it("makes the rest of the page inert and stops it scrolling while open, and restores both and the focus on close", async () => {
+    const { ConfirmDialog } = await import("./ConfirmDialog");
+    function Page({ open }: { open: boolean }) {
+      return (
+        <>
+          <nav aria-label="Site">
+            <button>Menu</button>
+          </nav>
+          <main>
+            <button>Trigger</button>
+            <ConfirmDialog
+              open={open}
+              title="Sure?"
+              confirmLabel="Yes"
+              cancelLabel="No"
+              onConfirm={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </main>
+        </>
+      );
+    }
+    const { rerender, container } = render(<Page open={false} />);
+    screen.getByRole("button", { name: "Trigger" }).focus();
+    document.body.style.overflow = "auto";
+
+    rerender(<Page open />);
+    expect(container.querySelector("nav")).toHaveAttribute("inert");
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("inert");
+    expect(screen.getByRole("dialog").closest("[inert]")).toBeNull();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(<Page open={false} />);
+    expect(container.querySelector("nav")).not.toHaveAttribute("inert");
+    expect(document.body.style.overflow).toBe("auto");
+    expect(screen.getByRole("button", { name: "Trigger" })).toHaveFocus();
+  });
+
+  it("does not cancel with Escape while the confirmed action is still running", async () => {
+    const { ConfirmDialog } = await import("./ConfirmDialog");
+    const onCancel = vi.fn();
+    render(
+      <ConfirmDialog
+        open
+        busy
+        title="Sure?"
+        confirmLabel="Yes"
+        cancelLabel="No"
+        onConfirm={vi.fn()}
+        onCancel={onCancel}
+      />,
+    );
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "No" })).toBeDisabled();
+  });
+});

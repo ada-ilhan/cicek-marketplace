@@ -22,6 +22,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { sessionBoundWrites } from "@/lib/query-client";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { adminKeys, useAdminCategories } from "./api";
+import { parseSortOrder } from "./sort-order";
 
 export function AdminCategories() {
   const { messages } = useI18n();
@@ -89,6 +90,7 @@ export function AdminCategories() {
               cell: (category) => (
                 <Button
                   variant="ghost"
+                  aria-label={`${t.edit}: ${category.name}`}
                   onClick={() => {
                     setEditSaved(false);
                     setEditing(category);
@@ -127,6 +129,7 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   const [parentId, setParentId] = useState("");
   const [sortOrder, setSortOrder] = useState("0");
   const [nameError, setNameError] = useState<string | null>(null);
+  const [sortError, setSortError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const guard = useSingleFlight();
   const session = sessionBoundWrites(queryClient);
@@ -135,7 +138,7 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
     mutationFn: () =>
       bffFetch<Category>("/api/bff/v1/admin/categories", {
         method: "POST",
-        body: { name: name.trim(), parentId: parentId || null, sortOrder: Number(sortOrder) || 0 },
+        body: { name: name.trim(), parentId: parentId || null, sortOrder: parseSortOrder(sortOrder) ?? 0 },
       }),
     onMutate: session.onMutate,
     // The typed values are only cleared once the server confirmed the category; a failure keeps them for a second try.
@@ -155,7 +158,13 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
       return;
     }
 
+    if (parseSortOrder(sortOrder) === null) {
+      setSortError(t.sortOrderInvalid);
+      return;
+    }
+
     setNameError(null);
+    setSortError(null);
     guard.run(() => create.mutate());
   }
 
@@ -187,6 +196,7 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
           min={0}
           max={10000}
           value={sortOrder}
+          errors={sortError ? [sortError] : undefined}
           onChange={(e) => setSortOrder(e.target.value)}
         />
         <div className="sm:col-span-4">
@@ -216,6 +226,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
   const [name, setName] = useState(category.name);
   const [sortOrder, setSortOrder] = useState(String(category.sortOrder));
   const [isActive, setIsActive] = useState(category.isActive);
+  const [sortError, setSortError] = useState<string | null>(null);
   const guard = useSingleFlight();
   const session = sessionBoundWrites(queryClient);
   const save = useMutation({
@@ -223,7 +234,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
     mutationFn: () =>
       bffFetch<Category>(`/api/bff/v1/admin/categories/${category.id}`, {
         method: "PUT",
-        body: { name: name.trim(), sortOrder: Number(sortOrder) || 0, isActive },
+        body: { name: name.trim(), sortOrder: parseSortOrder(sortOrder) ?? 0, isActive },
       }),
     onMutate: session.onMutate,
     onSuccess: async () => {
@@ -243,7 +254,14 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
       <form
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          if (name.trim()) guard.run(() => save.mutate());
+          if (!name.trim()) return;
+          if (parseSortOrder(sortOrder) === null) {
+            setSortError(t.sortOrderInvalid);
+            return;
+          }
+
+          setSortError(null);
+          guard.run(() => save.mutate());
         }}
         className="grid gap-4 sm:grid-cols-4"
       >
@@ -262,6 +280,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
           min={0}
           max={10000}
           value={sortOrder}
+          errors={sortError ? [sortError] : undefined}
           onChange={(e) => setSortOrder(e.target.value)}
         />
         <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium">

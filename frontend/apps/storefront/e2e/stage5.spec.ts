@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { PORTAL_URLS, newPortalPage, type PortalName } from "./portals";
+import { PORTAL_URLS, newPortalContext, newPortalPage, type PortalName } from "./portals";
 
 // Stage 5: localization persistence, image handling, responsive layout and accessibility for all three roles.
 // Full stack (storefront → BFF → API → PostgreSQL); enable like marketplace.spec.ts. Data is created through the BFF as the
@@ -440,7 +440,7 @@ test("no page overflows horizontally at 390, 430, 768 and 1280 px (customer, flo
         (viewport.name === "390" || viewport.name === "1280")
       ) {
         await page.screenshot({
-          path: `${process.env.E2E_SCREENSHOT_DIR}/${entry.name}-${viewport.name}.png`,
+          path: `${process.env.E2E_SCREENSHOT_DIR}/${test.info().project.name}-${entry.name}-${viewport.name}.png`,
           fullPage: true,
         });
       }
@@ -600,4 +600,202 @@ test("axe: no serious or critical accessibility violations on any audited page a
   }
   console.log(`axe audited ${audited} page/viewport combinations`);
   expect(problems).toEqual([]);
+});
+
+// ---- Support (read-only back office) and administrator account transitions, real browser ---------------------------
+// The Support account exists only in the isolated end-to-end stack (deploy/scripts/e2e-stack.sh): no privileged account can
+// be registered, and the production provisioning path is untouched. Effective permissions of Support: system.status.read,
+// orders.read, admin.overview.read and users.read.
+
+const SUPPORT_EMAIL = process.env.E2E_SUPPORT_EMAIL ?? "";
+const SUPPORT_PASSWORD = process.env.E2E_SUPPORT_PASSWORD ?? "";
+const READ_ONLY_NOTE = "With your role you can view orders but not change them.";
+
+async function shot(page: Page, name: string, viewport: { width: number; height: number }) {
+  if (!process.env.E2E_SCREENSHOT_DIR) return;
+  await page.setViewportSize(viewport);
+  await page.waitForLoadState("networkidle");
+  await page.screenshot({
+    path: `${process.env.E2E_SCREENSHOT_DIR}/${test.info().project.name}-${name}-${viewport.width}.png`,
+    fullPage: true,
+  });
+}
+
+test("Support sees the read-only back office only: orders, overview, users and system status, with no intervention", async ({
+  browser,
+}) => {
+  test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
+  const support = await newPage(browser, "admin");
+  await login(support, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
+
+  const nav = support.getByRole("navigation", { name: "Administration" });
+  for (const name of ["Overview", "Orders", "Users", "System status"])
+    await expect(nav.getByRole("link", { name })).toBeVisible();
+  for (const name of ["Florists", "Categories"]) await expect(nav.getByRole("link", { name })).toHaveCount(0);
+  // The dashboard offers no shop-review link to an account that may not review shops.
+  await expect(support.getByRole("link", { name: "Review applications" })).toHaveCount(0);
+  await shot(support, "support-overview", { width: 390, height: 844 });
+  await shot(support, "support-overview", { width: 1280, height: 800 });
+
+  await support.goto(`/admin/orders/${world.orderNumber}`);
+  await expect(support.getByText(READ_ONLY_NOTE)).toBeVisible();
+  await expect(support.getByLabel(label("Payment reference"))).toHaveCount(0);
+  await expect(support.getByRole("button", { name: "Record payment manually" })).toHaveCount(0);
+  await expect(support.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+  await shot(support, "support-order-detail", { width: 390, height: 844 });
+  await shot(support, "support-order-detail", { width: 1280, height: 800 });
+
+  await support.goto("/admin/users");
+  await expect(support.getByRole("heading", { level: 1, name: "Users" })).toBeVisible();
+  await support.goto("/admin/system");
+  await expect(support.getByText("Database and migrations ready")).toBeVisible();
+
+  // A route the role may not use shows access denied, and the API refuses the mutation whatever the page offers.
+  await support.goto("/admin/categories");
+  await expect(support.getByRole("heading", { name: "Access denied" })).toBeVisible();
+  await shot(support, "support-access-denied", { width: 390, height: 844 });
+  for (const action of ["cancel", "record-payment"]) {
+    const refused = await support.request.fetch(`/api/bff/v1/admin/orders/${world.orderNumber}/${action}`, {
+      method: "POST",
+      headers: bffHeadersOf(support),
+      data: action === "cancel" ? { reason: "x" } : { reference: "x" },
+    });
+    expect(refused.status(), action).toBe(403);
+  }
+  const shops = await support.request.fetch("/api/bff/v1/admin/shops", { headers: bffHeadersOf(support) });
+  expect(shops.status()).toBe(403);
+  await support.context().close();
+});
+
+test("after Administrator signs out and Support signs in on the same tab, nothing the Administrator typed or opened is left", async ({
+  browser,
+}) => {
+  test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
+  const page = await newPage(browser, "admin");
+  await login(page, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
+  await page.goto(`/admin/orders/${world.orderNumber}`);
+  await page.getByLabel(label("Payment reference")).fill("ADMIN-ONLY-REFERENCE");
+  await page.getByRole("button", { name: "Cancel order" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("textbox").fill("admin private reason");
+  await shot(page, "admin-cancel-dialog", { width: 390, height: 844 });
+  await shot(page, "admin-cancel-dialog", { width: 1280, height: 800 });
+
+  // Signing out (the real control) ends the administrator's session; the dialog and the typed text must go with it.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText("ADMIN-ONLY-REFERENCE")).toHaveCount(0);
+  await login(page, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
+  await page.goto(`/admin/orders/${world.orderNumber}`);
+
+  await expect(page.getByText(READ_ONLY_NOTE)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByLabel(label("Payment reference"))).toHaveCount(0);
+  await expect(page.locator('input[value="ADMIN-ONLY-REFERENCE"], textarea')).toHaveCount(0);
+  await expect(page.getByText("admin private reason")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Categories" })).toHaveCount(0);
+  await page.context().close();
+});
+
+test("when the administrator's session ends (cookies gone) and Support signs in, the open form and dialog are not shown to Support", async ({
+  browser,
+}) => {
+  test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
+  const context = await newPortalContext(browser, "admin");
+  const page = await context.newPage();
+  pageOrigins.set(page, PORTAL_URLS.admin);
+  await login(page, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
+  await page.goto(`/admin/orders/${world.orderNumber}`);
+  await page.getByLabel(label("Payment reference")).fill("EXPIRED-SESSION-REFERENCE");
+
+  // The session ends underneath the open page (as on expiry): every request now answers 401.
+  for (const name of ["cicek_admin_at", "cicek_admin_rt"]) await context.clearCookies({ name });
+  await page.goto("/login");
+  await login(page, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
+  await page.goto(`/admin/orders/${world.orderNumber}`);
+
+  await expect(page.getByText(READ_ONLY_NOTE)).toBeVisible();
+  await expect(page.getByText("EXPIRED-SESSION-REFERENCE")).toHaveCount(0);
+  await expect(page.locator('input[value="EXPIRED-SESSION-REFERENCE"]')).toHaveCount(0);
+  await context.close();
+});
+
+test("signing out in one administrator tab leads the other tab away and leaves none of its private form", async ({
+  browser,
+}) => {
+  const context = await newPortalContext(browser, "admin");
+  const first = await context.newPage();
+  pageOrigins.set(first, PORTAL_URLS.admin);
+  await login(first, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
+  const second = await context.newPage();
+  await second.goto(`/admin/orders/${world.orderNumber}`);
+  await second.getByLabel(label("Payment reference")).fill("SECOND-TAB-REFERENCE");
+
+  await first.getByRole("button", { name: "Sign out" }).click();
+
+  await expect(second).toHaveURL(/\/login/, { timeout: 15_000 });
+  await expect(second.getByText("SECOND-TAB-REFERENCE")).toHaveCount(0);
+  await context.close();
+});
+
+/**
+ * 320 px is the narrowest phone width the back office is held to: the whole administrator workflow must fit without
+ * page-level overflow, the consequential dialog must fit the viewport, and the navigation control must be a touch target.
+ */
+test("the administrator workflow fits 320 px: pages, navigation control and the cancellation dialog", async () => {
+  test.setTimeout(120_000);
+  const page = world.admin;
+  await page.setViewportSize({ width: 320, height: 640 });
+  const overflowing: string[] = [];
+  const screens = [
+    ["admin-overview", "/admin"],
+    ["admin-pending-applications", "/admin/shops?status=PendingApproval"],
+    ["admin-pending-shop-detail", `/admin/shops/${world.pendingShopId}`],
+    ["admin-orders", "/admin/orders"],
+    ["admin-order-detail", `/admin/orders/${world.orderNumber}`],
+    ["admin-categories", "/admin/categories"],
+    ["admin-users", "/admin/users"],
+    ["admin-system", "/admin/system"],
+  ] as const;
+  for (const [name, path] of screens) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    if (scrollWidth > innerWidth + 1) overflowing.push(`${name}@320: ${scrollWidth}>${innerWidth}`);
+    if (process.env.E2E_SCREENSHOT_DIR && ["admin-overview", "admin-order-detail"].includes(name))
+      await page.screenshot({
+        path: `${process.env.E2E_SCREENSHOT_DIR}/${test.info().project.name}-${name}-320.png`,
+        fullPage: true,
+      });
+  }
+  expect(overflowing).toEqual([]);
+
+  const menu = page.getByRole("button", { name: "Menu" });
+  const menuBox = await menu.boundingBox();
+  expect(menuBox!.height).toBeGreaterThanOrEqual(40);
+
+  await page.goto(`/admin/orders/${world.orderNumber}`);
+  await page.getByRole("button", { name: "Cancel order" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const box = (await dialog.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(320 + 1);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(640 + 1);
+  await expect(dialog.getByRole("button", { name: "Confirm" })).toBeVisible();
+  // The page behind the dialog is inert: nothing outside it takes focus or clicks.
+  await expect(page.locator("[inert]").first()).toBeAttached();
+  await expect(dialog.locator("xpath=ancestor-or-self::*[@inert]")).toHaveCount(0);
+  await page.screenshot({
+    path: process.env.E2E_SCREENSHOT_DIR
+      ? `${process.env.E2E_SCREENSHOT_DIR}/${test.info().project.name}-admin-cancel-dialog-320.png`
+      : test.info().outputPath("dialog-320.png"),
+  });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("[inert]")).toHaveCount(0);
 });

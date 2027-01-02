@@ -390,8 +390,8 @@ describe("categories", () => {
     ]);
     vi.stubGlobal("fetch", api.fn);
     wrapWith(testClient(), asAdmin(<AdminCategories />));
-    const rows = await screen.findAllByRole("button", { name: t.categories.edit });
-    await userEvent.click(rows[1]!);
+    // Each row's action is named after its row (not just "Edit" repeated).
+    await userEvent.click(await screen.findByRole("button", { name: `${t.categories.edit}: Roses` }));
     await userEvent.click(await screen.findByRole("button", { name: t.categories.save }));
 
     expect(await screen.findByText(t.categories.saved)).toBeInTheDocument();
