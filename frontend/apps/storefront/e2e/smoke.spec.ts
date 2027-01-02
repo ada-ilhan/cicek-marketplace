@@ -511,12 +511,16 @@ if (!EXTERNAL_STACK) {
       expect(
         (await server.request("/api/bff/v1/admin/overview", { headers: { cookie: SESSIONS.admin } })).status,
       ).toBe(200);
-      expect(api.requests).toEqual(["GET /api/v1/admin/overview"]);
+      // The read-only system status screen (M4.4) is the one further administrator operation the portal forwards.
+      expect(
+        (await server.request("/api/bff/v1/admin/system/status", { headers: { cookie: SESSIONS.admin } }))
+          .status,
+      ).toBe(200);
+      expect(api.requests).toEqual(["GET /api/v1/admin/overview", "GET /api/v1/admin/system/status"]);
       for (const [method, pathname] of [
         ["GET", "/api/bff/v1/my/shops"],
         ["POST", "/api/bff/v1/checkout"],
         ["GET", "/api/bff/v1/categories"],
-        ["GET", "/api/bff/v1/admin/system/status"],
         ["POST", "/api/bff/v1/shops"],
       ] as const) {
         const response = await server.request(pathname, {
@@ -526,7 +530,7 @@ if (!EXTERNAL_STACK) {
         expect(response.status, `${method} ${pathname}`).toBe(404);
         denied(response.body);
       }
-      expect(api.requests).toEqual(["GET /api/v1/admin/overview"]);
+      expect(api.requests).toEqual(["GET /api/v1/admin/overview", "GET /api/v1/admin/system/status"]);
     });
   });
 
