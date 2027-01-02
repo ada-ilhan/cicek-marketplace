@@ -3,6 +3,7 @@
 import type { CartLine } from "@cicek/api-client";
 import { Alert, Button, buttonClasses, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { format, formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cartApi, errorMessage, useCart, useCartMutation } from "./api";
@@ -15,6 +16,11 @@ export function CartView() {
     cartApi.setItem(productId, quantity),
   );
   const removeItem = useCartMutation((productId: string) => cartApi.removeItem(productId));
+  // The removed line takes its button with it: focus moves to the cart region rather than falling back to the page.
+  const regionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (removeItem.isSuccess) regionRef.current?.focus();
+  }, [removeItem.isSuccess]);
 
   if (cart.isPending) {
     return (
@@ -36,15 +42,17 @@ export function CartView() {
 
   if (cart.data.shops.length === 0) {
     return (
-      <EmptyState
-        title={t.cart.emptyTitle}
-        description={t.cart.emptyDescription}
-        action={
-          <Link href="/products" className={buttonClasses("primary")}>
-            {t.cart.browse}
-          </Link>
-        }
-      />
+      <div ref={regionRef} tabIndex={-1} className="outline-none">
+        <EmptyState
+          title={t.cart.emptyTitle}
+          description={t.cart.emptyDescription}
+          action={
+            <Link href="/products" className={buttonClasses("primary")}>
+              {t.cart.browse}
+            </Link>
+          }
+        />
+      </div>
     );
   }
 
@@ -59,7 +67,7 @@ export function CartView() {
       : "";
 
   return (
-    <div className="flex flex-col gap-6" aria-busy={busy}>
+    <div ref={regionRef} tabIndex={-1} className="flex flex-col gap-6 outline-none" aria-busy={busy}>
       <p role="status" className="sr-only">
         {announcement}
       </p>
@@ -102,7 +110,14 @@ export function CartView() {
             {t.cart.checkout}
           </Link>
         ) : (
-          <Button disabled>{t.cart.checkout}</Button>
+          <>
+            <span id="cart-checkout-blocked" className="sr-only">
+              {t.cart.issuesAlert}
+            </span>
+            <Button disabled aria-describedby="cart-checkout-blocked">
+              {t.cart.checkout}
+            </Button>
+          </>
         )}
       </Card>
     </div>

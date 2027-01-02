@@ -47,6 +47,42 @@ describe("AdminShell access control (UX layer; the API enforces the same permiss
     expect(screen.queryByText("secret admin content")).not.toBeInTheDocument();
   });
 
+  it("tells a signed-in Support user the role lacks the page, with no sign-in link, and points to a permitted page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        json(200, {
+          id: "2",
+          email: "support@example.com",
+          roles: ["Support"],
+          permissions: [adminPermissions.orders, adminPermissions.overview, adminPermissions.users],
+        }),
+      ),
+    );
+    wrap(<AdminShell permission={adminPermissions.categories}>secret admin content</AdminShell>);
+
+    expect(await screen.findByText(t.accessDenied.title)).toBeInTheDocument();
+    expect(screen.getByText(t.accessDenied.forbiddenDescription)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: t.accessDenied.signIn })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: `Go to ${t.nav.overview}` })).toHaveAttribute("href", "/admin");
+    expect(screen.queryByText("secret admin content")).not.toBeInTheDocument();
+  });
+
+  it("offers no link at all when the signed-in user holds no administrator permission", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          json(200, { id: "1", email: "c@example.com", roles: ["Customer"], permissions: [] }),
+        ),
+    );
+    wrap(<AdminShell permission={adminPermissions.shops}>secret admin content</AdminShell>);
+
+    expect(await screen.findByText(t.accessDenied.forbiddenDescription)).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("shows a not-admitted state with a sign-out, and no content or retry loop, when the portal refuses the identity (403)", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       json(403, {

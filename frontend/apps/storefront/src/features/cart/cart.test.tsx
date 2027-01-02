@@ -79,9 +79,12 @@ describe("CartView", () => {
 
     expect(await screen.findByText("Gül Bahçesi")).toBeInTheDocument();
     expect(screen.getByText(t.cart.issues.ProductUnavailable)).toBeInTheDocument();
-    expect(screen.getByText(t.cart.issuesAlert)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(t.cart.issuesAlert);
     expect(screen.getByText(t.cart.splitNotice)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: t.cart.checkout })).toBeDisabled();
+    const checkout = screen.getByRole("button", { name: t.cart.checkout });
+    expect(checkout).toBeDisabled();
+    // The disabled control carries its reason programmatically, not only in the alert above.
+    expect(checkout).toHaveAccessibleDescription(t.cart.issuesAlert);
     expect(screen.getAllByText(/230\.00/).length).toBeGreaterThan(0);
   });
 
@@ -137,6 +140,25 @@ describe("CartView", () => {
     // The refused change is not shown as done: the control shows what the server holds.
     expect(screen.getByRole("combobox", { name: `${t.cart.quantity}: Roses` })).toHaveValue("2");
     expect(screen.queryByText(/Cart updated/)).not.toBeInTheDocument();
+  });
+
+  it("moves focus to the cart region after a line is removed, instead of losing it with the removed button", async () => {
+    const without = {
+      ...cart,
+      canCheckout: true,
+      shops: [cart.shops[1]!],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, { ...cart, canCheckout: true }))
+      .mockImplementation(async () => json(200, without));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CartView />);
+
+    await userEvent.click(await screen.findByRole("button", { name: `${t.cart.remove} Roses` }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: `${t.cart.remove} Roses` })).toBeNull());
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(document.activeElement).toHaveAttribute("tabindex", "-1");
   });
 
   it("renders the empty state", async () => {

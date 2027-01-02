@@ -20,6 +20,7 @@ import { useState, type FormEvent } from "react";
 import { DataTable } from "@/components/DataTable";
 import { PagerButtons } from "@/components/PagerButtons";
 import { ShopStatusBadge } from "@/components/StatusBadge";
+import { WrappableEmail } from "@/components/WrappableEmail";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { format, formatDateTime } from "@/lib/format";
@@ -262,10 +263,12 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
         ) : null}
         <dl className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm [overflow-wrap:anywhere] sm:grid-cols-[10rem_minmax(0,1fr)]">
           <dt className="text-ink-600">{t.owner}</dt>
-          <dd className="break-all">{ownerEmail ?? "—"}</dd>
+          <dd>{ownerEmail ? <WrappableEmail value={ownerEmail} /> : "—"}</dd>
           <dt className="text-ink-600">{t.contact}</dt>
           <dd>
-            {shop.contactEmail} · {shop.contactPhone}
+            <WrappableEmail value={shop.contactEmail} />
+            <br />
+            {shop.contactPhone}
           </dd>
           <dt className="text-ink-600">{t.address}</dt>
           <dd>

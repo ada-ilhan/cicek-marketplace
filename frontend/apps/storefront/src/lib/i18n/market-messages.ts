@@ -67,6 +67,7 @@ export const marketTr = {
     noResultsDescription: "Arama ölçütlerini değiştirerek tekrar deneyin.",
     clearFilters: "Filtreleri temizle",
     filteredEmptyDescription: "Seçili filtrelere uygun ürün yok. Filtreleri temizleyip tekrar deneyin.",
+    priceRangeInvalid: "En düşük fiyat en yüksek fiyattan büyük olduğu için fiyat aralığı uygulanmadı.",
     tryAgain: "Tekrar dene",
     maxPerOrder: "Siparişte en fazla {count} adet",
     inStock: "Stokta",
@@ -208,6 +209,7 @@ export const marketTr = {
     cancelConfirm: "İptal et",
     cancelDialogTitle: "Siparişi iptal et",
     cancelDialogBody: "Bu işlem geri alınamaz. İptal nedenini yazın.",
+    cancelledNotice: "Siparişiniz iptal edildi.",
     statusFilter: "Duruma göre",
     statuses: {
       PendingPayment: "Ödeme bekleniyor",
@@ -405,6 +407,8 @@ export const marketEn: MarketMessages = {
     noResultsDescription: "Try different search criteria.",
     clearFilters: "Clear filters",
     filteredEmptyDescription: "No products match the selected filters. Clear the filters and try again.",
+    priceRangeInvalid:
+      "The minimum price is higher than the maximum price, so the price range was not applied.",
     tryAgain: "Try again",
     maxPerOrder: "Up to {count} per order",
     inStock: "In stock",
@@ -546,6 +550,7 @@ export const marketEn: MarketMessages = {
     cancelConfirm: "Cancel order",
     cancelDialogTitle: "Cancel this order",
     cancelDialogBody: "This cannot be undone. Please enter the reason for cancelling.",
+    cancelledNotice: "Your order was cancelled.",
     statusFilter: "Filter by status",
     statuses: {
       PendingPayment: "Awaiting payment",

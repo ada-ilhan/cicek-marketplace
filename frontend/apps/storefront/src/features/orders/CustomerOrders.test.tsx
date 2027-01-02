@@ -83,6 +83,27 @@ describe("CustomerOrderDetail cancellation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("confirms the cancellation in a status message that receives focus once the cancel button is gone", async () => {
+    const cancelled = order({ status: "Cancelled", availableActions: [] });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(json(200, order()))
+        .mockImplementation(async () => json(200, cancelled)),
+    );
+    renderDetail();
+
+    await userEvent.click(await screen.findByRole("button", { name: t.orders.cancel }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(t.orders.cancelReason), "Changed my mind");
+    await userEvent.click(within(dialog).getByRole("button", { name: t.orders.cancelConfirm }));
+
+    const notice = await screen.findByText(t.orders.cancelledNotice);
+    expect(notice.closest("[role=status]")).not.toBeNull();
+    await waitFor(() => expect(notice.closest('[tabindex="-1"]')).toBe(document.activeElement));
+  });
+
   it("offers no cancellation when the server does not allow it", async () => {
     vi.stubGlobal(
       "fetch",

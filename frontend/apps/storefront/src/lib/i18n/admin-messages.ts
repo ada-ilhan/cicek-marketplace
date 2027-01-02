@@ -13,6 +13,8 @@ export const adminTr = {
     title: "Erişim reddedildi",
     description: "Bu sayfayı görüntülemek için yönetici yetkisi gerekir.",
     signIn: "Giriş yap",
+    forbiddenDescription: "Rolünüz bu sayfaya erişim içermiyor.",
+    goTo: "Şuraya git: {page}",
   },
   overview: {
     shopsTitle: "Çiçekçiler",
@@ -170,6 +172,8 @@ export const adminEn: AdminMessages = {
     title: "Access denied",
     description: "You need administrator permissions to view this page.",
     signIn: "Sign in",
+    forbiddenDescription: "Your role does not include access to this page.",
+    goTo: "Go to {page}",
   },
   overview: {
     shopsTitle: "Florists",
@@ -327,6 +331,8 @@ export const adminAz: AdminMessages = {
     title: "Giriş qadağandır",
     description: "Bu səhifəyə baxmaq üçün inzibatçı səlahiyyəti lazımdır.",
     signIn: "Daxil ol",
+    forbiddenDescription: "Rolunuz bu səhifəyə giriş daxil etmir.",
+    goTo: "Bura keç: {page}",
   },
   overview: {
     shopsTitle: "Çiçəkçilər",

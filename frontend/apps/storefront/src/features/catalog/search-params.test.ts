@@ -1,4 +1,10 @@
-import { filtersToQuery, hasActiveFilters, outOfRangePage, parseProductFilters } from "./search-params";
+import {
+  filtersToQuery,
+  hasActiveFilters,
+  isPriceRangeInverted,
+  outOfRangePage,
+  parseProductFilters,
+} from "./search-params";
 
 describe("catalogue query parameters", () => {
   it("keeps valid values", () => {
@@ -71,4 +77,18 @@ describe("outOfRangePage", () => {
   it("always returns a lower page than a page past the end, so a redirect cannot loop", () => {
     for (let page = 2; page < 60; page++) expect(outOfRangePage(page, 3)).toBeLessThan(page);
   });
+});
+
+describe("isPriceRangeInverted", () => {
+  it.each([
+    ["50", "10", true],
+    ["10", "50", false],
+    ["10", "10", false],
+    ["", "10", false],
+    ["10", "", false],
+    ["9", "10.50", false],
+    ["100", "99.99", true],
+  ])("min %j, max %j -> %j", (minPrice, maxPrice, expected) =>
+    expect(isPriceRangeInverted({ minPrice, maxPrice })).toBe(expected),
+  );
 });

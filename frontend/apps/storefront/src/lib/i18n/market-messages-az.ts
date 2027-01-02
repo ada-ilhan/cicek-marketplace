@@ -66,6 +66,7 @@ export const marketAz: MarketMessages = {
     clearFilters: "Filtrləri təmizlə",
     filteredEmptyDescription:
       "Seçilmiş filtrlərə uyğun məhsul yoxdur. Filtrləri təmizləyib yenidən cəhd edin.",
+    priceRangeInvalid: "Minimum qiymət maksimum qiymətdən yüksək olduğu üçün qiymət aralığı tətbiq edilmədi.",
     tryAgain: "Yenidən cəhd et",
     maxPerOrder: "Sifarişdə ən çox {count} ədəd",
     inStock: "Stokda var",
@@ -207,6 +208,7 @@ export const marketAz: MarketMessages = {
     cancelConfirm: "Ləğv et",
     cancelDialogTitle: "Sifarişi ləğv et",
     cancelDialogBody: "Bu əməliyyat geri qaytarıla bilməz. Ləğv səbəbini yazın.",
+    cancelledNotice: "Sifarişiniz ləğv edildi.",
     statusFilter: "Statusa görə",
     statuses: {
       PendingPayment: "Ödəniş gözlənilir",
