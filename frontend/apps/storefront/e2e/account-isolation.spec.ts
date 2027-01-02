@@ -3,7 +3,9 @@ import { newPortalContext, sessionCookieNames } from "./portals";
 
 // Full stack: browser -> BFF -> ASP.NET Core API -> PostgreSQL, synthetic accounts only.
 // Customer A's session ends while A's data is cached in the tab, and customer B signs in in the same tab. B must never see
-// anything of A, not even for a moment, and a response that was still on its way for A must not reach B.
+// anything of A, not even for a moment. (A request still on its way for A is answered "not signed in" here; a late answer that
+// carries A's data is covered at component level in src/lib/query-client.test.tsx and session-customer-transition.test.tsx,
+// because a sign-in in the browser ends in a full page load that aborts such a request.)
 test.skip(!process.env.E2E_FULL_STACK, "Requires the API and PostgreSQL (set E2E_FULL_STACK=1).");
 
 const PASSWORD = "correct-horse-battery";
@@ -249,7 +251,7 @@ test("checkout submitted on a dead session asks to sign in again and keeps the e
   for (const name of sessionCookieNames("customer")) await context.clearCookies({ name });
   await page.getByRole("button", { name: "Place order" }).click();
 
-  await expect(page.getByRole("alert").filter({ hasText: "sign in" }).first()).toBeVisible({
+  await expect(page.getByRole("alert").filter({ hasText: "Please sign in to do this." })).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.getByLabel(/^Address/)).toHaveValue("Fuzuli küç. 5");

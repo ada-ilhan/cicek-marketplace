@@ -441,6 +441,12 @@ test("no page overflows horizontally at 390, 430, 768 and 1280 px (customer, flo
       }));
       if (scrollWidth > innerWidth + 1)
         overflowing.push(`${entry.name}@${viewport.name}: ${scrollWidth}>${innerWidth}`);
+      // A product name must keep a readable column next to the quantity and price controls (not squeezed to a few letters).
+      if (entry.name === "cart") {
+        const box = await page.getByRole("link", { name: world.productName }).first().boundingBox();
+        if (!box || box.width < 120)
+          overflowing.push(`cart product name@${viewport.name}: width ${box?.width}`);
+      }
       // Review screenshots for the designer: only the shells and a few representative pages, only on a phone and a desktop
       // width, only with the synthetic data of this suite. Nothing else is ever written to the directory.
       if (
@@ -674,16 +680,60 @@ test("Support sees the read-only back office only: orders, overview, users and s
   await support.goto("/admin/categories");
   await expect(support.getByText("Access denied")).toBeVisible();
   await shot(support, "support-access-denied", { width: 390, height: 844 });
-  for (const action of ["cancel", "record-payment"]) {
-    const refused = await support.request.fetch(`/api/bff/v1/admin/orders/${world.orderNumber}/${action}`, {
-      method: "POST",
-      headers: bffHeadersOf(support),
-      data: action === "cancel" ? { reason: "x" } : { reference: "x" },
-    });
-    expect(refused.status(), action).toBe(403);
+  // Positive control first: the same session CAN read what its role allows (so the refusals below are about the role, not a
+  // broken session, origin or CSRF check).
+  const headers = bffHeadersOf(support);
+  const readable = [
+    "/api/bff/v1/admin/overview",
+    "/api/bff/v1/admin/users?page=1&pageSize=5",
+    "/api/bff/v1/admin/orders?page=1&pageSize=5",
+    `/api/bff/v1/admin/orders/${world.orderNumber}`,
+  ];
+  for (const path of readable) {
+    const answer = await support.request.fetch(path, { headers });
+    expect(answer.status(), path).toBe(200);
   }
-  const shops = await support.request.fetch("/api/bff/v1/admin/shops", { headers: bffHeadersOf(support) });
-  expect(shops.status()).toBe(403);
+  const before = (await (
+    await support.request.fetch(`/api/bff/v1/admin/orders/${world.orderNumber}`, { headers })
+  ).json()) as {
+    status: string;
+    availableActions: string[];
+  };
+  expect(before.availableActions).toEqual([]);
+
+  // Mutations with valid bodies are refused for the role (403), never for a validation reason.
+  const mutations: { method: "POST" | "PUT"; path: string; data: unknown }[] = [
+    { method: "POST", path: `/api/bff/v1/admin/orders/${world.orderNumber}/cancel`, data: { reason: "x" } },
+    {
+      method: "POST",
+      path: `/api/bff/v1/admin/orders/${world.orderNumber}/record-payment`,
+      data: { reference: "x" },
+    },
+    {
+      method: "POST",
+      path: "/api/bff/v1/admin/categories",
+      data: { name: "Not allowed", parentId: null, sortOrder: 0 },
+    },
+  ];
+  for (const mutation of mutations) {
+    const refused = await support.request.fetch(mutation.path, {
+      method: mutation.method,
+      headers,
+      data: mutation.data,
+    });
+    expect(refused.status(), mutation.path).toBe(403);
+  }
+  for (const path of ["/api/bff/v1/admin/shops", `/api/bff/v1/admin/shops/${world.pendingShopId}`]) {
+    expect((await support.request.fetch(path, { headers })).status(), path).toBe(403);
+  }
+  // Nothing changed behind the refusals.
+  const after = (await (
+    await support.request.fetch(`/api/bff/v1/admin/orders/${world.orderNumber}`, { headers })
+  ).json()) as {
+    status: string;
+    availableActions: string[];
+  };
+  expect(after).toMatchObject({ status: before.status, availableActions: [] });
   await support.context().close();
 });
 
@@ -703,7 +753,8 @@ test("after Administrator signs out and Support signs in on the same tab, nothin
   await shot(page, "admin-cancel-dialog", { width: 1280, height: 800 });
 
   // The open dialog makes the page behind it inert, so the real Sign out control is used from a second tab of the same
-  // session; the first tab's dialog and the typed text must go with the session.
+  // session; the first tab's dialog must go with the session. Everything after the navigation below only proves that a fresh
+  // load as Support shows Support's view; the in-place (no reload) guarantee is the next test.
   const second = await page.context().newPage();
   await second.goto("/admin");
   await second.getByRole("button", { name: "Sign out" }).click();
@@ -723,7 +774,7 @@ test("after Administrator signs out and Support signs in on the same tab, nothin
   await page.context().close();
 });
 
-test("when the administrator's session ends (cookies gone) and Support signs in, the open form and dialog are not shown to Support", async ({
+test("when the administrator's session ends (cookies gone) and Support signs in in another tab, the first tab shows neither the open form nor the dialog, without reloading", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -735,15 +786,24 @@ test("when the administrator's session ends (cookies gone) and Support signs in,
   await page.goto(`/admin/orders/${world.orderNumber}`);
   await page.getByLabel(label("Payment reference")).fill("EXPIRED-SESSION-REFERENCE");
 
-  // The session ends underneath the open page (as on expiry): every request now answers 401.
-  for (const name of ["cicek_admin_at", "cicek_admin_rt"]) await context.clearCookies({ name });
-  await page.goto("/login");
-  await login(page, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
-  await page.goto(`/admin/orders/${world.orderNumber}`);
+  // The cancel dialog is open with a typed reason on this page (it is never reloaded below).
+  await page.getByRole("button", { name: "Cancel order" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("textbox").fill("EXPIRED-SESSION-REASON");
 
-  await expect(page.getByText(READ_ONLY_NOTE)).toBeVisible();
+  // The session ends underneath the open page (as on expiry), and Support signs in from another tab of the same browser.
+  for (const name of ["cicek_admin_at", "cicek_admin_rt"]) await context.clearCookies({ name });
+  const other = await context.newPage();
+  pageOrigins.set(other, PORTAL_URLS.admin);
+  await login(other, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
+
+  // The first tab, with no navigation of its own, drops the administrator's form and dialog and shows Support's read-only view.
+  await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByLabel(label("Payment reference"))).toHaveCount(0);
+  await expect(page.getByText(READ_ONLY_NOTE)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("EXPIRED-SESSION-REFERENCE")).toHaveCount(0);
-  await expect(page.locator('input[value="EXPIRED-SESSION-REFERENCE"]')).toHaveCount(0);
+  await expect(page.getByText("EXPIRED-SESSION-REASON")).toHaveCount(0);
+  await expect(page.locator('input[value="EXPIRED-SESSION-REFERENCE"], textarea')).toHaveCount(0);
   await context.close();
 });
 
@@ -868,6 +928,8 @@ for (const entry of adminLocales) {
         await expect(page.getByRole("heading", { level: 1, name: entry.systemTitle })).toBeVisible();
     }
     expect(overflowing).toEqual([]);
+    // The translated navigation is in the page (collapsed behind the menu button at this width).
+    await expect(page.getByRole("link", { name: entry.ordersNav, exact: true }).first()).toBeAttached();
     await shot(page, `admin-overview-${entry.locale}`, { width: 320, height: 640 }, "/admin");
     await page.context().close();
   });

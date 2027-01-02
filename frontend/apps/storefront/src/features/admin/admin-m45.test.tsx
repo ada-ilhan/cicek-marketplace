@@ -63,7 +63,7 @@ describe("category order validation", () => {
     expect(name).toHaveValue("Tulips");
   });
 
-  it("shows a blank name and a bad order together, in the application language", async () => {
+  it("shows a blank name and a bad order together (English shown here; the keys exist in every language by type)", async () => {
     const api = routes();
     vi.stubGlobal("fetch", api.fn);
     wrapWith(testClient(), asAdmin(<AdminCategories />));

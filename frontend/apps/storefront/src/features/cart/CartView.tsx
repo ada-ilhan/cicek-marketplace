@@ -142,7 +142,7 @@ function CartLineRow({
   const options = Array.from({ length: Math.max(line.quantity, line.availableQuantity, 1) }, (_, i) => i + 1);
   return (
     <li className="flex flex-wrap items-center gap-4 py-3">
-      <div className="min-w-0 flex-1">
+      <div className="w-full min-w-0 sm:w-auto sm:flex-1">
         <Link href={`/products/${line.productId}`} className="font-medium hover:underline">
           {line.productName}
         </Link>

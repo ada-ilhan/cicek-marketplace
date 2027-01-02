@@ -3,7 +3,7 @@
 import { ApiError, type OrderDetail } from "@cicek/api-client";
 import { Alert, Button, Card, ConfirmDialog, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { sessionBoundWrites } from "@/lib/query-client";
@@ -22,6 +22,11 @@ export function CustomerOrderList() {
   );
 }
 
+/** A stable callback ref (same identity every render): focuses the element once, when it appears, and never again. */
+function focusWhenShown(element: HTMLElement | null) {
+  element?.focus();
+}
+
 /** Customer's view of one order; offers cancellation while the API allows it. */
 export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
   const t = useI18n().messages.market;
@@ -31,7 +36,7 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
   const order = useQuery({ queryKey, queryFn: () => bffFetch<OrderDetail>(path) });
   const [confirming, setConfirming] = useState(false);
   const session = sessionBoundWrites(queryClient);
-  const noticeRef = useRef<HTMLDivElement>(null);
+
   const cancel = useMutation({
     mutationFn: (reason: string) =>
       bffFetch<OrderDetail>(`${path}/cancel`, { method: "POST", body: { reason } }),
@@ -45,11 +50,6 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
     // The server may have moved the order on (e.g. the florist accepted it): reload so the offered actions are the current ones.
     onError: () => void queryClient.invalidateQueries({ queryKey }),
   });
-
-  // The cancel button disappears with the cancellation, so focus moves to the confirmation instead of being lost.
-  useEffect(() => {
-    if (cancel.isSuccess) noticeRef.current?.focus();
-  }, [cancel.isSuccess]);
 
   if (order.isPending) {
     return (
@@ -103,7 +103,12 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
             ) : null}
           </Card>
         ) : cancel.isSuccess ? (
-          <div ref={noticeRef} tabIndex={-1} className="rounded-control outline-none">
+          <div
+            // The cancel button disappears with the cancellation: focus moves to the confirmation when it appears.
+            ref={focusWhenShown}
+            tabIndex={-1}
+            className="rounded-control outline-none"
+          >
             <Alert tone="success">{t.orders.cancelledNotice}</Alert>
           </div>
         ) : cancel.isError ? (

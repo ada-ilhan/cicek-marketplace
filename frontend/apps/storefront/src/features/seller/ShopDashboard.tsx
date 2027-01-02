@@ -63,7 +63,7 @@ export function ShopNav({ shop }: { shop: ShopManagement }) {
     pathname === href || pathname.startsWith(`${href}/`) ? "page" : undefined;
   return (
     <nav aria-label={shop.name} className="mb-6 flex flex-wrap items-center gap-2">
-      <Link href={`/seller/shops/${shop.id}`} className="mr-2 text-xl font-bold">
+      <Link href={`/seller/shops/${shop.id}`} className="mr-2 w-full break-words text-xl font-bold sm:w-auto">
         {shop.name}
       </Link>
       <Link

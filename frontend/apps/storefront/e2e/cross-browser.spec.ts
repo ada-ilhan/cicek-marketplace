@@ -65,12 +65,8 @@ test("@cross-browser reports the session-coordination features this browser offe
   expect(features).toEqual({ webLocks: true, broadcastChannel: true });
 
   await signInByType(page, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
-  await page
-    .getByRole("link", { name: "System status" })
-    .first()
-    .click()
-    .catch(() => page.goto("/admin/system"));
-  await page.goto("/admin/system");
+  await page.getByRole("link", { name: "System status" }).first().click();
+  await expect(page).toHaveURL(/\/admin\/system$/);
   await expect(page.getByRole("heading", { level: 1, name: "System status" })).toBeVisible();
   await expect(page.getByText("Database and migrations ready")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -88,6 +84,7 @@ test("@cross-browser the reject dialog holds focus, requires a reason, closes wi
   const listed = await admin.request.get(
     `/api/bff/v1/admin/shops?status=PendingApproval&q=${encodeURIComponent("XB Applicant")}`,
   );
+  expect(listed.ok(), `listing pending applications answered ${listed.status()}`).toBe(true);
   const found = ((await listed.json()) as { items: { shop: { id: string } }[] }).items[0];
   const shopId = found ? found.shop.id : await createPendingApplication(browser);
   await admin.setViewportSize({ width: 390, height: 844 });

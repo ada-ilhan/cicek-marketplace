@@ -124,10 +124,12 @@ export function ConfirmDialog({
     const first = items[0];
     const last = items[items.length - 1];
     if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
+    // The panel itself counts as a boundary (it holds focus after a click on plain text or while the action runs).
+    const atPanel = document.activeElement === panelRef.current;
+    if (event.shiftKey && (atPanel || document.activeElement === first)) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && (atPanel || document.activeElement === last)) {
       event.preventDefault();
       first.focus();
     }

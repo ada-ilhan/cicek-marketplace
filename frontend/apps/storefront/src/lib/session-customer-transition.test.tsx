@@ -78,6 +78,8 @@ describe("customer account transition in one tab", () => {
       await endClientSession(client);
     });
 
+    // The next session renders its own cart afresh (not stuck loading), without the previous session's error.
+    expect(await screen.findByRole("combobox", { name: /Roses/ })).toHaveValue("2");
     expect(screen.queryByText(t.checkout.errors.insufficientStock)).not.toBeInTheDocument();
   });
 
@@ -110,6 +112,7 @@ describe("customer account transition in one tab", () => {
     await userEvent.click(await screen.findByRole("button", { name: t.orders.cancel }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText(t.orders.cancelReason), "private reason of A");
+    expect(within(dialog).getByLabelText(t.orders.cancelReason)).toHaveValue("private reason of A");
 
     await act(async () => {
       await endClientSession(client);

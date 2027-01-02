@@ -104,8 +104,11 @@ if [[ -z "${E2E_SKIP_UP:-}" ]]; then
 fi
 
 # Create the administrator the end-to-end tests sign in with (idempotent).
+# Exit code 3 = the account already exists (a re-run on kept volumes): it is already an Administrator, so that is fine.
+admin_exit=0
 compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrator create-admin --email e2e-admin@example.com \
-  > /dev/null || { dump_logs; exit 1; }
+  > /dev/null || admin_exit=$?
+if [ "$admin_exit" -ne 0 ] && [ "$admin_exit" -ne 3 ]; then dump_logs; exit 1; fi
 
 # A read-only back-office account for the Support scenarios. TEST STACK ONLY (an isolated, throw-away database): it is created
 # with the same DbMigrator command, then its role is switched from Administrator to Support, the role the product defines for
