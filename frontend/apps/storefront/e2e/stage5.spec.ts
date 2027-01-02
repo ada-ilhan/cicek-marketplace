@@ -683,9 +683,14 @@ test("after Administrator signs out and Support signs in on the same tab, nothin
   await shot(page, "admin-cancel-dialog", { width: 390, height: 844 });
   await shot(page, "admin-cancel-dialog", { width: 1280, height: 800 });
 
-  // Signing out (the real control) ends the administrator's session; the dialog and the typed text must go with it.
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/login/);
+  // The open dialog makes the page behind it inert, so the real Sign out control is used from a second tab of the same
+  // session; the first tab's dialog and the typed text must go with the session.
+  const second = await page.context().newPage();
+  await second.goto("/admin");
+  await second.getByRole("button", { name: "Sign out" }).click();
+  await expect(second).toHaveURL(/\/login/);
+  await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
+  await page.goto("/login");
   await expect(page.getByText("ADMIN-ONLY-REFERENCE")).toHaveCount(0);
   await login(page, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
   await page.goto(`/admin/orders/${world.orderNumber}`);

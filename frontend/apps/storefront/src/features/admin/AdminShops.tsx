@@ -374,7 +374,7 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
   return (
     <Card>
       <form onSubmit={onSubmit} noValidate className="flex flex-wrap items-end gap-3">
-        <div className="min-w-64 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <TextField
             label={t.commission}
             value={value}
