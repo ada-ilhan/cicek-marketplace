@@ -26,7 +26,7 @@ function Stat({
   const body = (
     <Card className={tone === "warning" ? "min-w-0 border-warning-200 bg-warning-50" : "min-w-0"}>
       <p className="break-words text-sm text-ink-600">{label}</p>
-      <p className="mt-1 break-words text-xl font-bold sm:text-2xl">{value}</p>
+      <p className="mt-1 break-words text-base font-bold min-[400px]:text-xl sm:text-2xl">{value}</p>
     </Card>
   );
   return href ? (
