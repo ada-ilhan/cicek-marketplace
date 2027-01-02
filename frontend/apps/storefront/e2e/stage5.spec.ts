@@ -73,6 +73,7 @@ interface World {
   productName: string;
   imageUrl: string;
   orderNumber: string;
+  pendingShopId: string;
 }
 
 let world: World;
@@ -100,6 +101,21 @@ test.beforeAll(async ({ browser }) => {
     postalCode: "AZ1000",
   });
   await bff(admin, "POST", `/v1/admin/shops/${shop.id}/approve`);
+
+  // A second florist whose application stays pending, so the administrator screens show a real application awaiting review.
+  const applicant = await newPage(browser, "seller");
+  await register(applicant, `s5.applicant.${marker}@example.com`, /\/seller$/);
+  const pendingShop = await bff<{ id: string }>(applicant, "POST", "/v1/shops", {
+    name: `S5 Applicant ${marker}`,
+    description: "Waiting for review",
+    contactEmail: `s5.applicant.shop.${marker}@example.com`,
+    contactPhone: "+994 12 000 00 01",
+    addressLine: "Nizami küç. 2",
+    district: "Nasimi",
+    city: "Baku",
+    postalCode: "AZ1000",
+  });
+  await applicant.context().close();
 
   const categories = await (await seller.request.get("/api/bff/v1/categories")).json();
   const roses = categories.find((c: { slug: string }) => c.slug === "guller");
@@ -168,6 +184,7 @@ test.beforeAll(async ({ browser }) => {
     productName,
     imageUrl: image.url,
     orderNumber: checkout.orders[0]!.orderNumber,
+    pendingShopId: pendingShop.id,
   };
 });
 
@@ -360,6 +377,9 @@ const pages: { role: Role; path: (w: World) => string; name: string }[] = [
   { role: "admin", path: (w) => `/admin/orders/${w.orderNumber}`, name: "admin-order-detail" },
   { role: "admin", path: () => "/admin/categories", name: "admin-categories" },
   { role: "admin", path: () => "/admin/users", name: "admin-users" },
+  { role: "admin", path: () => "/admin/system", name: "admin-system" },
+  { role: "admin", path: () => "/admin/shops?status=PendingApproval", name: "admin-pending-applications" },
+  { role: "admin", path: (w) => `/admin/shops/${w.pendingShopId}`, name: "admin-pending-shop-detail" },
 ];
 
 /**
@@ -379,6 +399,14 @@ const SCREENSHOT_PAGES: ReadonlySet<string> = new Set([
   "seller-order-detail",
   "admin-overview",
   "admin-shops",
+  "admin-shop-detail",
+  "admin-orders",
+  "admin-order-detail",
+  "admin-categories",
+  "admin-users",
+  "admin-system",
+  "admin-pending-applications",
+  "admin-pending-shop-detail",
 ]);
 
 test("no page overflows horizontally at 390, 430, 768 and 1280 px (customer, florist, administrator)", async () => {

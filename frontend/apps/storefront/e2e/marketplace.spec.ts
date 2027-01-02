@@ -95,7 +95,7 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await expect(admin.getByText("A reason is required.")).toBeVisible(); // validation inside the dialog
   await admin.getByLabel("Reason (shown to the florist)").fill("Please add the full street address");
   await admin.getByRole("button", { name: "Confirm" }).click();
-  await expect(admin.getByText("Done.")).toBeVisible();
+  await expect(admin.getByText("Application rejected; the reason is shown to the florist.")).toBeVisible();
 
   await seller.reload();
   await expect(
@@ -110,7 +110,7 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await admin.reload();
   await admin.getByRole("button", { name: "Approve" }).click();
   await admin.getByRole("button", { name: "Confirm" }).click();
-  await expect(admin.getByText("Done.")).toBeVisible();
+  await expect(admin.getByText("Application approved; the florist is live.")).toBeVisible();
 
   // ---- 4. Approved florist adds and edits a product -------------------------------------------------------------
   await seller.reload();
@@ -190,7 +190,9 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await expect(admin.getByText("does not take a real payment", { exact: false })).toBeVisible();
   await admin.getByLabel(label("Payment reference")).fill(`E2E-${marker}`);
   await admin.getByRole("button", { name: "Record payment manually" }).click();
-  await expect(admin.getByText("Done.")).toBeVisible();
+  await expect(
+    admin.getByText("Payment recorded manually. No payment provider was contacted and no money was taken."),
+  ).toBeVisible();
 
   // ---- 7. Florist processes the order; the customer sees each status --------------------------------------------
   await seller.goto(`/seller/shops/${shopId}/orders/${orderNumber}`);

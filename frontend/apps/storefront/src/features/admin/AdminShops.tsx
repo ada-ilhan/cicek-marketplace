@@ -8,6 +8,7 @@ import {
   ConfirmDialog,
   EmptyState,
   ErrorState,
+  PageHeader,
   SelectField,
   Spinner,
   TextField,
@@ -21,8 +22,10 @@ import { PagerButtons } from "@/components/PagerButtons";
 import { ShopStatusBadge } from "@/components/StatusBadge";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
-import { formatDateTime } from "@/lib/format";
+import { format, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { sessionBoundWrites } from "@/lib/query-client";
+import { useSingleFlight } from "@/lib/use-single-flight";
 import { adminKeys, adminShopPath, useAdminShop, useAdminShops } from "./api";
 
 const statuses: ShopStatus[] = ["PendingApproval", "Active", "Inactive", "Suspended", "Rejected"];
@@ -41,7 +44,7 @@ export function AdminShopList() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold">{t.title}</h1>
+      <PageHeader title={t.title} className="mb-0" />
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event: FormEvent) => {
@@ -163,7 +166,12 @@ const allowedActions: Record<ShopStatus, ShopAction[]> = {
 
 const needsReason: ShopAction[] = ["reject", "suspend"];
 
+/** Keyed by shop: a dialog, reason or notice of one shop can never act on, or be shown for, another. */
 export function AdminShopDetail({ shopId }: { shopId: string }) {
+  return <AdminShopDetailView key={shopId} shopId={shopId} />;
+}
+
+function AdminShopDetailView({ shopId }: { shopId: string }) {
   const { messages } = useI18n();
   const t = messages.admin.shops;
   const c = messages.admin.confirm;
@@ -171,6 +179,14 @@ export function AdminShopDetail({ shopId }: { shopId: string }) {
   const detail = useAdminShop(shopId);
   const [pendingAction, setPendingAction] = useState<ShopAction | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Synchronous guard: a double click or a held Enter must send one decision, not two.
+  const guard = useSingleFlight();
+  const session = sessionBoundWrites(queryClient);
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) });
+    await queryClient.invalidateQueries({ queryKey: adminKeys.shops });
+    await queryClient.invalidateQueries({ queryKey: adminKeys.overview });
+  };
 
   const act = useMutation({
     mutationFn: ({ action, reason }: { action: ShopAction; reason: string }) =>
@@ -178,13 +194,17 @@ export function AdminShopDetail({ shopId }: { shopId: string }) {
         method: "POST",
         ...(needsReason.includes(action) ? { body: { reason } } : {}),
       }),
-    onSuccess: async () => {
+    onMutate: session.onMutate,
+    // Feedback only for an answer the server confirmed (a refused or failed request never reaches here).
+    onSuccess: async (_shop, { action }) => {
       setPendingAction(null);
-      setNotice(t.actionDone);
-      await queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) });
-      await queryClient.invalidateQueries({ queryKey: adminKeys.shops });
-      await queryClient.invalidateQueries({ queryKey: adminKeys.overview });
+      setNotice(t.results[action]);
+      await refresh();
     },
+    // A refusal usually means the shop is no longer in the state the page showed (another administrator, another tab):
+    // load the authoritative state so the buttons and the dialog follow it.
+    onError: () => void refresh(),
+    onSettled: guard.release,
   });
 
   if (detail.isPending) return <Spinner label={messages.market.common.loading} />;
@@ -201,6 +221,12 @@ export function AdminShopDetail({ shopId }: { shopId: string }) {
   }
 
   const { shop, ownerEmail, activeProducts } = detail.data as AdminShop;
+  // The reloaded shop no longer allows the action being confirmed: close the dialog for good and say so, rather than
+  // leaving a button the server would refuse (derived reset during render, not an effect).
+  if (pendingAction !== null && !allowedActions[shop.status].includes(pendingAction)) {
+    setPendingAction(null);
+    setNotice(messages.market.common.stateChanged);
+  }
   const dialogText: Record<ShopAction, { title: string; body: string }> = {
     approve: { title: c.approveTitle, body: c.approveBody },
     reject: { title: c.rejectTitle, body: c.rejectBody },
@@ -215,7 +241,7 @@ export function AdminShopDetail({ shopId }: { shopId: string }) {
       </Link>
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold">{shop.name}</h1>
+          <h1 className="min-w-0 break-words text-2xl font-bold">{shop.name}</h1>
           <ShopStatusBadge status={shop.status} labels={messages.market.seller.shopStatuses} />
         </div>
         {notice ? <Alert tone="success">{notice}</Alert> : null}
@@ -276,11 +302,20 @@ export function AdminShopDetail({ shopId }: { shopId: string }) {
             : undefined
         }
         busy={act.isPending}
-        error={act.isError ? errorMessage(act.error, messages.market) : null}
+        error={act.isError && pendingAction ? errorMessage(act.error, messages.market) : null}
         onCancel={() => setPendingAction(null)}
-        onConfirm={(reason) => pendingAction && act.mutate({ action: pendingAction, reason })}
+        onConfirm={(reason) => {
+          if (pendingAction) guard.run(() => act.mutate({ action: pendingAction, reason }));
+        }}
       >
-        {pendingAction ? dialogText[pendingAction].body : null}
+        {pendingAction ? (
+          <>
+            <p className="mb-2 break-words font-medium text-ink-900">
+              {format(c.shopLabel, { name: shop.name })}
+            </p>
+            <p>{dialogText[pendingAction].body}</p>
+          </>
+        ) : null}
       </ConfirmDialog>
     </div>
   );
@@ -293,16 +328,22 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
   const [value, setValue] = useState(current === null ? "" : String(current));
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const guard = useSingleFlight();
+  const session = sessionBoundWrites(queryClient);
   const save = useMutation({
     mutationFn: (commissionRateBps: number | null) =>
       bffFetch<ShopManagement>(`${adminShopPath(shopId)}/commission`, {
         method: "PUT",
         body: { commissionRateBps },
       }),
+    onMutate: session.onMutate,
     onSuccess: async () => {
       setSaved(true);
       await queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) });
     },
+    // A refusal can mean the shop changed meanwhile: reload it (the typed rate stays until the reload brings a new version).
+    onError: () => void queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) }),
+    onSettled: guard.release,
   });
 
   function onSubmit(event: FormEvent) {
@@ -311,12 +352,12 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
     const trimmed = value.trim();
     const rate = trimmed === "" ? null : Number(trimmed);
     if (rate !== null && (!Number.isInteger(rate) || rate < 0 || rate > 10_000)) {
-      setError(messages.market.checkout.errors.required);
+      setError(t.commissionInvalid);
       return;
     }
 
     setError(null);
-    save.mutate(rate);
+    guard.run(() => save.mutate(rate));
   }
 
   return (

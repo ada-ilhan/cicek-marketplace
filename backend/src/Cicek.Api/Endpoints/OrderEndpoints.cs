@@ -72,8 +72,8 @@ internal static class OrderEndpoints
             .RequirePortalPermission(Permissions.OrdersRead, Portal.Admin)
             .WithName("AdminListOrders").Produces<PagedResult<OrderSummaryDto>>();
 
-        admin.MapGet("/{orderNumber}", async (string orderNumber, GetOrderForAdminHandler handler, CancellationToken ct) =>
-                (await handler.HandleAsync(orderNumber, ct)).ToHttp())
+        admin.MapGet("/{orderNumber}", async (string orderNumber, ClaimsPrincipal user, GetOrderForAdminHandler handler, CancellationToken ct) =>
+                (await handler.HandleAsync(orderNumber, CanManageOrders(user), ct)).ToHttp())
             .RequirePortalPermission(Permissions.OrdersRead, Portal.Admin)
             .WithName("AdminGetOrder").Produces<OrderDetailDto>().ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -96,4 +96,8 @@ internal static class OrderEndpoints
 
         return api;
     }
+
+    /// <summary>Same role-to-permission mapping the endpoint policy uses; here only to shape the offered actions.</summary>
+    private static bool CanManageOrders(ClaimsPrincipal user) =>
+        RolePermissions.AnyRoleHasPermission(user.FindAll(AuthConstants.RoleClaim).Select(c => c.Value), Permissions.OrdersManage);
 }

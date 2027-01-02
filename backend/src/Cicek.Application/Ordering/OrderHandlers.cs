@@ -202,10 +202,13 @@ public sealed class ListOrdersForAdminHandler(IAppDbContext db)
 
 public sealed class GetOrderForAdminHandler(OrderReader reader)
 {
-    public async Task<Result<OrderDetailDto>> HandleAsync(string orderNumber, CancellationToken ct)
+    /// <param name="canManage">Whether the caller holds the permission to change orders; decides the offered actions only.</param>
+    public async Task<Result<OrderDetailDto>> HandleAsync(string orderNumber, bool canManage, CancellationToken ct)
     {
         var order = await reader.LoadAsync(orderNumber, ct);
-        return order is null ? OrderErrors.NotFound : OrderReader.ToDetail(order, OrderViewer.Administrator);
+        return order is null
+            ? OrderErrors.NotFound
+            : OrderReader.ToDetail(order, canManage ? OrderViewer.Administrator : OrderViewer.AdministratorReadOnly);
     }
 }
 

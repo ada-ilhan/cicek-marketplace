@@ -198,7 +198,9 @@ public sealed class ListShopsForAdminHandler(IAppDbContext db, IUserDirectory us
         }
 
         var total = await query.CountAsync(ct);
-        var shops = await query.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(page.Skip).Take(page.SafePageSize).ToListAsync(ct);
+        // Applications awaiting a decision come first (the queue is the administrator's work list), then oldest first; the order is
+        // decided here so every page of a long list keeps it (a client cannot reorder across pages).
+        var shops = await query.OrderBy(x => x.Status == ShopStatus.PendingApproval ? 0 : 1).ThenBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(page.Skip).Take(page.SafePageSize).ToListAsync(ct);
         return new PagedResult<AdminShopDto>(await ToAdminDtosAsync(db, users, shops, ct), page.SafePage, page.SafePageSize, total);
     }
 
