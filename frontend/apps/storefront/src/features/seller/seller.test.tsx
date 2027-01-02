@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { getMessages } from "@/lib/i18n/messages";
+import { getMessages, type Locale } from "@/lib/i18n/messages";
 import { SellerHome } from "./SellerHome";
 import { ShopDashboard } from "./ShopDashboard";
 import { ProductForm, ShopProducts } from "./ShopProducts";
@@ -371,7 +371,8 @@ describe("seller order transitions", () => {
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(api.count("POST", /start-preparation$/)).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.click(button);
     expect(api.count("POST", /start-preparation$/)).toBe(1);
     moved = true;
     await act(async () => settle(json(200, order("Preparing", ["mark-ready"]))));
@@ -434,5 +435,150 @@ describe("seller order transitions", () => {
     expect(await screen.findByText(t.seller.restrictedSuspended)).toBeInTheDocument();
     expect(await screen.findByTestId("delivery-hidden")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: t.seller.actions.accept })).not.toBeInTheDocument();
+  });
+});
+
+describe("wording follows the role: staff are not given the owner's instructions", () => {
+  it.each(["PendingApproval", "Rejected"] as const)(
+    "a %s shop's product page tells staff the shop is not approved, not how the owner can fix it",
+    async (status) => {
+      const api = fetchRouter([
+        { match: /\/my\/shops\/s1$/, handle: () => json(200, shop(status, "Staff")) },
+        ...emptyLists,
+      ]);
+      vi.stubGlobal("fetch", api.fn);
+      wrapWith(testClient(), <ShopProducts shopId="s1" />);
+
+      expect(await screen.findByText(t.seller.restrictedNotApproved)).toBeInTheDocument();
+      expect(screen.queryByText(t.seller.restrictedPending)).not.toBeInTheDocument();
+      expect(screen.queryByText(t.seller.restrictedRejected)).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: t.seller.newProduct })).not.toBeInTheDocument();
+    },
+  );
+
+  it("an owner of the same shops gets the guidance on what can be done meanwhile", async () => {
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Rejected", "Owner")) },
+      ...emptyLists,
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), <ShopProducts shopId="s1" />);
+
+    expect(await screen.findByText(t.seller.restrictedRejected)).toBeInTheDocument();
+    expect(screen.queryByText(t.seller.restrictedNotApproved)).not.toBeInTheDocument();
+  });
+
+  it("the list of shops shows the resubmit hint to the owner of a rejected shop only", async () => {
+    const api = fetchRouter([
+      {
+        match: /\/my\/shops$/,
+        handle: () =>
+          json(200, [
+            shop("Rejected", "Owner", { id: "o", name: "Owned" }),
+            shop("Rejected", "Staff", { id: "s", name: "Staffed" }),
+          ]),
+      },
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), <SellerHome />);
+
+    await screen.findByText("Staffed");
+    expect(screen.getAllByText(t.seller.resubmitHint)).toHaveLength(1);
+    const staffed = screen.getByText("Staffed").closest("li")!;
+    expect(within(staffed).queryByText(t.seller.resubmitHint)).not.toBeInTheDocument();
+  });
+
+  it.each(["tr", "az", "en"] as Locale[])(
+    "%s: the approval notices exist, differ from each other and do not invite adding products while pending",
+    (locale) => {
+      const m = getMessages(locale).market.seller;
+      for (const text of [
+        m.restrictedNotApproved,
+        m.restrictedPending,
+        m.pendingNotice,
+        m.ownerOnlyProfile,
+      ]) {
+        expect(text.trim().length).toBeGreaterThan(10);
+      }
+      expect(m.restrictedNotApproved).not.toBe(m.restrictedPending);
+      // Every locale keeps the same placeholders as English, so nothing is lost or left untranslated.
+      const en = getMessages("en").market.seller;
+      expect(m.pendingNotice.match(/\{\w+\}/g) ?? []).toEqual(en.pendingNotice.match(/\{\w+\}/g) ?? []);
+      if (locale !== "en") {
+        expect(m.restrictedNotApproved).not.toBe(en.restrictedNotApproved);
+        expect(m.pendingNotice).not.toBe(en.pendingNotice);
+      }
+    },
+  );
+});
+
+describe("feedback is truthful: success stays while true, and never appears for a refused operation", () => {
+  it("keeps the confirmation of a submitted application when the shop list reloads", async () => {
+    let listed: unknown[] = [];
+    const api = fetchRouter([
+      {
+        method: "POST",
+        match: /\/shops$/,
+        handle: () => {
+          listed = [shop("PendingApproval", "Owner", { id: "new-shop" })];
+          return json(201, listed[0]);
+        },
+      },
+      { match: /\/my\/shops$/, handle: () => json(200, listed) },
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    const client = testClient();
+    wrapWith(client, <SellerHome />);
+    await screen.findByRole("button", { name: t.seller.applySubmit });
+    await fillApplication();
+
+    await userEvent.click(screen.getByRole("button", { name: t.seller.applySubmit }));
+    const link = await screen.findByRole("link", { name: t.seller.viewApplication });
+    await waitFor(() => expect(screen.queryByRole("button", { name: t.seller.applySubmit })).toBeNull());
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["seller"] });
+    });
+
+    expect(screen.getByRole("link", { name: t.seller.viewApplication })).toBe(link);
+    expect(screen.getByText(t.seller.applyPendingBlock)).toBeInTheDocument();
+  });
+
+  it("a refused profile save shows the error, keeps the draft and never says it was saved", async () => {
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      { method: "PUT", match: /\/my\/shops\/s1$/, handle: () => problem(409, "shop.operation_not_allowed") },
+      ...emptyLists,
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), <ShopDashboard shopId="s1" />);
+    const name = (await screen.findByDisplayValue("Gül Evi")) as HTMLInputElement;
+    await userEvent.type(name, " draft");
+
+    await userEvent.click(screen.getByRole("button", { name: t.common.save }));
+
+    expect(await screen.findByText(t.common.shopOperationNotAllowed)).toBeInTheDocument();
+    expect(screen.queryByText(t.seller.profileSaved)).not.toBeInTheDocument();
+    expect(name.value).toBe("Gül Evi draft");
+  });
+
+  it("a second successful save confirms again instead of leaving a stale or missing notice", async () => {
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      {
+        method: "PUT",
+        match: /\/my\/shops\/s1$/,
+        handle: () => json(200, shop("Active", "Owner", { version: 2 })),
+      },
+      ...emptyLists,
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), <ShopDashboard shopId="s1" />);
+    await userEvent.type(await screen.findByDisplayValue("Gül Evi"), "!");
+    await userEvent.click(screen.getByRole("button", { name: t.common.save }));
+    await screen.findByText(t.seller.profileSaved);
+
+    await userEvent.click(screen.getByRole("button", { name: t.common.save }));
+    await waitFor(() => expect(api.count("PUT", /\/my\/shops\/s1$/)).toBe(2));
+    await screen.findByText(t.seller.profileSaved);
   });
 });

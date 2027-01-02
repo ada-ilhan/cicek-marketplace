@@ -10,13 +10,17 @@ import { ProductForm } from "./ShopProducts";
 import { ShopOrderDetail } from "./ShopOrders";
 import { fetchRouter, json, order, paged, product, shop, testClient, wrapWith } from "./seller-test-support";
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   usePathname: () => "/seller",
-  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  push.mockClear();
+});
 
 const t = getMessages("en").market;
 const lists = [
@@ -61,6 +65,32 @@ describe("switching between a seller's shops", () => {
     expect(nameField().value).toBe("Shop Two");
     expect(screen.queryByDisplayValue(/private draft/)).not.toBeInTheDocument();
     expect(screen.queryByText(t.common.conflict)).not.toBeInTheDocument();
+  });
+});
+
+describe("feedback belongs to the shop it was shown for", () => {
+  it("does not show shop one's saved notice in shop two", async () => {
+    const one = shop("Active", "Owner", { id: "s1", name: "Shop One" });
+    const two = shop("Active", "Owner", { id: "s2", name: "Shop Two" });
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, one) },
+      { match: /\/my\/shops\/s2$/, handle: () => json(200, two) },
+      { method: "PUT", match: /\/my\/shops\/s1$/, handle: () => json(200, { ...one, version: 2 }) },
+      ...lists,
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    const client = testClient();
+    client.setQueryData(sellerKeys.shop("s2"), two);
+    const view = wrapWith(client, <ShopDashboard shopId="s1" />);
+    await screen.findByDisplayValue("Shop One");
+    await userEvent.type(nameField(), "!");
+    await userEvent.click(screen.getByRole("button", { name: t.common.save }));
+    await screen.findByText(t.seller.profileSaved);
+
+    view.update(<ShopDashboard shopId="s2" />);
+
+    await screen.findByDisplayValue("Shop Two");
+    expect(screen.queryByText(t.seller.profileSaved)).not.toBeInTheDocument();
   });
 });
 
@@ -129,7 +159,147 @@ describe("a seller's private state ends with the session", () => {
     });
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // After the order was loaded again for the next account the dialog is still closed and a new one starts empty.
+    await userEvent.click(await screen.findByRole("button", { name: t.seller.actions.reject }));
+    expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("");
     expect(screen.queryByDisplayValue(/customer A phone/)).not.toBeInTheDocument();
+  });
+
+  it("forgets the notice that the order changed (page state above the gate) when the session ends", async () => {
+    let actions = ["accept", "reject"];
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      { match: /\/orders\/CS261222-ABCDEF$/, handle: () => json(200, order("Paid", actions)) },
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    const { client } = renderBound(<ShopOrderDetail shopId="s1" orderNumber="CS261222-ABCDEF" />);
+    await userEvent.click(await screen.findByRole("button", { name: t.seller.actions.reject }));
+    actions = ["accept"];
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["orders"] });
+    });
+    await screen.findByText(t.common.stateChanged);
+
+    actions = ["accept", "reject"];
+    await act(async () => {
+      await endClientSession(client);
+    });
+
+    await screen.findByRole("button", { name: t.seller.actions.reject });
+    expect(screen.queryByText(t.common.stateChanged)).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("clears the new-product form, its error message and its image list for the next account", async () => {
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      {
+        match: /\/categories$/,
+        handle: () =>
+          json(200, [
+            { id: "p", parentId: null, name: "Flowers" },
+            { id: "c1", parentId: "p", name: "Roses" },
+          ]),
+      },
+      {
+        method: "POST",
+        match: /\/products$/,
+        handle: () => json(409, { status: 409, code: "shop.operation_not_allowed" }),
+      },
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    const { client } = renderBound(<ProductForm shopId="s1" />);
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: new RegExp(t.seller.category) }),
+      "c1",
+    );
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.productName)), "A-private-product");
+    await userEvent.type(screen.getByLabelText(new RegExp(`^${t.seller.priceLabel}`)), "12");
+    await userEvent.clear(screen.getByLabelText(new RegExp(t.seller.stock)));
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.stock)), "3");
+    await userEvent.click(screen.getByRole("button", { name: t.common.save }));
+    await screen.findByText(t.common.shopOperationNotAllowed);
+
+    await act(async () => {
+      await endClientSession(client);
+    });
+
+    await screen.findByLabelText(new RegExp(t.seller.productName));
+    expect(screen.queryByText(t.common.shopOperationNotAllowed)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/A-private-product/)).not.toBeInTheDocument();
+  });
+
+  it("does not navigate the next account to a product that the previous account created", async () => {
+    let settle!: (response: Response) => void;
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      {
+        match: /\/categories$/,
+        handle: () =>
+          json(200, [
+            { id: "p", parentId: null, name: "Flowers" },
+            { id: "c1", parentId: "p", name: "Roses" },
+          ]),
+      },
+      { method: "POST", match: /\/products$/, handle: () => new Promise<Response>((r) => (settle = r)) },
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    const { client } = renderBound(<ProductForm shopId="s1" />);
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: new RegExp(t.seller.category) }),
+      "c1",
+    );
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.productName)), "Roses");
+    await userEvent.type(screen.getByLabelText(new RegExp(`^${t.seller.priceLabel}`)), "12");
+    await userEvent.clear(screen.getByLabelText(new RegExp(t.seller.stock)));
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.stock)), "3");
+    await userEvent.click(screen.getByRole("button", { name: t.common.save }));
+    await waitFor(() => expect(settle).toBeDefined());
+
+    await act(async () => {
+      await endClientSession(client);
+    });
+    await act(async () => {
+      settle(json(201, product({ id: "p-late" })));
+    });
+
+    await screen.findByLabelText(new RegExp(t.seller.productName));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("clears the submitted application and its confirmation for the next account", async () => {
+    let listed: unknown[] = [];
+    const api = fetchRouter([
+      { match: /\/my\/shops$/, handle: () => json(200, listed) },
+      {
+        method: "POST",
+        match: /\/shops$/,
+        handle: () => {
+          listed = [shop("PendingApproval", "Owner", { id: "new1", name: "A-new-shop" })];
+          return json(201, listed[0]);
+        },
+      },
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    const { client } = renderBound(<SellerHome />);
+    await screen.findByRole("button", { name: t.seller.applySubmit });
+    await userEvent.type(nameField(), "A-new-shop");
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.contactEmail)), "a@example.com");
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.contactPhone)), "+994 12 000 00 00");
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.addressLine)), "Street 1");
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.district)), "Nəsimi");
+    await userEvent.type(screen.getByLabelText(new RegExp(t.seller.city)), "Bakı");
+    await userEvent.click(screen.getByRole("button", { name: t.seller.applySubmit }));
+    await screen.findByRole("link", { name: t.seller.viewApplication });
+
+    listed = [];
+    await act(async () => {
+      await endClientSession(client);
+    });
+
+    await screen.findByRole("button", { name: t.seller.applySubmit });
+    expect(screen.queryByRole("link", { name: t.seller.viewApplication })).not.toBeInTheDocument();
+    expect(nameField().value).toBe("");
   });
 
   it("clears the typed product fields", async () => {
