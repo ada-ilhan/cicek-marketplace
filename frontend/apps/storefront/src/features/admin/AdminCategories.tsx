@@ -19,7 +19,6 @@ import { DataTable } from "@/components/DataTable";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { sessionBoundWrites } from "@/lib/query-client";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { adminKeys, useAdminCategories } from "./api";
 import { parseSortOrder } from "./sort-order";
@@ -132,7 +131,6 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   const [sortError, setSortError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const create = useMutation({
     networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
@@ -140,7 +138,6 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
         method: "POST",
         body: { name: name.trim(), parentId: parentId || null, sortOrder: parseSortOrder(sortOrder) ?? 0 },
       }),
-    onMutate: session.onMutate,
     // The typed values are only cleared once the server confirmed the category; a failure keeps them for a second try.
     onSuccess: async () => {
       setName("");
@@ -228,7 +225,6 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
   const [isActive, setIsActive] = useState(category.isActive);
   const [sortError, setSortError] = useState<string | null>(null);
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const save = useMutation({
     networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
@@ -236,7 +232,6 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
         method: "PUT",
         body: { name: name.trim(), sortOrder: parseSortOrder(sortOrder) ?? 0, isActive },
       }),
-    onMutate: session.onMutate,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.categories });
       onDone(true);

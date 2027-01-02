@@ -809,3 +809,46 @@ test("the administrator workflow fits 320 px: pages, navigation control and the 
   await expect(dialog).toHaveCount(0);
   await expect(page.locator("[inert]")).toHaveCount(0);
 });
+
+/**
+ * The back office in all three languages: the document language, the translated headings and navigation, and no page-level
+ * overflow at 320 px (the translated labels are the longest in Azerbaijani and Turkish).
+ */
+const adminLocales = [
+  { locale: "az", ordersTitle: "Sifarişlər", systemTitle: "Sistem vəziyyəti", ordersNav: "Sifarişlər" },
+  { locale: "tr", ordersTitle: "Siparişler", systemTitle: "Sistem durumu", ordersNav: "Siparişler" },
+  { locale: "en", ordersTitle: "Orders", systemTitle: "System status", ordersNav: "Orders" },
+] as const;
+
+for (const entry of adminLocales) {
+  test(`the administrator back office renders in ${entry.locale} and fits 320 px`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    const page = await newPage(browser, "admin", entry.locale);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/login");
+    await page.locator('input[type="email"]').fill(process.env.E2E_ADMIN_EMAIL!);
+    await page.locator('input[type="password"]').fill(process.env.E2E_ADMIN_PASSWORD!);
+    await page.locator('button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.locator("html")).toHaveAttribute("lang", entry.locale);
+
+    const overflowing: string[] = [];
+    for (const path of ["/admin", "/admin/orders", "/admin/system", "/admin/categories"]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await expect(page.locator("html")).toHaveAttribute("lang", entry.locale);
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      if (scrollWidth > innerWidth + 1)
+        overflowing.push(`${entry.locale} ${path}: ${scrollWidth}>${innerWidth}`);
+      if (path === "/admin/orders")
+        await expect(page.getByRole("heading", { level: 1, name: entry.ordersTitle })).toBeVisible();
+      if (path === "/admin/system")
+        await expect(page.getByRole("heading", { level: 1, name: entry.systemTitle })).toBeVisible();
+    }
+    expect(overflowing).toEqual([]);
+    await page.context().close();
+  });
+}

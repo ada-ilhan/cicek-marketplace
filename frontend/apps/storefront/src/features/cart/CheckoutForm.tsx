@@ -54,6 +54,7 @@ export function CheckoutForm() {
     message: string;
     reviewCart: boolean;
     checkOrders: boolean;
+    signIn: boolean;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CheckoutResult | null>(null);
@@ -124,7 +125,9 @@ export function CheckoutForm() {
           (isUncertain(error) ||
             error.code === "checkout.cart_empty" ||
             error.code === "checkout.cart_changed");
-        setFormError({ message: checkoutErrorMessage(error, t), reviewCart, checkOrders });
+        // The session is gone: nothing was sent that could have created an order, so the entries stay and signing in returns here.
+        const signIn = error instanceof ApiError && error.kind === "unauthorized";
+        setFormError({ message: checkoutErrorMessage(error, t), reviewCart, checkOrders, signIn });
         // What the cart and the order list hold may no longer be what the cache says (another tab edited or consumed the cart):
         // reload them now, so the pages this message links to do not show a stale answer for the rest of the freshness window.
         if (reviewCart || (error instanceof ApiError && error.code === "checkout.cart_empty")) {
@@ -190,6 +193,14 @@ export function CheckoutForm() {
                   {" "}
                   <Link href="/account/orders" className="font-semibold underline">
                     {t.checkout.viewOrders}
+                  </Link>
+                </>
+              ) : null}
+              {formError.signIn ? (
+                <>
+                  {" "}
+                  <Link href="/login?next=%2Fcheckout" className="font-semibold underline">
+                    {t.checkout.signInAgain}
                   </Link>
                 </>
               ) : null}

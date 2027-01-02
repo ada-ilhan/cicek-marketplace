@@ -165,6 +165,7 @@ export const marketAz: MarketMessages = {
     successPaymentNote: 'Ödəniş hələ alınmayıb: sifarişlər "Ödəniş gözlənilir" vəziyyətindədir.',
     viewOrders: "Sifarişlərim",
     reviewCart: "Səbətə bax",
+    signInAgain: "Yenidən daxil ol",
     errors: {
       required: "Bu sahə mütləqdir.",
       invalidPhone: "Düzgün telefon nömrəsi daxil edin.",

@@ -25,7 +25,6 @@ import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { format, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { sessionBoundWrites } from "@/lib/query-client";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { adminKeys, adminShopPath, useAdminShop, useAdminShops } from "./api";
 
@@ -189,7 +188,6 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   // Synchronous guard: a double click or a held Enter must send one decision, not two.
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) });
     await queryClient.invalidateQueries({ queryKey: adminKeys.shops });
@@ -203,7 +201,6 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
         method: "POST",
         ...(needsReason.includes(action) ? { body: { reason } } : {}),
       }),
-    onMutate: session.onMutate,
     // Feedback only for an answer the server confirmed (a refused or failed request never reaches here).
     onSuccess: async (_shop, { action }) => {
       setPendingAction(null);
@@ -342,7 +339,6 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const save = useMutation({
     networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: (commissionRateBps: number | null) =>
@@ -350,7 +346,6 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
         method: "PUT",
         body: { commissionRateBps },
       }),
-    onMutate: session.onMutate,
     onSuccess: async () => {
       setSaved(true);
       await queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) });

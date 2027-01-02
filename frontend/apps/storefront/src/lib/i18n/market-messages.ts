@@ -166,6 +166,7 @@ export const marketTr = {
     successPaymentNote: 'Ödeme henüz alınmadı: siparişler "Ödeme bekleniyor" durumundadır.',
     viewOrders: "Siparişlerim",
     reviewCart: "Sepeti kontrol et",
+    signInAgain: "Tekrar giriş yap",
     errors: {
       required: "Bu alan zorunludur.",
       invalidPhone: "Geçerli bir telefon numarası girin.",
@@ -506,6 +507,7 @@ export const marketEn: MarketMessages = {
     successPaymentNote: 'Payment has not been collected yet: the orders are "Awaiting payment".',
     viewOrders: "My orders",
     reviewCart: "Review the cart",
+    signInAgain: "Sign in again",
     errors: {
       required: "This field is required.",
       invalidPhone: "Enter a valid phone number.",

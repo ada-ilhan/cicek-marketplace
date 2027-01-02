@@ -242,6 +242,25 @@ describe("CheckoutForm", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("after a terminal 401 says so, offers signing in that returns to checkout, and keeps what was typed", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => json(401, { status: 401, title: "Unauthorized" }));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<CheckoutForm />);
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: t.checkout.submit }));
+
+    expect(await screen.findByText(t.common.signInRequired, { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: t.checkout.signInAgain })).toHaveAttribute(
+      "href",
+      "/login?next=%2Fcheckout",
+    );
+    // Nothing was created, so the entries are neither locked nor discarded, and no order link is offered.
+    expect(screen.getByLabelText(new RegExp(`^${t.checkout.addressLine}`))).toHaveValue("Moda Cad. 5");
+    expect(screen.getByLabelText(new RegExp(`^${t.checkout.addressLine}`))).not.toHaveAttribute("readonly");
+    expect(screen.queryByRole("link", { name: t.checkout.viewOrders })).not.toBeInTheDocument();
+  });
   it("says the outcome is uncertain after a network failure instead of claiming the order failed", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("network down")));
     wrap(<CheckoutForm />);
