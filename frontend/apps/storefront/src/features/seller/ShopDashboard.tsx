@@ -160,7 +160,9 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
               {shop.status === "PendingApproval" ? <Alert tone="info">{t.seller.pendingNotice}</Alert> : null}
               {shop.status === "Rejected" ? (
                 <Alert tone="error">
-                  {format(t.seller.rejectedNotice, { reason: shop.statusReason ?? "—" })}
+                  {format(shop.myRole === "Staff" ? t.seller.rejectedNoticeStaff : t.seller.rejectedNotice, {
+                    reason: shop.statusReason ?? "—",
+                  })}
                 </Alert>
               ) : null}
               {shop.status === "Inactive" ? <Alert tone="info">{t.seller.inactiveNotice}</Alert> : null}

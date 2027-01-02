@@ -133,6 +133,7 @@ function ShopOrderDetailView({ shopId, orderNumber }: { shopId: string; orderNum
           ) : (
             <OrderDetailPanel
               order={order.data}
+              {...(shop.myRole === "Staff" ? { earningsLabel: t.seller.shopEarnings } : {})}
               actions={
                 <Card className="flex flex-col gap-3">
                   {order.data.status === "PendingPayment" ? (

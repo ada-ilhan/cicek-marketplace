@@ -300,6 +300,9 @@ export const marketTr = {
     noOrdersTitle: "Sipariş yok",
     noOrdersDescription: "Bu filtreyle eşleşen sipariş bulunmuyor.",
     earnings: "Kazancınız",
+    shopEarnings: "Çiçekçi kazancı",
+    rejectedNoticeStaff:
+      "Bu çiçekçinin başvurusu reddedildi: {reason}. Bilgileri yalnızca çiçekçi sahibi düzeltip yeniden başvurabilir.",
     commission: "Platform komisyonu (%{rate})",
     actions: {
       accept: "Siparişi onayla",
@@ -636,6 +639,9 @@ export const marketEn: MarketMessages = {
     noOrdersTitle: "No orders",
     noOrdersDescription: "No orders match this filter.",
     earnings: "Your earnings",
+    shopEarnings: "Florist earnings",
+    rejectedNoticeStaff:
+      "This florist's application was rejected: {reason}. Only the florist owner can correct the details and apply again.",
     commission: "Platform commission ({rate}%)",
     actions: {
       accept: "Accept order",

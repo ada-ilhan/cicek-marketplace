@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import { PORTAL_URLS, newPortalContext, newPortalPage } from "./portals";
 
 // Targeted cross-browser coverage (Chromium, Firefox and Playwright's WebKit build; tagged @cross-browser): authentication,
@@ -23,6 +23,33 @@ async function signInByType(page: Page, user: string, password: string, home: Re
   await expect(page).toHaveURL(home);
 }
 
+/** A florist applies through the seller portal's own BFF, as a real applicant would; returns the application's id. */
+async function createPendingApplication(browser: Browser): Promise<string> {
+  const seller = await newPortalPage(browser, "seller");
+  await seller.goto("/register");
+  await seller.getByLabel(/^Email/).fill(email("applicant"));
+  await seller.getByLabel(/^Password/).fill(PASSWORD);
+  await seller.getByRole("button", { name: "Create account" }).click();
+  await expect(seller).toHaveURL(/\/seller$/);
+  const created = await seller.request.fetch("/api/bff/v1/shops", {
+    method: "POST",
+    headers: { origin: PORTAL_URLS.seller },
+    data: {
+      name: `XB Applicant ${marker}`,
+      description: "Waiting for review",
+      contactEmail: email("shop"),
+      contactPhone: "+994 12 000 00 02",
+      addressLine: "Nizami 3",
+      district: "Nasimi",
+      city: "Baku",
+      postalCode: "AZ1000",
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const id = ((await created.json()) as { id: string }).id;
+  await seller.context().close();
+  return id;
+}
 test("@cross-browser reports the session-coordination features this browser offers and signs the administrator in", async ({
   browser,
   browserName,
@@ -54,35 +81,17 @@ test("@cross-browser reports the session-coordination features this browser offe
 test("@cross-browser the reject dialog holds focus, requires a reason, closes with Escape and returns focus", async ({
   browser,
 }) => {
-  // A pending application to review (created through the seller portal's own BFF, as a real florist would).
-  const seller = await newPortalPage(browser, "seller");
-  await seller.goto("/register");
-  await seller.getByLabel(/^Email/).fill(email("applicant"));
-  await seller.getByLabel(/^Password/).fill(PASSWORD);
-  await seller.getByRole("button", { name: "Create account" }).click();
-  await expect(seller).toHaveURL(/\/seller$/);
-  const created = await seller.request.fetch("/api/bff/v1/shops", {
-    method: "POST",
-    headers: { origin: PORTAL_URLS.seller },
-    data: {
-      name: `XB Applicant ${marker}`,
-      description: "Waiting for review",
-      contactEmail: email("shop"),
-      contactPhone: "+994 12 000 00 02",
-      addressLine: "Nizami 3",
-      district: "Nasimi",
-      city: "Baku",
-      postalCode: "AZ1000",
-    },
-  });
-  expect(created.ok(), await created.text()).toBe(true);
-  const shop = (await created.json()) as { id: string };
-  await seller.context().close();
-
   const admin = await newPortalPage(browser, "admin");
   await signInByType(admin, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
+  // The dialog is only opened and dismissed, so the application stays pending and every later browser project reuses it:
+  // one application for the whole run (applications are rate limited per client, and a run must not exhaust that budget).
+  const listed = await admin.request.get(
+    `/api/bff/v1/admin/shops?status=PendingApproval&q=${encodeURIComponent("XB Applicant")}`,
+  );
+  const found = ((await listed.json()) as { items: { shop: { id: string } }[] }).items[0];
+  const shopId = found ? found.shop.id : await createPendingApplication(browser);
   await admin.setViewportSize({ width: 390, height: 844 });
-  await admin.goto(`/admin/shops/${shop.id}`);
+  await admin.goto(`/admin/shops/${shopId}`);
   const trigger = admin.getByRole("button", { name: "Reject" });
   await trigger.click();
   const dialog = admin.getByRole("dialog", { name: "Reject this application?" });

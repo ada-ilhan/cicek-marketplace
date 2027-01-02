@@ -301,6 +301,9 @@ export const marketAz: MarketMessages = {
     noOrdersTitle: "Sifariş yoxdur",
     noOrdersDescription: "Bu filtrə uyğun sifariş yoxdur.",
     earnings: "Qazancınız",
+    shopEarnings: "Çiçəkçinin qazancı",
+    rejectedNoticeStaff:
+      "Bu çiçəkçinin müraciəti rədd edildi: {reason}. Məlumatları yalnız çiçəkçinin sahibi düzəldib yenidən müraciət edə bilər.",
     commission: "Platforma komissiyası (%{rate})",
     actions: {
       accept: "Sifarişi qəbul et",

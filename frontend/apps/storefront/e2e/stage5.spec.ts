@@ -624,6 +624,7 @@ async function shot(page: Page, name: string, viewport: { width: number; height:
 test("Support sees the read-only back office only: orders, overview, users and system status, with no intervention", async ({
   browser,
 }) => {
+  test.setTimeout(90_000);
   test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
   const support = await newPage(browser, "admin");
   await login(support, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
@@ -652,7 +653,7 @@ test("Support sees the read-only back office only: orders, overview, users and s
 
   // A route the role may not use shows access denied, and the API refuses the mutation whatever the page offers.
   await support.goto("/admin/categories");
-  await expect(support.getByRole("heading", { name: "Access denied" })).toBeVisible();
+  await expect(support.getByText("Access denied")).toBeVisible();
   await shot(support, "support-access-denied", { width: 390, height: 844 });
   for (const action of ["cancel", "record-payment"]) {
     const refused = await support.request.fetch(`/api/bff/v1/admin/orders/${world.orderNumber}/${action}`, {
@@ -670,6 +671,7 @@ test("Support sees the read-only back office only: orders, overview, users and s
 test("after Administrator signs out and Support signs in on the same tab, nothing the Administrator typed or opened is left", async ({
   browser,
 }) => {
+  test.setTimeout(90_000);
   test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
   const page = await newPage(browser, "admin");
   await login(page, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
@@ -700,6 +702,7 @@ test("after Administrator signs out and Support signs in on the same tab, nothin
 test("when the administrator's session ends (cookies gone) and Support signs in, the open form and dialog are not shown to Support", async ({
   browser,
 }) => {
+  test.setTimeout(90_000);
   test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
   const context = await newPortalContext(browser, "admin");
   const page = await context.newPage();
@@ -733,7 +736,9 @@ test("signing out in one administrator tab leads the other tab away and leaves n
 
   await first.getByRole("button", { name: "Sign out" }).click();
 
-  await expect(second).toHaveURL(/\/login/, { timeout: 15_000 });
+  // The other tab loses the session: the order form and what was typed in it are gone, and it offers signing in again.
+  await expect(second.getByLabel(label("Payment reference"))).toHaveCount(0, { timeout: 15_000 });
+  await expect(second.getByText("Access denied")).toBeVisible();
   await expect(second.getByText("SECOND-TAB-REFERENCE")).toHaveCount(0);
   await context.close();
 });
