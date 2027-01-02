@@ -928,11 +928,15 @@ for (const entry of adminLocales) {
         await expect(page.getByRole("heading", { level: 1, name: entry.systemTitle })).toBeVisible();
     }
     expect(overflowing).toEqual([]);
-    // The translated navigation is in the page; at this width it is display:none behind the menu button, which the
-    // accessibility tree (and so getByRole) omits unless hidden elements are requested explicitly.
+    // At this width the navigation is display:none behind the (only) disclosure button; opening it must reveal the
+    // translated link inside the administration navigation landmark.
+    const menu = page.locator('button[aria-expanded="false"]');
+    await expect(menu).toHaveCount(1);
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
     await expect(
-      page.getByRole("link", { name: entry.ordersNav, exact: true, includeHidden: true }).first(),
-    ).toBeAttached();
+      page.getByRole("navigation").getByRole("link", { name: entry.ordersNav, exact: true }),
+    ).toBeVisible();
     await shot(page, `admin-overview-${entry.locale}`, { width: 320, height: 640 }, "/admin");
     await page.context().close();
   });
