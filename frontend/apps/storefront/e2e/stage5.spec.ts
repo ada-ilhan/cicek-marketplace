@@ -928,8 +928,11 @@ for (const entry of adminLocales) {
         await expect(page.getByRole("heading", { level: 1, name: entry.systemTitle })).toBeVisible();
     }
     expect(overflowing).toEqual([]);
-    // The translated navigation is in the page (collapsed behind the menu button at this width).
-    await expect(page.getByRole("link", { name: entry.ordersNav, exact: true }).first()).toBeAttached();
+    // The translated navigation is in the page; at this width it is display:none behind the menu button, which the
+    // accessibility tree (and so getByRole) omits unless hidden elements are requested explicitly.
+    await expect(
+      page.getByRole("link", { name: entry.ordersNav, exact: true, includeHidden: true }).first(),
+    ).toBeAttached();
     await shot(page, `admin-overview-${entry.locale}`, { width: 320, height: 640 }, "/admin");
     await page.context().close();
   });
