@@ -18,13 +18,17 @@ import {
   wrapWith,
 } from "./seller-test-support";
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   usePathname: () => "/seller",
-  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  push.mockClear();
+});
 
 const t = getMessages("en").market;
 const STATUSES: ShopStatus[] = ["PendingApproval", "Rejected", "Active", "Inactive", "Suspended"];
@@ -319,16 +323,13 @@ describe("product form", () => {
     const form = view.container.querySelector("form")!;
 
     fireEvent.submit(form);
-    await waitFor(() => expect(api.count("POST", /\/products$/)).toBe(1));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    // Success has been handled once the navigation was requested; the form must still refuse another create.
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(push).toHaveBeenCalledWith("/seller/shops/s1/products/np1");
     fireEvent.submit(form);
     fireEvent.submit(form);
-    await act(async () => {
-      await Promise.resolve();
-    });
     expect(api.count("POST", /\/products$/)).toBe(1);
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("focuses the first invalid field when the form is refused", async () => {
@@ -561,13 +562,18 @@ describe("feedback is truthful: success stays while true, and never appears for 
     expect(name.value).toBe("Gül Evi draft");
   });
 
-  it("a second successful save confirms again instead of leaving a stale or missing notice", async () => {
+  it("a second save replaces the first notice: none while it is pending, a fresh one once it succeeds", async () => {
+    let settle!: (response: Response) => void;
+    let puts = 0;
     const api = fetchRouter([
       { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
       {
         method: "PUT",
         match: /\/my\/shops\/s1$/,
-        handle: () => json(200, shop("Active", "Owner", { version: 2 })),
+        handle: () =>
+          ++puts === 1
+            ? json(200, shop("Active", "Owner", { version: 2 }))
+            : new Promise<Response>((r) => (settle = r)),
       },
       ...emptyLists,
     ]);
@@ -579,6 +585,47 @@ describe("feedback is truthful: success stays while true, and never appears for 
 
     await userEvent.click(screen.getByRole("button", { name: t.common.save }));
     await waitFor(() => expect(api.count("PUT", /\/my\/shops\/s1$/)).toBe(2));
-    await screen.findByText(t.seller.profileSaved);
+    expect(screen.queryByText(t.seller.profileSaved)).not.toBeInTheDocument();
+    await act(async () => settle(json(200, shop("Active", "Owner", { version: 3 }))));
+    expect(await screen.findByText(t.seller.profileSaved)).toBeInTheDocument();
+  });
+
+  it("sends one close request for two clicks in the same tick", async () => {
+    let settle!: (response: Response) => void;
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      { method: "POST", match: /\/close$/, handle: () => new Promise<Response>((r) => (settle = r)) },
+      ...emptyLists,
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), <ShopDashboard shopId="s1" />);
+    const button = await screen.findByRole("button", { name: t.seller.close });
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(api.count("POST", /\/close$/)).toBe(1));
+    await act(async () => settle(json(200, shop("Inactive"))));
+    expect(api.count("POST", /\/close$/)).toBe(1);
+  });
+
+  it("sends one activate/deactivate request for two clicks in the same tick", async () => {
+    let settle!: (response: Response) => void;
+    const api = fetchRouter([
+      { match: /\/my\/shops\/s1$/, handle: () => json(200, shop("Active")) },
+      { match: /\/products\?/, handle: () => json(200, paged([product()])) },
+      { method: "POST", match: /\/deactivate$/, handle: () => new Promise<Response>((r) => (settle = r)) },
+    ]);
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), <ShopProducts shopId="s1" />);
+    const button = await screen.findByRole("button", { name: new RegExp(`^${t.seller.deactivate}: `) });
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(api.count("POST", /\/deactivate$/)).toBe(1));
+    await act(async () => settle(json(200, product({ status: "Inactive" }))));
+    expect(api.count("POST", /\/deactivate$/)).toBe(1);
   });
 });

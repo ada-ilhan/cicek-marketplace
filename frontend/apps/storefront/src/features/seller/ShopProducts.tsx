@@ -15,7 +15,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DataTable } from "@/components/DataTable";
 import { PagerButtons } from "@/components/PagerButtons";
 import { SafeImage } from "@/components/SafeImage";
@@ -41,6 +41,7 @@ export function ShopProducts({ shopId }: { shopId: string }) {
   const [status, setStatus] = useState("");
   const products = useShopProducts(shopId, page, { q: query, status });
   const queryClient = useQueryClient();
+  const toggleBusy = useRef(false);
   const toggleStatus = useMutation({
     mutationFn: ({ productId, active }: { productId: string; active: boolean }) =>
       bffFetch<ShopProduct>(
@@ -56,6 +57,9 @@ export function ShopProducts({ shopId }: { shopId: string }) {
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: sellerKeys.shop(shopId) });
       void queryClient.invalidateQueries({ queryKey: ["seller", "products", shopId] });
+    },
+    onSettled: () => {
+      toggleBusy.current = false;
     },
   });
 
@@ -200,12 +204,14 @@ export function ShopProducts({ shopId }: { shopId: string }) {
                             variant="ghost"
                             aria-label={`${product.status === "Active" ? t.seller.deactivate : t.seller.activate}: ${product.name}`}
                             disabled={toggleStatus.isPending}
-                            onClick={() =>
+                            onClick={() => {
+                              if (toggleBusy.current) return;
+                              toggleBusy.current = true;
                               toggleStatus.mutate({
                                 productId: product.id,
                                 active: product.status !== "Active",
-                              })
-                            }
+                              });
+                            }}
                           >
                             {product.status === "Active" ? t.seller.deactivate : t.seller.activate}
                           </Button>
@@ -248,6 +254,14 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
   const [submitting, setSubmitting] = useState(false);
   // Synchronous guard against a second submit event before the busy state is rendered.
   const inFlight = useRef(false);
+  // False once the form is left: a create that finishes later must not pull the seller back to the new product.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   // null = "not edited yet": the list is derived from the loaded product, then owned by the form until saved.
   const [editedImages, setEditedImages] = useState<ManagedImage[] | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -331,7 +345,7 @@ export function ProductForm({ shopId, productId }: { shopId: string; productId?:
         sessionBoundWrites(queryClient).writeAnswer(startedIn, sellerKeys.product(shopId, productId), result);
         setEditedImages(null);
         setSaved(true);
-      } else if (startedIn === sessionEpoch(queryClient)) {
+      } else if (startedIn === sessionEpoch(queryClient) && alive.current) {
         // Not after the session changed: the next account must not be sent to the previous account's product.
         leaving = true;
         router.push(`/seller/shops/${shopId}/products/${result.id}`);

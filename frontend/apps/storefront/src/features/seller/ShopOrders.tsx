@@ -46,7 +46,12 @@ const isConfirmed = (action: ShopAction): action is ConfirmedAction =>
   action === "accept" || action === "reject" || action === "mark-delivered";
 
 /** Shop's view of an order: only the actions the API reports as available are offered. */
+/** Keyed by shop and order: the confirmation dialog, reason, notice and mutation never carry over to another order or shop. */
 export function ShopOrderDetail({ shopId, orderNumber }: { shopId: string; orderNumber: string }) {
+  return <ShopOrderDetailView key={`${shopId}:${orderNumber}`} shopId={shopId} orderNumber={orderNumber} />;
+}
+
+function ShopOrderDetailView({ shopId, orderNumber }: { shopId: string; orderNumber: string }) {
   const t = useI18n().messages.market;
   const queryClient = useQueryClient();
   const path = `${shopPath(shopId)}/orders/${encodeURIComponent(orderNumber)}`;

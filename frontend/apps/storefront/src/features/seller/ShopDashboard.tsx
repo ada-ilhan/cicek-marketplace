@@ -5,7 +5,7 @@ import { Alert, Button, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { SafeImage } from "@/components/SafeImage";
 import { ShopStatusBadge } from "@/components/StatusBadge";
 import { errorMessage } from "@/features/cart/api";
@@ -93,6 +93,13 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
     void queryClient.invalidateQueries({ queryKey: sellerKeys.shop(shopId) });
     void queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
   };
+  // Synchronous guard shared by open, close and resubmit: two clicks in one tick must send one request.
+  const busy = useRef(false);
+  const once = (run: () => void) => {
+    if (busy.current) return;
+    busy.current = true;
+    run();
+  };
   const toggle = useMutation({
     mutationFn: (open: boolean) =>
       bffFetch<ShopManagement>(`${shopPath(shopId)}/${open ? "open" : "close"}`, { method: "POST" }),
@@ -102,6 +109,9 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
       await queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
     },
     onError: refreshShop,
+    onSettled: () => {
+      busy.current = false;
+    },
   });
 
   const resubmit = useMutation({
@@ -112,6 +122,9 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
       await queryClient.invalidateQueries({ queryKey: sellerKeys.shops });
     },
     onError: refreshShop,
+    onSettled: () => {
+      busy.current = false;
+    },
   });
 
   return (
@@ -160,21 +173,25 @@ export function ShopDashboard({ shopId }: { shopId: string }) {
               {resubmit.isError ? <Alert tone="error">{errorMessage(resubmit.error, t)}</Alert> : null}
               {can.resubmit ? (
                 <div>
-                  <Button loading={resubmit.isPending} onClick={() => resubmit.mutate()}>
+                  <Button loading={resubmit.isPending} onClick={() => once(() => resubmit.mutate())}>
                     {t.seller.resubmit}
                   </Button>
                 </div>
               ) : null}
               {can.close ? (
                 <div>
-                  <Button variant="secondary" loading={toggle.isPending} onClick={() => toggle.mutate(false)}>
+                  <Button
+                    variant="secondary"
+                    loading={toggle.isPending}
+                    onClick={() => once(() => toggle.mutate(false))}
+                  >
                     {t.seller.close}
                   </Button>
                 </div>
               ) : null}
               {can.open ? (
                 <div>
-                  <Button loading={toggle.isPending} onClick={() => toggle.mutate(true)}>
+                  <Button loading={toggle.isPending} onClick={() => once(() => toggle.mutate(true))}>
                     {t.seller.open}
                   </Button>
                 </div>

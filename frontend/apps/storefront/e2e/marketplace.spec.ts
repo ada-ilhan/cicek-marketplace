@@ -208,6 +208,8 @@ test("complete marketplace journey: seller, administrator and customer panels", 
       await expect(dialog).toBeVisible();
       await dialog.getByRole("button", { name: action }).click();
     }
+    // The clicked action disappears only once the server moved the order; only then is the status assertion meaningful.
+    await expect(seller.getByRole("button", { name: action, exact: true })).toHaveCount(0);
     await expect(seller.getByText(status).first()).toBeVisible();
   }
 
