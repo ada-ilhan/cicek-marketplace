@@ -356,6 +356,7 @@ const pages: { role: Role; path: (w: World) => string; name: string }[] = [
   { role: "customer", path: () => "/account/orders", name: "customer-orders" },
   { role: "customer", path: (w) => `/account/orders/${w.orderNumber}`, name: "customer-order-detail" },
   { role: "customer", path: () => "/account", name: "account" },
+  { role: "customer", path: () => "/checkout", name: "checkout" },
   { role: "seller", path: () => "/seller", name: "seller-home" },
   { role: "seller", path: (w) => `/seller/shops/${w.shopId}`, name: "seller-dashboard" },
   { role: "seller", path: (w) => `/seller/shops/${w.shopId}/products`, name: "seller-products" },
@@ -390,6 +391,14 @@ const pages: { role: Role; path: (w: World) => string; name: string }[] = [
 const SCREENSHOT_PAGES: ReadonlySet<string> = new Set([
   "home",
   "products",
+  "product-detail",
+  "shops",
+  "shop-detail",
+  "cart",
+  "checkout",
+  "customer-orders",
+  "customer-order-detail",
+  "account",
   "login",
   "seller-home",
   "seller-dashboard",
@@ -620,9 +629,10 @@ function requireSupportAccount() {
 const SUPPORT_PASSWORD = process.env.E2E_SUPPORT_PASSWORD ?? "";
 const READ_ONLY_NOTE = "With your role you can view orders but not change them.";
 
-async function shot(page: Page, name: string, viewport: { width: number; height: number }) {
+async function shot(page: Page, name: string, viewport: { width: number; height: number }, path?: string) {
   if (!process.env.E2E_SCREENSHOT_DIR) return;
   await page.setViewportSize(viewport);
+  if (path) await page.goto(path);
   await page.waitForLoadState("networkidle");
   await page.screenshot({
     path: `${process.env.E2E_SCREENSHOT_DIR}/${test.info().project.name}-${name}-${viewport.width}.png`,
@@ -858,6 +868,16 @@ for (const entry of adminLocales) {
         await expect(page.getByRole("heading", { level: 1, name: entry.systemTitle })).toBeVisible();
     }
     expect(overflowing).toEqual([]);
+    await shot(page, `admin-overview-${entry.locale}`, { width: 320, height: 640 }, "/admin");
     await page.context().close();
   });
 }
+
+// An error state captured for review: an order number that does not exist (the customer sees a plain "not found", no data).
+test("a customer opening an order that does not exist sees a not-found state", async () => {
+  const page = world.customer;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/account/orders/NO-SUCH-ORDER");
+  await expect(page.getByText("Order not found")).toBeVisible();
+  await shot(page, "customer-order-not-found", { width: 390, height: 844 });
+});
