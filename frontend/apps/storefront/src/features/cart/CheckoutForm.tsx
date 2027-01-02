@@ -66,10 +66,16 @@ export function CheckoutForm() {
   // Synchronous guard: two submit events in the same tick would both see `submitting === false`. Held until the request settles.
   const inFlight = useRef(false);
   const successHeading = useRef<HTMLDivElement>(null);
+  const formErrorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (result) successHeading.current?.focus();
   }, [result]);
+
+  // A server-side refusal appears at the top of a long form while the submit button is at the bottom: bring it into view.
+  useEffect(() => {
+    if (formError) formErrorRef.current?.focus();
+  }, [formError]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -125,7 +131,8 @@ export function CheckoutForm() {
           (isUncertain(error) ||
             error.code === "checkout.cart_empty" ||
             error.code === "checkout.cart_changed");
-        // The session is gone: nothing was sent that could have created an order, so the entries stay and signing in returns here.
+        // The session is gone: nothing was created. The entries stay on this page; signing in again is a full navigation back to
+        // checkout, where the form starts empty (persisting the entries is not part of this change).
         const signIn = error instanceof ApiError && error.kind === "unauthorized";
         setFormError({ message: checkoutErrorMessage(error, t), reviewCart, checkOrders, signIn });
         // What the cart and the order list hold may no longer be what the cache says (another tab edited or consumed the cart):
@@ -185,7 +192,7 @@ export function CheckoutForm() {
           <ErrorSummary title={t.checkout.errorSummary} items={summaryItems} focusSignal={invalidAttempts} />
         </div>
         {formError ? (
-          <div className="sm:col-span-2">
+          <div ref={formErrorRef} tabIndex={-1} className="outline-none sm:col-span-2">
             <Alert tone="error">
               {formError.message}
               {formError.checkOrders ? (

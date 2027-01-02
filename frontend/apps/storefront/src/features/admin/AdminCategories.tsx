@@ -150,18 +150,12 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     setSaved(false);
-    if (!name.trim()) {
-      setNameError(messages.market.checkout.errors.required);
-      return;
-    }
-
-    if (parseSortOrder(sortOrder) === null) {
-      setSortError(t.sortOrderInvalid);
-      return;
-    }
-
-    setNameError(null);
-    setSortError(null);
+    // Both fields are checked together, so every problem is shown at once.
+    const missingName = !name.trim();
+    const badOrder = parseSortOrder(sortOrder) === null;
+    setNameError(missingName ? messages.market.checkout.errors.required : null);
+    setSortError(badOrder ? t.sortOrderInvalid : null);
+    if (missingName || badOrder) return;
     guard.run(() => create.mutate());
   }
 
@@ -224,6 +218,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
   const [sortOrder, setSortOrder] = useState(String(category.sortOrder));
   const [isActive, setIsActive] = useState(category.isActive);
   const [sortError, setSortError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const guard = useSingleFlight();
   const save = useMutation({
     networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
@@ -247,15 +242,15 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
         {t.edit}: {category.name}
       </h2>
       <form
+        noValidate
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          if (!name.trim()) return;
-          if (parseSortOrder(sortOrder) === null) {
-            setSortError(t.sortOrderInvalid);
-            return;
-          }
-
-          setSortError(null);
+          // Both fields are checked together, in the application language (never the browser's own validation bubbles).
+          const missingName = !name.trim();
+          const badOrder = parseSortOrder(sortOrder) === null;
+          setNameError(missingName ? messages.market.checkout.errors.required : null);
+          setSortError(badOrder ? t.sortOrderInvalid : null);
+          if (missingName || badOrder) return;
           guard.run(() => save.mutate());
         }}
         className="grid gap-4 sm:grid-cols-4"
@@ -267,6 +262,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
             onChange={(e) => setName(e.target.value)}
             maxLength={100}
             required
+            errors={nameError ? [nameError] : undefined}
           />
         </div>
         <TextField

@@ -211,6 +211,7 @@ export const marketTr = {
     cancelDialogTitle: "Siparişi iptal et",
     cancelDialogBody: "Bu işlem geri alınamaz. İptal nedenini yazın.",
     cancelledNotice: "Siparişiniz iptal edildi.",
+    keepOrder: "Siparişi koru",
     statusFilter: "Duruma göre",
     statuses: {
       PendingPayment: "Ödeme bekleniyor",
@@ -553,6 +554,7 @@ export const marketEn: MarketMessages = {
     cancelDialogTitle: "Cancel this order",
     cancelDialogBody: "This cannot be undone. Please enter the reason for cancelling.",
     cancelledNotice: "Your order was cancelled.",
+    keepOrder: "Keep order",
     statusFilter: "Filter by status",
     statuses: {
       PendingPayment: "Awaiting payment",

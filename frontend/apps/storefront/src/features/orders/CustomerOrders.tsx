@@ -36,10 +36,11 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
     mutationFn: (reason: string) =>
       bffFetch<OrderDetail>(`${path}/cancel`, { method: "POST", body: { reason } }),
     onMutate: session.onMutate,
-    onSuccess: async (updated, _reason, startedIn) => {
+    onSuccess: (updated, _reason, startedIn) => {
       setConfirming(false);
       session.writeAnswer(startedIn, queryKey, updated);
-      await queryClient.invalidateQueries({ queryKey: ["orders"] });
+      // Not awaited: the confirmation must appear with the updated order, not after the list refetch.
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
     // The server may have moved the order on (e.g. the florist accepted it): reload so the offered actions are the current ones.
     onError: () => void queryClient.invalidateQueries({ queryKey }),
@@ -86,7 +87,7 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
                 open
                 title={t.orders.cancelDialogTitle}
                 confirmLabel={t.orders.cancelConfirm}
-                cancelLabel={t.common.cancel}
+                cancelLabel={t.orders.keepOrder}
                 confirmVariant="secondary"
                 busy={cancel.isPending}
                 error={cancel.isError ? errorMessage(cancel.error, t) : null}
@@ -102,11 +103,7 @@ export function CustomerOrderDetail({ orderNumber }: { orderNumber: string }) {
             ) : null}
           </Card>
         ) : cancel.isSuccess ? (
-          <div
-            ref={noticeRef}
-            tabIndex={-1}
-            className="rounded-control outline-none focus-visible:outline-focus"
-          >
+          <div ref={noticeRef} tabIndex={-1} className="rounded-control outline-none">
             <Alert tone="success">{t.orders.cancelledNotice}</Alert>
           </div>
         ) : cancel.isError ? (

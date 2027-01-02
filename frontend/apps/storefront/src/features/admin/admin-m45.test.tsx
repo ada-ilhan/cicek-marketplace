@@ -63,6 +63,20 @@ describe("category order validation", () => {
     expect(name).toHaveValue("Tulips");
   });
 
+  it("shows a blank name and a bad order together, in the application language", async () => {
+    const api = routes();
+    vi.stubGlobal("fetch", api.fn);
+    wrapWith(testClient(), asAdmin(<AdminCategories />));
+    const name = await screen.findByLabelText(new RegExp(`^${t.categories.name}`));
+    await userEvent.type(name, "   ");
+    fireEvent.change(screen.getByLabelText(t.categories.sortOrder), { target: { value: "20000" } });
+
+    fireEvent.submit(name.closest("form")!);
+
+    expect(await screen.findByText(t.categories.sortOrderInvalid)).toBeInTheDocument();
+    expect(screen.getAllByText(getMessages("en").market.checkout.errors.required).length).toBeGreaterThan(0);
+    expect(api.count("POST", /categories/)).toBe(0);
+  });
   it("sends a valid whole-number order as typed", async () => {
     const api = routes();
     vi.stubGlobal("fetch", api.fn);

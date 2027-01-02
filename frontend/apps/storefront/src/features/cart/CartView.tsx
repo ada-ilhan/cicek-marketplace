@@ -18,8 +18,9 @@ export function CartView() {
   const removeItem = useCartMutation((productId: string) => cartApi.removeItem(productId));
   // The removed line takes its button with it: focus moves to the cart region rather than falling back to the page.
   const regionRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (removeItem.isSuccess) regionRef.current?.focus();
+    if (removeItem.isSuccess) (statusRef.current ?? regionRef.current)?.focus({ preventScroll: true });
   }, [removeItem.isSuccess]);
 
   if (cart.isPending) {
@@ -68,7 +69,7 @@ export function CartView() {
 
   return (
     <div ref={regionRef} tabIndex={-1} className="flex flex-col gap-6 outline-none" aria-busy={busy}>
-      <p role="status" className="sr-only">
+      <p role="status" ref={statusRef} tabIndex={-1} className="sr-only">
         {announcement}
       </p>
       {mutationError ? <Alert tone="error">{errorMessage(mutationError, t)}</Alert> : null}
@@ -160,8 +161,11 @@ function CartLineRow({
           aria-label={format(t.cart.quantityFor, { name: line.productName })}
           className="min-h-11 rounded-control border border-border-strong bg-surface px-2"
           value={line.quantity}
-          disabled={busy}
-          onChange={(e) => onQuantity(Number(e.target.value))}
+          // Not `disabled` while a change is pending: a disabled control drops keyboard focus. Changes are ignored instead.
+          aria-disabled={busy || undefined}
+          onChange={(e) => {
+            if (!busy) onQuantity(Number(e.target.value));
+          }}
         >
           {options.map((n) => (
             <option key={n} value={n}>

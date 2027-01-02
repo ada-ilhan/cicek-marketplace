@@ -331,7 +331,7 @@ export const adminAz: AdminMessages = {
     title: "Giriş qadağandır",
     description: "Bu səhifəyə baxmaq üçün inzibatçı səlahiyyəti lazımdır.",
     signIn: "Daxil ol",
-    forbiddenDescription: "Rolunuz bu səhifəyə giriş daxil etmir.",
+    forbiddenDescription: "Rolunuzun bu səhifəyə giriş icazəsi yoxdur.",
     goTo: "Bura keç: {page}",
   },
   overview: {
@@ -386,7 +386,7 @@ export const adminAz: AdminMessages = {
   },
   confirm: {
     confirm: "Təsdiqlə",
-    cancel: "Ləğv et",
+    cancel: "İmtina et",
     reasonLabel: "Səbəb (çiçəkçiyə göstərilir)",
     reasonRequired: "Səbəb mütləqdir.",
     approveTitle: "Müraciət təsdiqlənsin?",

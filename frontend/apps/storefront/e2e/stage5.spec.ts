@@ -608,6 +608,15 @@ test("axe: no serious or critical accessibility violations on any audited page a
 // orders.read, admin.overview.read and users.read.
 
 const SUPPORT_EMAIL = process.env.E2E_SUPPORT_EMAIL ?? "";
+/** In CI the Support account must exist (a missing one is a failure, never a silent skip); locally the scenarios may be skipped. */
+function requireSupportAccount() {
+  if (SUPPORT_EMAIL) return;
+  if (process.env.CI)
+    throw new Error(
+      "E2E_SUPPORT_EMAIL is not set: the end-to-end stack did not provide the Support account.",
+    );
+  test.skip(true, "Requires the Support account of the end-to-end stack.");
+}
 const SUPPORT_PASSWORD = process.env.E2E_SUPPORT_PASSWORD ?? "";
 const READ_ONLY_NOTE = "With your role you can view orders but not change them.";
 
@@ -625,7 +634,7 @@ test("Support sees the read-only back office only: orders, overview, users and s
   browser,
 }) => {
   test.setTimeout(90_000);
-  test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
+  requireSupportAccount();
   const support = await newPage(browser, "admin");
   await login(support, SUPPORT_EMAIL, SUPPORT_PASSWORD, /\/admin$/);
 
@@ -672,7 +681,7 @@ test("after Administrator signs out and Support signs in on the same tab, nothin
   browser,
 }) => {
   test.setTimeout(90_000);
-  test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
+  requireSupportAccount();
   const page = await newPage(browser, "admin");
   await login(page, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/admin$/);
   await page.goto(`/admin/orders/${world.orderNumber}`);
@@ -708,7 +717,7 @@ test("when the administrator's session ends (cookies gone) and Support signs in,
   browser,
 }) => {
   test.setTimeout(90_000);
-  test.skip(!SUPPORT_EMAIL, "Requires the Support account of the end-to-end stack.");
+  requireSupportAccount();
   const context = await newPortalContext(browser, "admin");
   const page = await context.newPage();
   pageOrigins.set(page, PORTAL_URLS.admin);

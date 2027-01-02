@@ -210,6 +210,7 @@ export const marketAz: MarketMessages = {
     cancelDialogTitle: "Sifarişi ləğv et",
     cancelDialogBody: "Bu əməliyyat geri qaytarıla bilməz. Ləğv səbəbini yazın.",
     cancelledNotice: "Sifarişiniz ləğv edildi.",
+    keepOrder: "Sifarişi saxla",
     statusFilter: "Statusa görə",
     statuses: {
       PendingPayment: "Ödəniş gözlənilir",

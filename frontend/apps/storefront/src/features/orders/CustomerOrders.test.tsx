@@ -56,7 +56,7 @@ describe("CustomerOrderDetail cancellation", () => {
     const dialog = await screen.findByRole("dialog", { name: t.orders.cancelDialogTitle });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    await userEvent.click(within(dialog).getByRole("button", { name: t.common.cancel }));
+    await userEvent.click(within(dialog).getByRole("button", { name: t.orders.keepOrder }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

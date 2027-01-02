@@ -33,7 +33,6 @@ export function parseProductFilters(params: RawParams): ProductFilters {
   };
 }
 
-/** True when any narrowing filter or non-default sort is applied (page is not a filter). */
 /** True when both bounds are given and the minimum is above the maximum: such a range can match nothing and is not applied. */
 export function isPriceRangeInverted(filters: Pick<ProductFilters, "minPrice" | "maxPrice">): boolean {
   return (
@@ -43,6 +42,7 @@ export function isPriceRangeInverted(filters: Pick<ProductFilters, "minPrice" | 
   );
 }
 
+/** True when any narrowing filter or non-default sort is applied (page is not a filter). */
 export function hasActiveFilters(filters: ProductFilters): boolean {
   return Boolean(
     filters.q ||

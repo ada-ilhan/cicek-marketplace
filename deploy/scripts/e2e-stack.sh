@@ -15,6 +15,11 @@
 set -euo pipefail
 
 PROJECT="${1:-cicek-e2e}"
+# This script creates test accounts with a known-to-the-script password: it refuses any project that is not an isolated end-to-end one.
+case "$PROJECT" in
+  cicek-e2e*) ;;
+  *) echo "Refusing project name '$PROJECT': end-to-end projects must be named cicek-e2e*." >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 DB_PORT="${POSTGRES_HOST_PORT:-5533}"
@@ -107,8 +112,11 @@ compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrato
 # customer support. No production provisioning path exists or is changed by this; the password is the stack's random one.
 SUPPORT_SQL="DELETE FROM cicek.idn_user_roles WHERE user_id = (SELECT id FROM cicek.idn_users WHERE normalized_email = 'E2E-SUPPORT@EXAMPLE.COM') AND role_id = (SELECT id FROM cicek.idn_roles WHERE name = 'Administrator');
 INSERT INTO cicek.idn_user_roles (user_id, role_id) SELECT u.id, r.id FROM cicek.idn_users u CROSS JOIN cicek.idn_roles r WHERE u.normalized_email = 'E2E-SUPPORT@EXAMPLE.COM' AND r.name = 'Support' ON CONFLICT DO NOTHING;"
+# Exit code 3 = the account already exists (a re-run on kept volumes, where it is already Support): the role statement below is idempotent.
+support_exit=0
 compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrator create-admin --email e2e-support@example.com \
-  > /dev/null || { dump_logs; exit 1; }
+  > /dev/null || support_exit=$?
+if [ "$support_exit" -ne 0 ] && [ "$support_exit" -ne 3 ]; then dump_logs; exit 1; fi
 compose exec -T -e PGPASSWORD="$(setting POSTGRES_ADMIN_PASSWORD)" postgres \
   psql -U postgres -d cicek -v ON_ERROR_STOP=1 -q -c "$SUPPORT_SQL" > /dev/null || { dump_logs; exit 1; }
 
