@@ -930,8 +930,9 @@ for (const entry of adminLocales) {
     expect(overflowing).toEqual([]);
     // At this width the navigation is display:none behind the (only) disclosure button; opening it must reveal the
     // translated link inside the administration navigation landmark.
-    const menu = page.locator('button[aria-expanded="false"]');
+    const menu = page.locator("button[aria-controls][aria-expanded]");
     await expect(menu).toHaveCount(1);
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
     await menu.click();
     await expect(menu).toHaveAttribute("aria-expanded", "true");
     await expect(
