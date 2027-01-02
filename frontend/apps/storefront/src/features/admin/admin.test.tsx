@@ -144,7 +144,7 @@ describe("AdminShopDetail", () => {
     await userEvent.type(screen.getByLabelText(t.confirm.reasonLabel), "Missing license");
     await userEvent.click(screen.getByRole("button", { name: t.confirm.confirm }));
 
-    await vi.waitFor(() => expect(screen.getByText(t.shops.actionDone)).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByText(t.shops.results.reject)).toBeInTheDocument());
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(post[0]).toBe("/api/bff/v1/admin/shops/s1/reject");
     expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ reason: "Missing license" });

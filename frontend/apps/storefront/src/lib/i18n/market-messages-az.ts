@@ -40,6 +40,8 @@ export const marketAz: MarketMessages = {
     signInRequired: "Bu əməliyyat üçün daxil olmalısınız.",
     stateChanged: "Bu qeydin vəziyyəti dəyişib; aktual məlumat yükləndi. Yoxlayıb yenidən cəhd edin.",
     shopOperationNotAllowed: "Çiçəkçinin hazırkı vəziyyətində bu əməliyyat aparıla bilməz.",
+    categoryExists: "Bu adla kateqoriya artıq mövcuddur.",
+    categoryTooDeep: "Kateqoriyalar ən çox iki səviyyəli ola bilər.",
   },
   catalog: {
     title: "Məhsullar",

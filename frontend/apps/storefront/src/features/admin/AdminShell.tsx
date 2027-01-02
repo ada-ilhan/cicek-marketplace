@@ -10,6 +10,7 @@ import { NavLink } from "@/components/NavLink";
 import { isNotAdmitted, useCurrentUser } from "@/features/auth/api";
 import { NotAdmittedNotice } from "@/features/auth/NotAdmittedNotice";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { AdminPermissionsProvider } from "./AdminPermissions";
 import { adminPermissions } from "./permissions";
 
 /**
@@ -69,6 +70,7 @@ export function AdminShell({ permission, children }: { permission: string; child
     { href: "/admin/orders", label: t.nav.orders, permission: adminPermissions.orders },
     { href: "/admin/categories", label: t.nav.categories, permission: adminPermissions.categories },
     { href: "/admin/users", label: t.nav.users, permission: adminPermissions.users },
+    { href: "/admin/system", label: t.nav.system, permission: adminPermissions.systemStatus },
   ].filter((link) => permissions.includes(link.permission));
 
   return (
@@ -87,7 +89,7 @@ export function AdminShell({ permission, children }: { permission: string; child
           </li>
         ))}
       </CollapsibleNav>
-      {children}
+      <AdminPermissionsProvider value={permissions}>{children}</AdminPermissionsProvider>
     </div>
   );
 }

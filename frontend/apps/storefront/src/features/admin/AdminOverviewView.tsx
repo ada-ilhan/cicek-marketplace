@@ -1,7 +1,7 @@
 "use client";
 
 import type { OrderStatus, OrderSummary, Paged, ShopStatus } from "@cicek/api-client";
-import { Alert, Card, ErrorState, Spinner } from "@cicek/ui";
+import { Alert, Card, ErrorState, PageHeader, Spinner } from "@cicek/ui";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { OrderStatusBadge, ShopStatusBadge } from "@/components/StatusBadge";
@@ -9,6 +9,8 @@ import { bffFetch } from "@/lib/bff-client";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useAdminOverview } from "./api";
+import { useAdminCan } from "./AdminPermissions";
+import { adminPermissions } from "./permissions";
 
 function Stat({
   label,
@@ -22,9 +24,9 @@ function Stat({
   tone?: "warning";
 }) {
   const body = (
-    <Card className={tone === "warning" ? "border-warning-200 bg-warning-50" : undefined}>
-      <p className="text-sm text-ink-600">{label}</p>
-      <p className="mt-1 text-3xl font-bold">{value}</p>
+    <Card className={tone === "warning" ? "min-w-0 border-warning-200 bg-warning-50" : "min-w-0"}>
+      <p className="break-words text-sm text-ink-600">{label}</p>
+      <p className="mt-1 break-words text-xl font-bold sm:text-2xl">{value}</p>
     </Card>
   );
   return href ? (
@@ -45,19 +47,29 @@ export function AdminOverviewView() {
   const t = messages.admin.overview;
   const common = messages.market.common;
   const overview = useAdminOverview();
+  // Shop review needs its own permission (Support sees the counts but cannot open the review list).
+  const canReviewShops = useAdminCan(adminPermissions.shops);
+  const canReadOrders = useAdminCan(adminPermissions.orders);
   const recent = useQuery({
     queryKey: ["admin", "recent-orders"],
+    enabled: canReadOrders,
     queryFn: () => bffFetch<Paged<OrderSummary>>("/api/bff/v1/admin/orders?page=1&pageSize=5"),
   });
 
-  if (overview.isPending) return <Spinner label={common.loading} />;
-  if (overview.isError) {
+  if (overview.isPending || overview.isError) {
     return (
-      <ErrorState
-        title={common.loadError}
-        onRetry={() => void overview.refetch()}
-        retryLabel={common.retry}
-      />
+      <div className="flex flex-col gap-4">
+        <PageHeader title={messages.admin.nav.overview} className="mb-0" />
+        {overview.isPending ? (
+          <Spinner label={common.loading} />
+        ) : (
+          <ErrorState
+            title={common.loadError}
+            onRetry={() => void overview.refetch()}
+            retryLabel={common.retry}
+          />
+        )}
+      </div>
     );
   }
 
@@ -68,6 +80,7 @@ export function AdminOverviewView() {
 
   return (
     <div className="flex flex-col gap-8">
+      <PageHeader title={messages.admin.nav.overview} className="mb-0" />
       <Alert tone="info">{t.manualPaymentNote}</Alert>
 
       <section aria-labelledby="shops-heading" className="flex flex-col gap-3">
@@ -78,24 +91,26 @@ export function AdminOverviewView() {
           <Stat
             label={t.pendingApplications}
             value={String(pending)}
-            href="/admin/shops?status=PendingApproval"
+            {...(canReviewShops ? { href: "/admin/shops?status=PendingApproval" } : {})}
             tone={pending > 0 ? "warning" : undefined}
           />
           {(["Active", "Inactive", "Suspended", "Rejected"] as const).map((status) => (
-            <Card key={status}>
+            <Card key={status} className="min-w-0">
               <ShopStatusBadge status={status} labels={messages.market.seller.shopStatuses} />
-              <p className="mt-2 text-3xl font-bold">{shopCount(status)}</p>
+              <p className="mt-2 text-2xl font-bold sm:text-3xl">{shopCount(status)}</p>
             </Card>
           ))}
         </div>
-        <p>
-          <Link
-            href="/admin/shops?status=PendingApproval"
-            className="text-sm font-medium text-brand-700 hover:underline"
-          >
-            {t.reviewApplications}
-          </Link>
-        </p>
+        {canReviewShops ? (
+          <p>
+            <Link
+              href="/admin/shops?status=PendingApproval"
+              className="text-sm font-medium text-brand-700 hover:underline"
+            >
+              {t.reviewApplications}
+            </Link>
+          </p>
+        ) : null}
       </section>
 
       <section aria-labelledby="orders-heading" className="flex flex-col gap-3">
@@ -130,50 +145,52 @@ export function AdminOverviewView() {
         </ul>
       </section>
 
-      <section aria-labelledby="recent-heading" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 id="recent-heading" className="text-lg font-semibold">
-            {t.recentOrders}
-          </h2>
-          <Link href="/admin/orders" className="text-sm font-medium text-brand-700 hover:underline">
-            {t.viewAll}
-          </Link>
-        </div>
-        {recent.isPending ? (
-          <Spinner label={common.loading} />
-        ) : recent.isError ? (
-          <ErrorState
-            title={common.loadError}
-            onRetry={() => void recent.refetch()}
-            retryLabel={common.retry}
-          />
-        ) : recent.data.items.length === 0 ? (
-          <p className="text-sm text-ink-600">{messages.admin.orders.none}</p>
-        ) : (
-          <ul className="divide-y divide-ink-100 rounded-2xl border border-ink-100 bg-white">
-            {recent.data.items.map((order) => (
-              <li
-                key={order.orderNumber}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-              >
-                <Link
-                  href={`/admin/orders/${order.orderNumber}`}
-                  className="font-medium text-brand-700 hover:underline"
+      {canReadOrders ? (
+        <section aria-labelledby="recent-heading" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 id="recent-heading" className="text-lg font-semibold">
+              {t.recentOrders}
+            </h2>
+            <Link href="/admin/orders" className="text-sm font-medium text-brand-700 hover:underline">
+              {t.viewAll}
+            </Link>
+          </div>
+          {recent.isPending ? (
+            <Spinner label={common.loading} />
+          ) : recent.isError ? (
+            <ErrorState
+              title={common.loadError}
+              onRetry={() => void recent.refetch()}
+              retryLabel={common.retry}
+            />
+          ) : recent.data.items.length === 0 ? (
+            <p className="text-sm text-ink-600">{messages.admin.orders.none}</p>
+          ) : (
+            <ul className="divide-y divide-ink-100 rounded-2xl border border-ink-100 bg-white">
+              {recent.data.items.map((order) => (
+                <li
+                  key={order.orderNumber}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
                 >
-                  {order.orderNumber}
-                </Link>
-                <span className="text-ink-600">
-                  {order.shopName} · {formatDateTime(order.createdAt, messages.market.intlLocale)}
-                </span>
-                <OrderStatusBadge status={order.status} labels={messages.market.orders.statuses} />
-                <span className="font-semibold">
-                  {formatMoney(order.total, order.currency, messages.market.intlLocale)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  <Link
+                    href={`/admin/orders/${order.orderNumber}`}
+                    className="font-medium text-brand-700 hover:underline"
+                  >
+                    {order.orderNumber}
+                  </Link>
+                  <span className="text-ink-600">
+                    {order.shopName} · {formatDateTime(order.createdAt, messages.market.intlLocale)}
+                  </span>
+                  <OrderStatusBadge status={order.status} labels={messages.market.orders.statuses} />
+                  <span className="font-semibold">
+                    {formatMoney(order.total, order.currency, messages.market.intlLocale)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

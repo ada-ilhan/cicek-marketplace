@@ -81,6 +81,26 @@ public sealed class AdminDashboardTests(ApiTestHost host)
     }
 
     [Fact]
+    public async Task Admin_shop_list_puts_applications_awaiting_a_decision_first_on_every_page()
+    {
+        host.SkipIfUnavailable();
+        using var activeOwner = await _driver.CustomerAsync();
+        using var applicant = await _driver.CustomerAsync();
+        using var admin = await _driver.AdminAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        // The live shop is created first (older), the application afterwards: without the rule the older live shop would lead.
+        var live = await _driver.ActiveShopAsync(activeOwner, $"Queue live {marker}");
+        var pending = await ReadAsync<ShopManagementDto>(await applicant.PostAsJsonAsync("/api/v1/shops", Profile($"Queue pending {marker}"), Json, Ct), HttpStatusCode.Created);
+
+        var firstPage = await ReadAsync<PagedResult<AdminShopDto>>(await admin.GetAsync($"/api/v1/admin/shops?q={marker}&page=1&pageSize=1", Ct));
+        var secondPage = await ReadAsync<PagedResult<AdminShopDto>>(await admin.GetAsync($"/api/v1/admin/shops?q={marker}&page=2&pageSize=1", Ct));
+
+        Assert.Equal(pending.Id, Assert.Single(firstPage.Items).Shop.Id);
+        Assert.Equal(live.Id, Assert.Single(secondPage.Items).Shop.Id);
+        Assert.Equal(2, firstPage.TotalCount);
+    }
+
+    [Fact]
     public async Task Overview_reports_real_counts_and_is_permission_protected()
     {
         host.SkipIfUnavailable();

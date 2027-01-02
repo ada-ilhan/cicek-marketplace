@@ -10,4 +10,5 @@ export const adminPermissions = {
   orders: "orders.read",
   ordersManage: "orders.manage",
   users: "users.read",
+  systemStatus: "system.status.read",
 } as const;

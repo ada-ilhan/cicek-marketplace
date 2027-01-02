@@ -42,6 +42,8 @@ export const marketTr = {
     signInRequired: "Bu işlem için giriş yapmalısınız.",
     stateChanged: "Bu kaydın durumu değişti; güncel hâli yüklendi. Lütfen kontrol edip tekrar deneyin.",
     shopOperationNotAllowed: "Çiçekçinin mevcut durumunda bu işlem yapılamaz.",
+    categoryExists: "Bu adla bir kategori zaten var.",
+    categoryTooDeep: "Kategoriler en fazla iki düzey olabilir.",
   },
   catalog: {
     title: "Ürünler",
@@ -374,6 +376,8 @@ export const marketEn: MarketMessages = {
     stateChanged:
       "The state of this record changed; the current data was loaded. Please check and try again.",
     shopOperationNotAllowed: "This cannot be done in the florist's current state.",
+    categoryExists: "A category with this name already exists.",
+    categoryTooDeep: "Categories can have at most two levels.",
   },
   catalog: {
     title: "Products",

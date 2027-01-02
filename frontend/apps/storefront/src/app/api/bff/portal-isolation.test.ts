@@ -97,7 +97,7 @@ describe("BFF portal isolation", () => {
     ["admin", "POST", ["v1", "checkout"]],
     ["admin", "PUT", ["v1", "cart", "items", PRODUCT]],
     ["admin", "GET", ["v1", "categories"]],
-    ["admin", "GET", ["v1", "admin", "system", "status"]],
+    ["seller", "GET", ["v1", "admin", "system", "status"]],
     ["admin", "POST", ["v1", "shops"]],
   ];
 

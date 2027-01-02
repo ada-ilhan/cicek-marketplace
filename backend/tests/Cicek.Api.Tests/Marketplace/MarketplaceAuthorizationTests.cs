@@ -115,6 +115,28 @@ public sealed class MarketplaceAuthorizationTests(ApiTestHost host)
         Assert.Equal(HttpStatusCode.Forbidden, pay.StatusCode);
     }
 
+    [Fact]
+    public async Task Support_sees_an_order_without_actions_it_could_not_perform_while_an_administrator_is_offered_them()
+    {
+        host.SkipIfUnavailable();
+        using var owner = await _driver.CustomerAsync();
+        using var customer = await _driver.CustomerAsync();
+        using var admin = await _driver.AdminAsync();
+        using var support = await _driver.ClientAsync(Application.Authorization.Roles.Support);
+        var shop = await _driver.ActiveShopAsync(owner, $"Support view {Guid.NewGuid():N}");
+        var product = await CreateProductAsync(owner, shop.Id, "Gül", 100m, 5);
+        await SetCartItemAsync(customer, product.Id, 1);
+        var number = (await CheckoutOkAsync(customer)).Orders[0].OrderNumber;
+
+        var asAdmin = await ReadAsync<OrderDetailDto>(await admin.GetAsync($"/api/v1/admin/orders/{number}", Ct));
+        var asSupport = await ReadAsync<OrderDetailDto>(await support.GetAsync($"/api/v1/admin/orders/{number}", Ct));
+
+        Assert.Contains("record-payment", asAdmin.AvailableActions);
+        Assert.Contains("cancel", asAdmin.AvailableActions);
+        Assert.Empty(asSupport.AvailableActions); // read-only role: no button the API would refuse
+        Assert.Equal(asAdmin.Total, asSupport.Total); // the record itself is the same
+        Assert.Equal(HttpStatusCode.Forbidden, (await support.PostAsJsonAsync($"/api/v1/admin/orders/{number}/cancel", new ReasonRequest("x"), Json, Ct)).StatusCode);
+    }
     [Theory]
     [InlineData("GET", "/api/v1/cart")]
     [InlineData("POST", "/api/v1/checkout")]

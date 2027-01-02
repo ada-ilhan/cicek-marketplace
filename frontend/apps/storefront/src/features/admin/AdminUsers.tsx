@@ -1,6 +1,15 @@
 "use client";
 
-import { Badge, Button, EmptyState, ErrorState, SelectField, Spinner, TextField } from "@cicek/ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  SelectField,
+  Spinner,
+  TextField,
+} from "@cicek/ui";
 import { useState, type FormEvent } from "react";
 import { DataTable } from "@/components/DataTable";
 import { PagerButtons } from "@/components/PagerButtons";
@@ -23,8 +32,7 @@ export function AdminUsers() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold">{t.title}</h1>
-      <p className="text-sm text-ink-600">{t.note}</p>
+      <PageHeader title={t.title} description={t.note} className="mb-0" />
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event: FormEvent) => {

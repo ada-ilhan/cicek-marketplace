@@ -63,7 +63,15 @@ export function errorMessage(error: unknown, t: Messages["market"]): string {
     case "shop.not_active":
     case "shop.not_inactive":
     case "shop.not_rejected":
+    case "shop.not_pending":
+    case "shop.not_suspended":
+    case "shop.already_suspended":
+    case "order.cancel_not_allowed":
       return t.common.stateChanged;
+    case "category.exists":
+      return t.common.categoryExists;
+    case "category.too_deep":
+      return t.common.categoryTooDeep;
     case "shop.operation_not_allowed":
       return t.common.shopOperationNotAllowed;
     case "product.invalid_price":

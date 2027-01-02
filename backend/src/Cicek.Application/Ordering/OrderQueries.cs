@@ -20,6 +20,12 @@ public enum OrderViewer
     ShopReadOnly,
 
     Administrator,
+
+    /// <summary>
+    /// An administrator-portal user who may read orders but not change them (e.g. Support): sees the same record as an
+    /// administrator but receives no actions, so clients never offer a button the API would refuse.
+    /// </summary>
+    AdministratorReadOnly,
 }
 
 /// <summary>Shared loading and mapping for order queries (one round trip per page; no lazy loading).</summary>

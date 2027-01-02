@@ -8,6 +8,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  PageHeader,
   SelectField,
   Spinner,
   TextField,
@@ -18,6 +19,8 @@ import { DataTable } from "@/components/DataTable";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { sessionBoundWrites } from "@/lib/query-client";
+import { useSingleFlight } from "@/lib/use-single-flight";
 import { adminKeys, useAdminCategories } from "./api";
 
 export function AdminCategories() {
@@ -25,6 +28,8 @@ export function AdminCategories() {
   const t = messages.admin.categories;
   const categories = useAdminCategories();
   const [editing, setEditing] = useState<Category | null>(null);
+  // Confirmation of a saved edit: shown after the editor closed, until the next edit starts.
+  const [editSaved, setEditSaved] = useState(false);
 
   if (categories.isPending) return <Spinner label={messages.market.common.loading} />;
   if (categories.isError) {
@@ -43,8 +48,7 @@ export function AdminCategories() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-bold">{t.title}</h1>
-      <p className="text-sm text-ink-600">{t.hint}</p>
+      <PageHeader title={t.title} description={t.hint} className="mb-0" />
 
       {all.length === 0 ? (
         <EmptyState title={t.none} />
@@ -83,7 +87,13 @@ export function AdminCategories() {
               srOnlyHeader: true,
               align: "right",
               cell: (category) => (
-                <Button variant="ghost" onClick={() => setEditing(category)}>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setEditSaved(false);
+                    setEditing(category);
+                  }}
+                >
                   {t.edit}
                 </Button>
               ),
@@ -92,8 +102,16 @@ export function AdminCategories() {
         />
       )}
 
+      {editSaved && !editing ? <Alert tone="success">{t.saved}</Alert> : null}
       {editing ? (
-        <CategoryEditor key={editing.id} category={editing} onDone={() => setEditing(null)} />
+        <CategoryEditor
+          key={editing.id}
+          category={editing}
+          onDone={(saved) => {
+            setEditSaved(saved);
+            setEditing(null);
+          }}
+        />
       ) : (
         <CategoryCreator parents={parents} />
       )}
@@ -110,17 +128,23 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   const [sortOrder, setSortOrder] = useState("0");
   const [nameError, setNameError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const guard = useSingleFlight();
+  const session = sessionBoundWrites(queryClient);
   const create = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
       bffFetch<Category>("/api/bff/v1/admin/categories", {
         method: "POST",
         body: { name: name.trim(), parentId: parentId || null, sortOrder: Number(sortOrder) || 0 },
       }),
+    onMutate: session.onMutate,
+    // The typed values are only cleared once the server confirmed the category; a failure keeps them for a second try.
     onSuccess: async () => {
       setName("");
       setSaved(true);
       await queryClient.invalidateQueries({ queryKey: adminKeys.categories });
     },
+    onSettled: guard.release,
   });
 
   function onSubmit(event: FormEvent) {
@@ -132,7 +156,7 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
     }
 
     setNameError(null);
-    create.mutate();
+    guard.run(() => create.mutate());
   }
 
   return (
@@ -185,23 +209,30 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   );
 }
 
-function CategoryEditor({ category, onDone }: { category: Category; onDone: () => void }) {
+function CategoryEditor({ category, onDone }: { category: Category; onDone: (saved: boolean) => void }) {
   const { messages } = useI18n();
   const t = messages.admin.categories;
   const queryClient = useQueryClient();
   const [name, setName] = useState(category.name);
   const [sortOrder, setSortOrder] = useState(String(category.sortOrder));
   const [isActive, setIsActive] = useState(category.isActive);
+  const guard = useSingleFlight();
+  const session = sessionBoundWrites(queryClient);
   const save = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
       bffFetch<Category>(`/api/bff/v1/admin/categories/${category.id}`, {
         method: "PUT",
         body: { name: name.trim(), sortOrder: Number(sortOrder) || 0, isActive },
       }),
+    onMutate: session.onMutate,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.categories });
-      onDone();
+      onDone(true);
     },
+    // A refusal (e.g. the category changed meanwhile) reloads the list; the typed values stay in the editor.
+    onError: () => void queryClient.invalidateQueries({ queryKey: adminKeys.categories }),
+    onSettled: guard.release,
   });
 
   return (
@@ -212,7 +243,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: () =
       <form
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          if (name.trim()) save.mutate();
+          if (name.trim()) guard.run(() => save.mutate());
         }}
         className="grid gap-4 sm:grid-cols-4"
       >
@@ -246,7 +277,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: () =
           <Button type="submit" loading={save.isPending}>
             {t.save}
           </Button>
-          <Button variant="secondary" onClick={onDone}>
+          <Button variant="secondary" onClick={() => onDone(false)}>
             {messages.market.common.cancel}
           </Button>
         </div>

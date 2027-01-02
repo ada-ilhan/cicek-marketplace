@@ -138,7 +138,16 @@ export function OrderList({
 }
 
 /** Read-only order presentation shared by the customer and seller views; `actions` renders the allowed buttons. */
-export function OrderDetailPanel({ order, actions }: { order: OrderDetail; actions?: ReactNode }) {
+export function OrderDetailPanel({
+  order,
+  actions,
+  earningsLabel,
+}: {
+  order: OrderDetail;
+  actions?: ReactNode;
+  /** Label of the shop-earnings line; defaults to the shop owner's own wording ("Your earnings"), which is wrong for an administrator. */
+  earningsLabel?: string;
+}) {
   const t = useI18n().messages.market;
   const money = (amount: number) => formatMoney(amount, order.currency, t.intlLocale);
   return (
@@ -202,7 +211,7 @@ export function OrderDetailPanel({ order, actions }: { order: OrderDetail; actio
                   })}
                 </dt>
                 <dd className="text-right">−{money(order.financials.commission)}</dd>
-                <dt className="font-semibold">{t.seller.earnings}</dt>
+                <dt className="font-semibold">{earningsLabel ?? t.seller.earnings}</dt>
                 <dd className="text-right font-semibold">{money(order.financials.shopEarnings)}</dd>
               </>
             ) : null}
