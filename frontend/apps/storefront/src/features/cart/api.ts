@@ -58,6 +58,18 @@ export function errorMessage(error: unknown, t: Messages["market"]): string {
       return t.checkout.errors.invalidDeliveryDate;
     case "conflict.concurrent_update":
       return t.common.conflict;
+    // The shop or the order is no longer in the state the page showed (changed by someone else, another tab, an administrator).
+    case "order.invalid_transition":
+    case "shop.not_active":
+    case "shop.not_inactive":
+    case "shop.not_rejected":
+      return t.common.stateChanged;
+    case "shop.operation_not_allowed":
+      return t.common.shopOperationNotAllowed;
+    case "product.invalid_price":
+      return t.seller.invalidPrice;
+    case "product.invalid_stock":
+      return t.seller.invalidStock;
     case "shop.application_pending":
       return t.common.shopApplicationPending;
     case "shop.application_limit_reached":

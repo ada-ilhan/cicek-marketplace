@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useCallback, useSyncExternalStore, type ReactNode } from "react";
 import { sessionGeneration, subscribeSessionGeneration } from "@/lib/query-client";
 
 /**
@@ -10,8 +10,12 @@ import { sessionGeneration, subscribeSessionGeneration } from "@/lib/query-clien
  */
 export function SessionBound({ children }: { children: ReactNode }) {
   const client = useQueryClient();
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeSessionGeneration(client, listener),
+    [client],
+  );
   const generation = useSyncExternalStore(
-    (listener) => subscribeSessionGeneration(client, listener),
+    subscribe,
     () => sessionGeneration(client),
     () => 0,
   );

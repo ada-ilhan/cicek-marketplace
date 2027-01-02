@@ -186,3 +186,44 @@ test("a checkout form left open in one tab does not show its delivery details to
   await expect(first.getByText("Customer A Private Name")).toHaveCount(0);
   await context.close();
 });
+
+// The florist application form keeps what a seller typed in the page itself. When the browser's seller account changes in
+// another tab, the next seller must find an empty form in this tab, not the previous account's business and address details.
+test("a florist application form left open in one tab does not show its details to the next seller", async ({
+  browser,
+}) => {
+  const registerSeller = async (page: Page, email: string) => {
+    await page.goto("/register");
+    await page.getByLabel(/^Email/).fill(email);
+    await page.getByLabel(/^Password/).fill(PASSWORD);
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page).toHaveURL(/\/seller$/);
+  };
+  const emailB = newEmail("j");
+  const emailA = newEmail("k");
+  const other = await newPortalContext(browser, "seller");
+  await registerSeller(await other.newPage(), emailB);
+  await other.close();
+
+  const context = await newPortalContext(browser, "seller");
+  const first = await context.newPage();
+  await registerSeller(first, emailA);
+  await first.getByLabel(/^Florist name/).fill("Private Florist A");
+  await first.getByLabel(/^Address/).fill("Private Street 5");
+  await expect(first.getByLabel(/^Address/)).toHaveValue("Private Street 5");
+
+  // A's session ends for the whole browser and B signs in in a second tab.
+  const second = await context.newPage();
+  for (const name of sessionCookieNames("seller")) await context.clearCookies({ name });
+  await second.goto("/login");
+  await second.getByLabel(/^Email/).fill(emailB);
+  await second.getByLabel(/^Password/).fill(PASSWORD);
+  await second.getByRole("button", { name: "Sign in" }).click();
+  await expect(second).toHaveURL(/\/seller$/);
+
+  await expect(first.getByLabel(/^Florist name/)).toHaveValue("", { timeout: 15_000 });
+  await expect(first.getByLabel(/^Address/)).toHaveValue("");
+  await expect(first).toHaveURL(/\/seller$/);
+  await expect(first.getByText("Private Florist A")).toHaveCount(0);
+  await context.close();
+});

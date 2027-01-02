@@ -40,6 +40,8 @@ export const marketTr = {
       "Mağaza sahibinin onay bekleyen başka bir başvurusu var. Önce o başvuru sonuçlandırılmalıdır.",
     invalidValue: "Bu değer geçerli değil.",
     signInRequired: "Bu işlem için giriş yapmalısınız.",
+    stateChanged: "Bu kaydın durumu değişti; güncel hâli yüklendi. Lütfen kontrol edip tekrar deneyin.",
+    shopOperationNotAllowed: "Çiçekçinin mevcut durumunda bu işlem yapılamaz.",
   },
   catalog: {
     title: "Ürünler",
@@ -220,6 +222,30 @@ export const marketTr = {
   seller: {
     title: "Satıcı paneli",
     intro: "Çiçekçinizi yönetin, ürün ekleyin ve siparişleri takip edin.",
+    noShopsTitle: "Henüz çiçekçiniz yok",
+    noShopsDescription: "Aşağıdaki formla ilk başvurunuzu gönderin.",
+    applyProcess: "Başvuru gönderilir, yönetici inceler; onaylanınca ürün ekleyip satışa başlarsınız.",
+    applyLimitNote:
+      "24 saat içinde en fazla 3 başvuru gönderilebilir; aynı anda yalnızca bir başvuru onay bekleyebilir.",
+    applyPendingBlock:
+      "Onay bekleyen bir başvurunuz var. Sonuçlanana kadar yeni başvuru yapamazsınız; mevcut başvurunuzu yukarıdaki listeden takip edebilirsiniz.",
+    viewApplication: "Başvuruyu görüntüle",
+    rejectionReasonLabel: "Ret nedeni",
+    resubmitHint: "Bilgileri düzeltip yeniden başvurmak için açın.",
+    suspendedHint: "Askıya alındı; yalnızca görüntülenebilir.",
+    yourRole: "Rolünüz: {role}",
+    roles: { Owner: "Sahip", Staff: "Çalışan" },
+    restrictedNotApproved:
+      "Bu çiçekçi henüz onaylanmadı. Bilgileri yalnızca çiçekçi sahibi düzenleyebilir; onaydan sonra ürün ve sipariş işlemleri açılır.",
+    restrictedPending:
+      "Onay bekleyen çiçekçide ürün ve sipariş işlemleri onaydan sonra açılır. Bu sürede bilgileri ve görseli düzenleyebilirsiniz.",
+    restrictedRejected:
+      "Reddedilen çiçekçide ürün ve sipariş işlemleri yapılamaz. Bilgileri düzeltip yeniden başvurabilirsiniz.",
+    restrictedSuspended:
+      "Askıya alınan çiçekçide düzenleme, ürün ve sipariş işlemleri yapılamaz; kayıtlar yalnızca görüntülenir. Sorular için yönetici ile iletişime geçin.",
+    ownerOnlyProfile: "Çiçekçi bilgilerini düzenleme ve açma/kapatma işlemlerini yalnızca sahibi yapabilir.",
+    invalidPrice: "Geçerli bir fiyat girin: 0'dan büyük, en fazla iki ondalıklı.",
+    invalidStock: "Stok, sıfır veya daha büyük bir tam sayı olmalıdır.",
     myShops: "Çiçekçilerim",
     applyTitle: "Çiçekçi başvurusu",
     applyDescription: "Başvurunuz yönetici onayından sonra yayına alınır.",
@@ -240,7 +266,8 @@ export const marketTr = {
       Suspended: "Askıya alındı",
       Rejected: "Reddedildi",
     },
-    pendingNotice: "Çiçekçiniz onay bekliyor. Bu sürede ürün ekleyebilirsiniz; onaydan sonra satışa açılır.",
+    pendingNotice:
+      "Çiçekçiniz onay bekliyor. Onaydan sonra ürün ekleyip satışa başlayabilirsiniz; bu sürede bilgileri ve görseli düzenleyebilirsiniz.",
     suspendedNotice: "Çiçekçiniz askıya alındı: {reason}",
     rejectedNotice: "Başvurunuz reddedildi: {reason}. Bilgilerinizi düzeltip yeniden başvurabilirsiniz.",
     resubmit: "Yeniden başvur",
@@ -344,6 +371,9 @@ export const marketEn: MarketMessages = {
       "The shop owner already has another application waiting for approval. That application must be decided first.",
     invalidValue: "This value is not valid.",
     signInRequired: "Please sign in to do this.",
+    stateChanged:
+      "The state of this record changed; the current data was loaded. Please check and try again.",
+    shopOperationNotAllowed: "This cannot be done in the florist's current state.",
   },
   catalog: {
     title: "Products",
@@ -524,6 +554,31 @@ export const marketEn: MarketMessages = {
   seller: {
     title: "Seller centre",
     intro: "Manage your florist, add products and follow orders.",
+    noShopsTitle: "You have no florist yet",
+    noShopsDescription: "Send your first application with the form below.",
+    applyProcess:
+      "Send your application, an administrator reviews it, and once it is approved you can add products and start selling.",
+    applyLimitNote:
+      "Up to 3 applications can be sent within 24 hours, and only one application can wait for approval at a time.",
+    applyPendingBlock:
+      "You have an application waiting for approval. You cannot apply again until it is decided; follow it in the list above.",
+    viewApplication: "View application",
+    rejectionReasonLabel: "Reason for rejection",
+    resubmitHint: "Open it to correct the details and apply again.",
+    suspendedHint: "Suspended; view only.",
+    yourRole: "Your role: {role}",
+    roles: { Owner: "Owner", Staff: "Staff" },
+    restrictedNotApproved:
+      "This florist is not approved yet. Only the owner can edit the details; products and orders open after approval.",
+    restrictedPending:
+      "Products and orders open after approval. You can edit the details and the image meanwhile.",
+    restrictedRejected:
+      "Products and orders are not available for a rejected florist. Correct the details and apply again.",
+    restrictedSuspended:
+      "Editing, products and orders are not available while the florist is suspended; records are view only. Contact an administrator with questions.",
+    ownerOnlyProfile: "Only the owner can edit the florist's details or open and close it.",
+    invalidPrice: "Enter a valid price: more than 0, with at most two decimals.",
+    invalidStock: "Stock must be a whole number, zero or more.",
     myShops: "My florists",
     applyTitle: "Open a florist",
     applyDescription: "Your florist goes live after an administrator approves it.",
@@ -545,7 +600,7 @@ export const marketEn: MarketMessages = {
       Rejected: "Rejected",
     },
     pendingNotice:
-      "Your florist is awaiting approval. You can add products now; they go on sale after approval.",
+      "Your florist is awaiting approval. Once approved you can add products and start selling; meanwhile you can edit the details and the image.",
     suspendedNotice: "Your florist has been suspended: {reason}",
     rejectedNotice: "Your application was rejected: {reason}. You can correct your details and apply again.",
     resubmit: "Apply again",
