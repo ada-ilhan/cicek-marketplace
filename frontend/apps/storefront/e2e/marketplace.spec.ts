@@ -252,7 +252,7 @@ test("complete marketplace journey: seller, administrator and customer panels", 
   await admin.getByRole("textbox", { name: label("Name") }).fill(`E2E Category ${marker}`);
   await admin.getByRole("button", { name: "Add category" }).last().click();
   await expect(admin.getByText("Category saved.")).toBeVisible();
-  await expect(admin.getByRole("cell", { name: `E2E Category ${marker}` })).toBeVisible();
+  await expect(admin.getByRole("cell", { name: `E2E Category ${marker}`, exact: true })).toBeVisible();
 
   await admin.goto("/admin/users");
   await admin.getByLabel("Search email").fill(customerEmail);

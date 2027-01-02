@@ -66,6 +66,7 @@ export const marketAz: MarketMessages = {
     clearFilters: "Filtrləri təmizlə",
     filteredEmptyDescription:
       "Seçilmiş filtrlərə uyğun məhsul yoxdur. Filtrləri təmizləyib yenidən cəhd edin.",
+    priceRangeInvalid: "Minimum qiymət maksimum qiymətdən yüksək olduğu üçün qiymət aralığı tətbiq edilmədi.",
     tryAgain: "Yenidən cəhd et",
     maxPerOrder: "Sifarişdə ən çox {count} ədəd",
     inStock: "Stokda var",
@@ -89,6 +90,7 @@ export const marketAz: MarketMessages = {
     upload: "Şəkil yüklə",
     uploading: "Yüklənir",
     fileHint: "JPEG, PNG və ya WebP; ən çoxu 5 MB. Hər məhsul üçün ən çoxu {max} şəkil.",
+    shopFileHint: "JPEG, PNG və ya WebP; ən çoxu 5 MB. Hər çiçəkçi üçün bir şəkil.",
     remove: "Sil",
     moveEarlier: "Önə çək",
     moveLater: "Sona çək",
@@ -163,6 +165,7 @@ export const marketAz: MarketMessages = {
     successPaymentNote: 'Ödəniş hələ alınmayıb: sifarişlər "Ödəniş gözlənilir" vəziyyətindədir.',
     viewOrders: "Sifarişlərim",
     reviewCart: "Səbətə bax",
+    signInAgain: "Yenidən daxil ol",
     errors: {
       required: "Bu sahə mütləqdir.",
       invalidPhone: "Düzgün telefon nömrəsi daxil edin.",
@@ -206,6 +209,8 @@ export const marketAz: MarketMessages = {
     cancelConfirm: "Ləğv et",
     cancelDialogTitle: "Sifarişi ləğv et",
     cancelDialogBody: "Bu əməliyyat geri qaytarıla bilməz. Ləğv səbəbini yazın.",
+    cancelledNotice: "Sifarişiniz ləğv edildi.",
+    keepOrder: "Sifarişi saxla",
     statusFilter: "Statusa görə",
     statuses: {
       PendingPayment: "Ödəniş gözlənilir",
@@ -300,6 +305,9 @@ export const marketAz: MarketMessages = {
     noOrdersTitle: "Sifariş yoxdur",
     noOrdersDescription: "Bu filtrə uyğun sifariş yoxdur.",
     earnings: "Qazancınız",
+    shopEarnings: "Çiçəkçinin qazancı",
+    rejectedNoticeStaff:
+      "Bu çiçəkçinin müraciəti rədd edildi: {reason}. Məlumatları yalnız çiçəkçinin sahibi düzəldib yenidən müraciət edə bilər.",
     commission: "Platforma komissiyası (%{rate})",
     actions: {
       accept: "Sifarişi qəbul et",

@@ -3,6 +3,7 @@
 import type { CartLine } from "@cicek/api-client";
 import { Alert, Button, buttonClasses, Card, EmptyState, ErrorState, Spinner } from "@cicek/ui";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { format, formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cartApi, errorMessage, useCart, useCartMutation } from "./api";
@@ -15,6 +16,12 @@ export function CartView() {
     cartApi.setItem(productId, quantity),
   );
   const removeItem = useCartMutation((productId: string) => cartApi.removeItem(productId));
+  // The removed line takes its button with it: focus moves to the cart region rather than falling back to the page.
+  const regionRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (removeItem.isSuccess) (statusRef.current ?? regionRef.current)?.focus({ preventScroll: true });
+  }, [removeItem.isSuccess]);
 
   if (cart.isPending) {
     return (
@@ -36,15 +43,17 @@ export function CartView() {
 
   if (cart.data.shops.length === 0) {
     return (
-      <EmptyState
-        title={t.cart.emptyTitle}
-        description={t.cart.emptyDescription}
-        action={
-          <Link href="/products" className={buttonClasses("primary")}>
-            {t.cart.browse}
-          </Link>
-        }
-      />
+      <div ref={regionRef} tabIndex={-1} className="outline-none">
+        <EmptyState
+          title={t.cart.emptyTitle}
+          description={t.cart.emptyDescription}
+          action={
+            <Link href="/products" className={buttonClasses("primary")}>
+              {t.cart.browse}
+            </Link>
+          }
+        />
+      </div>
     );
   }
 
@@ -59,8 +68,8 @@ export function CartView() {
       : "";
 
   return (
-    <div className="flex flex-col gap-6" aria-busy={busy}>
-      <p role="status" className="sr-only">
+    <div ref={regionRef} tabIndex={-1} className="flex flex-col gap-6 outline-none" aria-busy={busy}>
+      <p role="status" ref={statusRef} tabIndex={-1} className="sr-only">
         {announcement}
       </p>
       {mutationError ? <Alert tone="error">{errorMessage(mutationError, t)}</Alert> : null}
@@ -102,7 +111,14 @@ export function CartView() {
             {t.cart.checkout}
           </Link>
         ) : (
-          <Button disabled>{t.cart.checkout}</Button>
+          <>
+            <span id="cart-checkout-blocked" className="sr-only">
+              {t.cart.issuesAlert}
+            </span>
+            <Button disabled aria-describedby="cart-checkout-blocked">
+              {t.cart.checkout}
+            </Button>
+          </>
         )}
       </Card>
     </div>
@@ -126,7 +142,7 @@ function CartLineRow({
   const options = Array.from({ length: Math.max(line.quantity, line.availableQuantity, 1) }, (_, i) => i + 1);
   return (
     <li className="flex flex-wrap items-center gap-4 py-3">
-      <div className="min-w-0 flex-1">
+      <div className="w-full min-w-0 sm:w-auto sm:flex-1">
         <Link href={`/products/${line.productId}`} className="font-medium hover:underline">
           {line.productName}
         </Link>
@@ -145,8 +161,11 @@ function CartLineRow({
           aria-label={format(t.cart.quantityFor, { name: line.productName })}
           className="min-h-11 rounded-control border border-border-strong bg-surface px-2"
           value={line.quantity}
-          disabled={busy}
-          onChange={(e) => onQuantity(Number(e.target.value))}
+          // Not `disabled` while a change is pending: a disabled control drops keyboard focus. Changes are ignored instead.
+          aria-disabled={busy || undefined}
+          onChange={(e) => {
+            if (!busy) onQuantity(Number(e.target.value));
+          }}
         >
           {options.map((n) => (
             <option key={n} value={n}>

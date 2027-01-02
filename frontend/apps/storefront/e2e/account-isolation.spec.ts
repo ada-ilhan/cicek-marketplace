@@ -3,7 +3,9 @@ import { newPortalContext, sessionCookieNames } from "./portals";
 
 // Full stack: browser -> BFF -> ASP.NET Core API -> PostgreSQL, synthetic accounts only.
 // Customer A's session ends while A's data is cached in the tab, and customer B signs in in the same tab. B must never see
-// anything of A, not even for a moment, and a response that was still on its way for A must not reach B.
+// anything of A, not even for a moment. (A request still on its way for A is answered "not signed in" here; a late answer that
+// carries A's data is covered at component level in src/lib/query-client.test.tsx and session-customer-transition.test.tsx,
+// because a sign-in in the browser ends in a full page load that aborts such a request.)
 test.skip(!process.env.E2E_FULL_STACK, "Requires the API and PostgreSQL (set E2E_FULL_STACK=1).");
 
 const PASSWORD = "correct-horse-battery";
@@ -225,5 +227,38 @@ test("a florist application form left open in one tab does not show its details 
   await expect(first.getByLabel(/^Address/)).toHaveValue("");
   await expect(first).toHaveURL(/\/seller$/);
   await expect(first.getByText("Private Florist A")).toHaveCount(0);
+  await context.close();
+});
+
+// A checkout submitted after the customer's session ended (cookies gone, a real 401 from the BFF): the page says so, offers
+// signing in again with a way back to checkout, keeps the customer's own entries editable, and creates nothing.
+test("checkout submitted on a dead session asks to sign in again and keeps the entries", async ({
+  browser,
+}) => {
+  const email = newEmail("l");
+  const context = await newPortalContext(browser, "customer");
+  const page = await context.newPage();
+  await register(page, email);
+  await page.goto("/checkout");
+  await page.getByLabel(/^Recipient name/).fill("Dead Session Recipient");
+  await page.getByLabel(/^Recipient phone/).fill("+994 50 000 00 00");
+  await page.getByLabel(/^Address/).fill("Fuzuli küç. 5");
+  await page.getByLabel(/^District/).fill("Yasamal");
+  await page.getByLabel(/^City/).fill("Baku");
+  const delivery = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByLabel(/^Delivery date/).fill(delivery);
+
+  for (const name of sessionCookieNames("customer")) await context.clearCookies({ name });
+  await page.getByRole("button", { name: "Place order" }).click();
+
+  await expect(page.getByRole("alert").filter({ hasText: "Please sign in to do this." })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByLabel(/^Address/)).toHaveValue("Fuzuli küç. 5");
+  await expect(page.getByRole("alert").getByRole("link", { name: "My orders" })).toHaveCount(0);
+  const signIn = page.getByRole("link", { name: "Sign in again" });
+  await expect(signIn).toHaveAttribute("href", /\/login\?next=%2Fcheckout/);
+  await signIn.click();
+  await expect(page).toHaveURL(/\/login\?next=%2Fcheckout/);
   await context.close();
 });

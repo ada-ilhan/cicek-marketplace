@@ -26,7 +26,7 @@ function Stat({
   const body = (
     <Card className={tone === "warning" ? "min-w-0 border-warning-200 bg-warning-50" : "min-w-0"}>
       <p className="break-words text-sm text-ink-600">{label}</p>
-      <p className="mt-1 break-words text-xl font-bold sm:text-2xl">{value}</p>
+      <p className="mt-1 break-words text-base font-bold min-[400px]:text-xl sm:text-2xl">{value}</p>
     </Card>
   );
   return href ? (
@@ -79,7 +79,7 @@ export function AdminOverviewView() {
   const pending = shopCount("PendingApproval");
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <PageHeader title={messages.admin.nav.overview} className="mb-0" />
       <Alert tone="info">{t.manualPaymentNote}</Alert>
 
@@ -87,7 +87,7 @@ export function AdminOverviewView() {
         <h2 id="shops-heading" className="text-lg font-semibold">
           {t.shopsTitle}
         </h2>
-        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
           <Stat
             label={t.pendingApplications}
             value={String(pending)}
@@ -117,7 +117,7 @@ export function AdminOverviewView() {
         <h2 id="orders-heading" className="text-lg font-semibold">
           {t.ordersTitle}
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 lg:grid-cols-4">
           <Stat label={t.ordersLast7Days} value={String(data.ordersLast7Days)} />
           <Stat label={t.orderValue} value={money(data.orderValue)} />
           <Stat label={t.commission} value={money(data.commissionOnDelivered)} />

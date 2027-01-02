@@ -67,6 +67,7 @@ export const marketTr = {
     noResultsDescription: "Arama ölçütlerini değiştirerek tekrar deneyin.",
     clearFilters: "Filtreleri temizle",
     filteredEmptyDescription: "Seçili filtrelere uygun ürün yok. Filtreleri temizleyip tekrar deneyin.",
+    priceRangeInvalid: "En düşük fiyat en yüksek fiyattan büyük olduğu için fiyat aralığı uygulanmadı.",
     tryAgain: "Tekrar dene",
     maxPerOrder: "Siparişte en fazla {count} adet",
     inStock: "Stokta",
@@ -90,6 +91,7 @@ export const marketTr = {
     upload: "Görsel yükle",
     uploading: "Yükleniyor",
     fileHint: "JPEG, PNG veya WebP; en fazla 5 MB. Ürün başına en fazla {max} görsel.",
+    shopFileHint: "JPEG, PNG veya WebP; en fazla 5 MB. Çiçekçi başına bir görsel.",
     remove: "Kaldır",
     moveEarlier: "Öne taşı",
     moveLater: "Sona taşı",
@@ -164,6 +166,7 @@ export const marketTr = {
     successPaymentNote: 'Ödeme henüz alınmadı: siparişler "Ödeme bekleniyor" durumundadır.',
     viewOrders: "Siparişlerim",
     reviewCart: "Sepeti kontrol et",
+    signInAgain: "Tekrar giriş yap",
     errors: {
       required: "Bu alan zorunludur.",
       invalidPhone: "Geçerli bir telefon numarası girin.",
@@ -207,6 +210,8 @@ export const marketTr = {
     cancelConfirm: "İptal et",
     cancelDialogTitle: "Siparişi iptal et",
     cancelDialogBody: "Bu işlem geri alınamaz. İptal nedenini yazın.",
+    cancelledNotice: "Siparişiniz iptal edildi.",
+    keepOrder: "Siparişi koru",
     statusFilter: "Duruma göre",
     statuses: {
       PendingPayment: "Ödeme bekleniyor",
@@ -299,6 +304,9 @@ export const marketTr = {
     noOrdersTitle: "Sipariş yok",
     noOrdersDescription: "Bu filtreyle eşleşen sipariş bulunmuyor.",
     earnings: "Kazancınız",
+    shopEarnings: "Çiçekçi kazancı",
+    rejectedNoticeStaff:
+      "Bu çiçekçinin başvurusu reddedildi: {reason}. Bilgileri yalnızca çiçekçi sahibi düzeltip yeniden başvurabilir.",
     commission: "Platform komisyonu (%{rate})",
     actions: {
       accept: "Siparişi onayla",
@@ -401,6 +409,8 @@ export const marketEn: MarketMessages = {
     noResultsDescription: "Try different search criteria.",
     clearFilters: "Clear filters",
     filteredEmptyDescription: "No products match the selected filters. Clear the filters and try again.",
+    priceRangeInvalid:
+      "The minimum price is higher than the maximum price, so the price range was not applied.",
     tryAgain: "Try again",
     maxPerOrder: "Up to {count} per order",
     inStock: "In stock",
@@ -424,6 +434,7 @@ export const marketEn: MarketMessages = {
     upload: "Upload image",
     uploading: "Uploading",
     fileHint: "JPEG, PNG or WebP, up to 5 MB. Up to {max} images per product.",
+    shopFileHint: "JPEG, PNG or WebP, up to 5 MB. One image per florist.",
     remove: "Remove",
     moveEarlier: "Move earlier",
     moveLater: "Move later",
@@ -497,6 +508,7 @@ export const marketEn: MarketMessages = {
     successPaymentNote: 'Payment has not been collected yet: the orders are "Awaiting payment".',
     viewOrders: "My orders",
     reviewCart: "Review the cart",
+    signInAgain: "Sign in again",
     errors: {
       required: "This field is required.",
       invalidPhone: "Enter a valid phone number.",
@@ -541,6 +553,8 @@ export const marketEn: MarketMessages = {
     cancelConfirm: "Cancel order",
     cancelDialogTitle: "Cancel this order",
     cancelDialogBody: "This cannot be undone. Please enter the reason for cancelling.",
+    cancelledNotice: "Your order was cancelled.",
+    keepOrder: "Keep order",
     statusFilter: "Filter by status",
     statuses: {
       PendingPayment: "Awaiting payment",
@@ -634,6 +648,9 @@ export const marketEn: MarketMessages = {
     noOrdersTitle: "No orders",
     noOrdersDescription: "No orders match this filter.",
     earnings: "Your earnings",
+    shopEarnings: "Florist earnings",
+    rejectedNoticeStaff:
+      "This florist's application was rejected: {reason}. Only the florist owner can correct the details and apply again.",
     commission: "Platform commission ({rate}%)",
     actions: {
       accept: "Accept order",

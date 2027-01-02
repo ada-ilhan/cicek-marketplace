@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { buttonClasses, EmptyState, ErrorState } from "@cicek/ui";
+import { Alert, buttonClasses, EmptyState, ErrorState } from "@cicek/ui";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Pagination } from "@/components/Pagination";
@@ -8,6 +8,7 @@ import { ProductGrid } from "@/features/catalog/ProductCard";
 import {
   filtersToQuery,
   hasActiveFilters,
+  isPriceRangeInverted,
   outOfRangePage,
   parseProductFilters,
 } from "@/features/catalog/search-params";
@@ -26,6 +27,7 @@ export default async function ProductsPage({ searchParams }: Props) {
   const t = messages.market;
   const filters = parseProductFilters(await searchParams);
   const api = publicApi();
+  const priceRangeInverted = isPriceRangeInverted(filters);
 
   const [categories, products] = await Promise.all([
     load(() => api.GET("/api/v1/categories")),
@@ -35,8 +37,8 @@ export default async function ProductsPage({ searchParams }: Props) {
           query: {
             q: filters.q || undefined,
             categoryId: filters.categoryId || undefined,
-            minPrice: filters.minPrice ? Number(filters.minPrice) : undefined,
-            maxPrice: filters.maxPrice ? Number(filters.maxPrice) : undefined,
+            minPrice: filters.minPrice && !priceRangeInverted ? Number(filters.minPrice) : undefined,
+            maxPrice: filters.maxPrice && !priceRangeInverted ? Number(filters.maxPrice) : undefined,
             inStock: filters.inStock || undefined,
             sort: filters.sort,
             page: filters.page,
@@ -64,6 +66,7 @@ export default async function ProductsPage({ searchParams }: Props) {
         categories={categories.ok ? categories.data : []}
         messages={t.catalog}
       />
+      {priceRangeInverted ? <Alert tone="info">{t.catalog.priceRangeInvalid}</Alert> : null}
       {!products.ok ? (
         <ErrorState
           title={t.common.loadError}

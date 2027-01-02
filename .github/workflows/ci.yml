@@ -186,7 +186,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
-          npx --workspace @cicek/storefront playwright install --with-deps chromium chrome
+          npx --workspace @cicek/storefront playwright install --with-deps chromium chrome firefox webkit
       - name: Map the portal host names (the seller and admin portals have their own origins)
         run: |
           echo "127.0.0.1 seller.localhost admin.localhost" | sudo tee -a /etc/hosts > /dev/null

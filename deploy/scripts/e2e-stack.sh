@@ -15,6 +15,11 @@
 set -euo pipefail
 
 PROJECT="${1:-cicek-e2e}"
+# This script creates test accounts with a known-to-the-script password: it refuses any project that is not an isolated end-to-end one.
+case "$PROJECT" in
+  ci|cicek-e2e|cicek-e2e-*|e2e|e2e-*) ;;
+  *) echo "Refusing project name '$PROJECT': end-to-end projects are named ci, e2e, e2e-*, cicek-e2e or cicek-e2e-*." >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 DB_PORT="${POSTGRES_HOST_PORT:-5533}"
@@ -99,8 +104,24 @@ if [[ -z "${E2E_SKIP_UP:-}" ]]; then
 fi
 
 # Create the administrator the end-to-end tests sign in with (idempotent).
+# Exit code 3 = the account already exists (a re-run on kept volumes): it is already an Administrator, so that is fine.
+admin_exit=0
 compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrator create-admin --email e2e-admin@example.com \
-  > /dev/null || { dump_logs; exit 1; }
+  > /dev/null || admin_exit=$?
+if [ "$admin_exit" -ne 0 ] && [ "$admin_exit" -ne 3 ]; then dump_logs; exit 1; fi
+
+# A read-only back-office account for the Support scenarios. TEST STACK ONLY (an isolated, throw-away database): it is created
+# with the same DbMigrator command, then its role is switched from Administrator to Support, the role the product defines for
+# customer support. No production provisioning path exists or is changed by this; the password is the stack's random one.
+SUPPORT_SQL="DELETE FROM cicek.idn_user_roles WHERE user_id = (SELECT id FROM cicek.idn_users WHERE normalized_email = 'E2E-SUPPORT@EXAMPLE.COM') AND role_id = (SELECT id FROM cicek.idn_roles WHERE name = 'Administrator');
+INSERT INTO cicek.idn_user_roles (user_id, role_id) SELECT u.id, r.id FROM cicek.idn_users u CROSS JOIN cicek.idn_roles r WHERE u.normalized_email = 'E2E-SUPPORT@EXAMPLE.COM' AND r.name = 'Support' ON CONFLICT DO NOTHING;"
+# Exit code 3 = the account already exists (a re-run on kept volumes, where it is already Support): the role statement below is idempotent.
+support_exit=0
+compose run --rm -e CICEK_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)" migrator create-admin --email e2e-support@example.com \
+  > /dev/null || support_exit=$?
+if [ "$support_exit" -ne 0 ] && [ "$support_exit" -ne 3 ]; then dump_logs; exit 1; fi
+compose exec -T -e PGPASSWORD="$(setting POSTGRES_ADMIN_PASSWORD)" postgres \
+  psql -U postgres -d cicek -v ON_ERROR_STOP=1 -q -c "$SUPPORT_SQL" > /dev/null || { dump_logs; exit 1; }
 
 cd "$ROOT/frontend/apps/storefront"
 # The stack is external to Playwright (no webServer is started); every portal has its own URL.
@@ -112,8 +133,10 @@ export E2E_CUSTOMER_B_URL="http://localhost:$CUSTOMER_B_PORT"
 export E2E_API_URL="http://localhost:$API_PORT"
 export E2E_FULL_STACK=1
 export E2E_ADMIN_EMAIL=e2e-admin@example.com
+export E2E_SUPPORT_EMAIL=e2e-support@example.com
 E2E_ADMIN_PASSWORD="$(setting E2E_ADMIN_PASSWORD)"
 export E2E_ADMIN_PASSWORD
+export E2E_SUPPORT_PASSWORD="$E2E_ADMIN_PASSWORD"
 
 # shellcheck disable=SC2086
 if ! npx playwright test ${E2E_PLAYWRIGHT_ARGS:-}; then

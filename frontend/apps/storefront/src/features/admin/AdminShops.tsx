@@ -20,23 +20,29 @@ import { useState, type FormEvent } from "react";
 import { DataTable } from "@/components/DataTable";
 import { PagerButtons } from "@/components/PagerButtons";
 import { ShopStatusBadge } from "@/components/StatusBadge";
+import { WrappableEmail } from "@/components/WrappableEmail";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { format, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { sessionBoundWrites } from "@/lib/query-client";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { adminKeys, adminShopPath, useAdminShop, useAdminShops } from "./api";
 
 const statuses: ShopStatus[] = ["PendingApproval", "Active", "Inactive", "Suspended", "Rejected"];
 
+/** The status filter starts from the address (`?status=`); a navigation to another filter remounts the list on it. */
 export function AdminShopList() {
+  const requested = useSearchParams().get("status");
+  const initial: ShopStatus | "" = statuses.includes(requested as ShopStatus)
+    ? (requested as ShopStatus)
+    : "";
+  return <AdminShopListView key={initial} initial={initial} />;
+}
+
+function AdminShopListView({ initial }: { initial: ShopStatus | "" }) {
   const { messages } = useI18n();
   const t = messages.admin.shops;
-  const initial = useSearchParams().get("status");
-  const [status, setStatus] = useState<ShopStatus | "">(
-    statuses.includes(initial as ShopStatus) ? (initial as ShopStatus) : "",
-  );
+  const [status, setStatus] = useState<ShopStatus | "">(initial);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -138,6 +144,7 @@ export function AdminShopList() {
                 cell: ({ shop }) => (
                   <Link
                     href={`/admin/shops/${shop.id}`}
+                    aria-label={`${t.open}: ${shop.name}`}
                     className="font-medium text-brand-700 hover:underline"
                   >
                     {t.open}
@@ -181,7 +188,6 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   // Synchronous guard: a double click or a held Enter must send one decision, not two.
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) });
     await queryClient.invalidateQueries({ queryKey: adminKeys.shops });
@@ -195,7 +201,6 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
         method: "POST",
         ...(needsReason.includes(action) ? { body: { reason } } : {}),
       }),
-    onMutate: session.onMutate,
     // Feedback only for an answer the server confirmed (a refused or failed request never reaches here).
     onSuccess: async (_shop, { action }) => {
       setPendingAction(null);
@@ -253,12 +258,14 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
             <strong>{t.reason}:</strong> {shop.statusReason}
           </Alert>
         ) : null}
-        <dl className="grid gap-2 text-sm sm:grid-cols-[10rem_1fr]">
+        <dl className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm [overflow-wrap:anywhere] sm:grid-cols-[10rem_minmax(0,1fr)]">
           <dt className="text-ink-600">{t.owner}</dt>
-          <dd className="break-all">{ownerEmail ?? "—"}</dd>
+          <dd>{ownerEmail ? <WrappableEmail value={ownerEmail} /> : "—"}</dd>
           <dt className="text-ink-600">{t.contact}</dt>
           <dd>
-            {shop.contactEmail} · {shop.contactPhone}
+            <WrappableEmail value={shop.contactEmail} />
+            <br />
+            {shop.contactPhone}
           </dd>
           <dt className="text-ink-600">{t.address}</dt>
           <dd>
@@ -332,7 +339,6 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const save = useMutation({
     networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: (commissionRateBps: number | null) =>
@@ -340,7 +346,6 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
         method: "PUT",
         body: { commissionRateBps },
       }),
-    onMutate: session.onMutate,
     onSuccess: async () => {
       setSaved(true);
       await queryClient.invalidateQueries({ queryKey: adminKeys.shop(shopId) });
@@ -367,7 +372,7 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
   return (
     <Card>
       <form onSubmit={onSubmit} noValidate className="flex flex-wrap items-end gap-3">
-        <div className="min-w-64 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <TextField
             label={t.commission}
             value={value}

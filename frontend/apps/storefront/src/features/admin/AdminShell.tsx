@@ -9,6 +9,7 @@ import { CollapsibleNav } from "@/components/CollapsibleNav";
 import { NavLink } from "@/components/NavLink";
 import { isNotAdmitted, useCurrentUser } from "@/features/auth/api";
 import { NotAdmittedNotice } from "@/features/auth/NotAdmittedNotice";
+import { format } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { AdminPermissionsProvider } from "./AdminPermissions";
 import { adminPermissions } from "./permissions";
@@ -47,7 +48,17 @@ export function AdminShell({ permission, children }: { permission: string; child
   }
 
   const permissions = me.data?.permissions ?? [];
-  if (me.isError || !permissions.includes(permission)) {
+  const links = [
+    { href: "/admin", label: t.nav.overview, permission: adminPermissions.overview },
+    { href: "/admin/shops", label: t.nav.shops, permission: adminPermissions.shops },
+    { href: "/admin/orders", label: t.nav.orders, permission: adminPermissions.orders },
+    { href: "/admin/categories", label: t.nav.categories, permission: adminPermissions.categories },
+    { href: "/admin/users", label: t.nav.users, permission: adminPermissions.users },
+    { href: "/admin/system", label: t.nav.system, permission: adminPermissions.systemStatus },
+  ].filter((link) => permissions.includes(link.permission));
+
+  if (me.isError) {
+    // No valid session: signing in again is the way forward.
     return (
       <EmptyState
         title={t.accessDenied.title}
@@ -64,14 +75,23 @@ export function AdminShell({ permission, children }: { permission: string; child
     );
   }
 
-  const links = [
-    { href: "/admin", label: t.nav.overview, permission: adminPermissions.overview },
-    { href: "/admin/shops", label: t.nav.shops, permission: adminPermissions.shops },
-    { href: "/admin/orders", label: t.nav.orders, permission: adminPermissions.orders },
-    { href: "/admin/categories", label: t.nav.categories, permission: adminPermissions.categories },
-    { href: "/admin/users", label: t.nav.users, permission: adminPermissions.users },
-    { href: "/admin/system", label: t.nav.system, permission: adminPermissions.systemStatus },
-  ].filter((link) => permissions.includes(link.permission));
+  if (!permissions.includes(permission)) {
+    // Signed in, but the role does not include this page: never offer signing in; point to a page the role may use.
+    const destination = links[0];
+    return (
+      <EmptyState
+        title={t.accessDenied.title}
+        description={t.accessDenied.forbiddenDescription}
+        action={
+          destination ? (
+            <Link href={destination.href} className="font-medium text-brand-700 hover:underline">
+              {format(t.accessDenied.goTo, { page: destination.label })}
+            </Link>
+          ) : undefined
+        }
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">

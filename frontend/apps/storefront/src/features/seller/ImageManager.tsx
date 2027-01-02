@@ -308,7 +308,7 @@ export function ShopImageField({
           </Button>
         ) : null}
       </div>
-      <p className="text-sm text-ink-600">{format(t.media.fileHint, { max: 1 })}</p>
+      <p className="text-sm text-ink-600">{t.media.shopFileHint}</p>
       {message ? <Alert tone="error">{message}</Alert> : null}
     </fieldset>
   );

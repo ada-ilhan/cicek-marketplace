@@ -23,6 +23,9 @@ export default defineConfig({
     // Playwright's bundled Chromium ships without Azerbaijani ICU data. Formatting for the market locale is therefore
     // verified in the installed Google Chrome (npx playwright test --project=chrome).
     { name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" }, grep: /@real-browser/ },
+    // Targeted cross-browser coverage (specs tagged @cross-browser). Playwright's Firefox and WebKit builds, not real devices.
+    { name: "firefox", use: { ...devices["Desktop Firefox"] }, grep: /@cross-browser/ },
+    { name: "webkit", use: { ...devices["Desktop Safari"] }, grep: /@cross-browser/ },
   ],
   // Without an external stack the storefront-only smoke run starts ONE customer process from the production build. Its
   // configuration is explicit: no portal or origin is inherited from the surrounding shell.

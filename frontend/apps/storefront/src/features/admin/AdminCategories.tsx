@@ -19,9 +19,9 @@ import { DataTable } from "@/components/DataTable";
 import { errorMessage } from "@/features/cart/api";
 import { bffFetch } from "@/lib/bff-client";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { sessionBoundWrites } from "@/lib/query-client";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { adminKeys, useAdminCategories } from "./api";
+import { parseSortOrder } from "./sort-order";
 
 export function AdminCategories() {
   const { messages } = useI18n();
@@ -89,6 +89,7 @@ export function AdminCategories() {
               cell: (category) => (
                 <Button
                   variant="ghost"
+                  aria-label={`${t.edit}: ${category.name}`}
                   onClick={() => {
                     setEditSaved(false);
                     setEditing(category);
@@ -127,17 +128,16 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   const [parentId, setParentId] = useState("");
   const [sortOrder, setSortOrder] = useState("0");
   const [nameError, setNameError] = useState<string | null>(null);
+  const [sortError, setSortError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const create = useMutation({
     networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
       bffFetch<Category>("/api/bff/v1/admin/categories", {
         method: "POST",
-        body: { name: name.trim(), parentId: parentId || null, sortOrder: Number(sortOrder) || 0 },
+        body: { name: name.trim(), parentId: parentId || null, sortOrder: parseSortOrder(sortOrder) ?? 0 },
       }),
-    onMutate: session.onMutate,
     // The typed values are only cleared once the server confirmed the category; a failure keeps them for a second try.
     onSuccess: async () => {
       setName("");
@@ -150,12 +150,12 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     setSaved(false);
-    if (!name.trim()) {
-      setNameError(messages.market.checkout.errors.required);
-      return;
-    }
-
-    setNameError(null);
+    // Both fields are checked together, so every problem is shown at once.
+    const missingName = !name.trim();
+    const badOrder = parseSortOrder(sortOrder) === null;
+    setNameError(missingName ? messages.market.checkout.errors.required : null);
+    setSortError(badOrder ? t.sortOrderInvalid : null);
+    if (missingName || badOrder) return;
     guard.run(() => create.mutate());
   }
 
@@ -187,6 +187,7 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
           min={0}
           max={10000}
           value={sortOrder}
+          errors={sortError ? [sortError] : undefined}
           onChange={(e) => setSortOrder(e.target.value)}
         />
         <div className="sm:col-span-4">
@@ -216,16 +217,16 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
   const [name, setName] = useState(category.name);
   const [sortOrder, setSortOrder] = useState(String(category.sortOrder));
   const [isActive, setIsActive] = useState(category.isActive);
+  const [sortError, setSortError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const guard = useSingleFlight();
-  const session = sessionBoundWrites(queryClient);
   const save = useMutation({
     networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
       bffFetch<Category>(`/api/bff/v1/admin/categories/${category.id}`, {
         method: "PUT",
-        body: { name: name.trim(), sortOrder: Number(sortOrder) || 0, isActive },
+        body: { name: name.trim(), sortOrder: parseSortOrder(sortOrder) ?? 0, isActive },
       }),
-    onMutate: session.onMutate,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.categories });
       onDone(true);
@@ -241,9 +242,16 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
         {t.edit}: {category.name}
       </h2>
       <form
+        noValidate
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          if (name.trim()) guard.run(() => save.mutate());
+          // Both fields are checked together, in the application language (never the browser's own validation bubbles).
+          const missingName = !name.trim();
+          const badOrder = parseSortOrder(sortOrder) === null;
+          setNameError(missingName ? messages.market.checkout.errors.required : null);
+          setSortError(badOrder ? t.sortOrderInvalid : null);
+          if (missingName || badOrder) return;
+          guard.run(() => save.mutate());
         }}
         className="grid gap-4 sm:grid-cols-4"
       >
@@ -254,6 +262,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
             onChange={(e) => setName(e.target.value)}
             maxLength={100}
             required
+            errors={nameError ? [nameError] : undefined}
           />
         </div>
         <TextField
@@ -262,6 +271,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
           min={0}
           max={10000}
           value={sortOrder}
+          errors={sortError ? [sortError] : undefined}
           onChange={(e) => setSortOrder(e.target.value)}
         />
         <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium">

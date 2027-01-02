@@ -167,3 +167,134 @@ describe("ConfirmDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+describe("ConfirmDialog page isolation", () => {
+  it("makes the rest of the page inert and stops it scrolling while open, and restores both and the focus on close", async () => {
+    const { ConfirmDialog } = await import("./ConfirmDialog");
+    function Page({ open }: { open: boolean }) {
+      return (
+        <>
+          <nav aria-label="Site">
+            <button>Menu</button>
+          </nav>
+          <main>
+            <button>Trigger</button>
+            <ConfirmDialog
+              open={open}
+              title="Sure?"
+              confirmLabel="Yes"
+              cancelLabel="No"
+              onConfirm={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </main>
+        </>
+      );
+    }
+    const { rerender, container } = render(<Page open={false} />);
+    screen.getByRole("button", { name: "Trigger" }).focus();
+    document.body.style.overflow = "auto";
+
+    rerender(<Page open />);
+    expect(container.querySelector("nav")).toHaveAttribute("inert");
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("inert");
+    expect(screen.getByRole("dialog").closest("[inert]")).toBeNull();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(<Page open={false} />);
+    expect(container.querySelector("nav")).not.toHaveAttribute("inert");
+    expect(document.body.style.overflow).toBe("auto");
+    expect(screen.getByRole("button", { name: "Trigger" })).toHaveFocus();
+  });
+
+  it.each([
+    ["the first opened is closed first", ["a", "b"]],
+    ["the last opened is closed first", ["b", "a"]],
+  ])("keeps the page locked until the last of two open dialogs closes when %s", async (_name, closeOrder) => {
+    const { ConfirmDialog } = await import("./ConfirmDialog");
+    function Page({ a, b }: { a: boolean; b: boolean }) {
+      const dialog = (id: string, open: boolean) => (
+        <ConfirmDialog
+          open={open}
+          title={`Dialog ${id}`}
+          confirmLabel="Yes"
+          cancelLabel="No"
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+      return (
+        <>
+          <nav aria-label="Site">
+            <button>Menu</button>
+          </nav>
+          <main>
+            {dialog("a", a)}
+            {dialog("b", b)}
+          </main>
+        </>
+      );
+    }
+    document.body.style.overflow = "auto";
+    const { rerender, container } = render(<Page a={false} b={false} />);
+    rerender(<Page a b={false} />);
+    rerender(<Page a b />);
+    const state = { a: true, b: true };
+    const [first, second] = closeOrder as ["a" | "b", "a" | "b"];
+
+    state[first] = false;
+    rerender(<Page {...state} />);
+    expect(container.querySelector("nav")).toHaveAttribute("inert");
+    expect(document.body.style.overflow).toBe("hidden");
+    // The dialog still open stays usable: nothing inside it is inert.
+    expect(screen.getByRole("dialog", { name: `Dialog ${second}` }).closest("[inert]")).toBeNull();
+
+    state[second] = false;
+    rerender(<Page {...state} />);
+    expect(container.querySelector("[inert]")).toBeNull();
+    expect(document.body.style.overflow).toBe("auto");
+  });
+  it("takes focus back into the dialog when it fell to the page, so Escape keeps working after the action settles", async () => {
+    const { ConfirmDialog } = await import("./ConfirmDialog");
+    const onCancel = vi.fn();
+    const Page = ({ busy }: { busy: boolean }) => (
+      <ConfirmDialog
+        open
+        title="Sure?"
+        confirmLabel="Yes"
+        cancelLabel="No"
+        busy={busy}
+        onConfirm={vi.fn()}
+        onCancel={onCancel}
+      />
+    );
+    const { rerender } = render(<Page busy />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    rerender(<Page busy={false} />);
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.keyboard("{Escape}");
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+  it("does not cancel with Escape while the confirmed action is still running", async () => {
+    const { ConfirmDialog } = await import("./ConfirmDialog");
+    const onCancel = vi.fn();
+    render(
+      <ConfirmDialog
+        open
+        busy
+        title="Sure?"
+        confirmLabel="Yes"
+        cancelLabel="No"
+        onConfirm={vi.fn()}
+        onCancel={onCancel}
+      />,
+    );
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "No" })).toBeDisabled();
+  });
+});
