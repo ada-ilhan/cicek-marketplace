@@ -17,8 +17,8 @@ set -euo pipefail
 PROJECT="${1:-cicek-e2e}"
 # This script creates test accounts with a known-to-the-script password: it refuses any project that is not an isolated end-to-end one.
 case "$PROJECT" in
-  cicek-e2e*) ;;
-  *) echo "Refusing project name '$PROJECT': end-to-end projects must be named cicek-e2e*." >&2; exit 2 ;;
+  ci|cicek-e2e*|e2e*) ;;
+  *) echo "Refusing project name '$PROJECT': end-to-end projects are named ci, e2e* or cicek-e2e*." >&2; exit 2 ;;
 esac
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
