@@ -260,7 +260,7 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
             <strong>{t.reason}:</strong> {shop.statusReason}
           </Alert>
         ) : null}
-        <dl className="grid gap-2 text-sm sm:grid-cols-[10rem_1fr]">
+        <dl className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm [overflow-wrap:anywhere] sm:grid-cols-[10rem_minmax(0,1fr)]">
           <dt className="text-ink-600">{t.owner}</dt>
           <dd className="break-all">{ownerEmail ?? "—"}</dd>
           <dt className="text-ink-600">{t.contact}</dt>
