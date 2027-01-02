@@ -56,6 +56,7 @@ describe("page isolation", () => {
     ["/admin/shops", ["admin"]],
     [`/admin/shops/${SHOP}`, ["admin"]],
     ["/admin/users", ["admin"]],
+    ["/admin/system", ["admin"]],
   ];
 
   it.each(pages)("%s is served by exactly %j", (path, who) => {
@@ -112,7 +113,7 @@ describe("page isolation", () => {
     "/favicon.ico",
     "/robots.txt",
     "/media",
-    "/admin/system",
+    "/admin/system/extra",
     "/seller/shops",
     "/seller/shops/not-a-guid",
     `/seller/shops/${SHOP}/settings`,
@@ -248,6 +249,7 @@ describe("BFF allow-list (method and path)", () => {
     // administrator
     ["GET", "/v1/admin/overview", ["admin"]],
     ["GET", "/v1/admin/users", ["admin"]],
+    ["GET", "/v1/admin/system/status", ["admin"]],
     ["GET", "/v1/admin/categories", ["admin"]],
     ["POST", "/v1/admin/categories", ["admin"]],
     ["PUT", `/v1/admin/categories/${PRODUCT}`, ["admin"]],
@@ -311,7 +313,6 @@ describe("BFF allow-list (method and path)", () => {
   });
 
   it.each([
-    ["GET", "/v1/admin/system/status"], // diagnostic; no screen uses it, so no portal forwards it
     ["GET", `/v1/media/${PRODUCT}`],
     ["POST", "/v1/auth/login"],
     ["POST", "/v1/auth/refresh"],

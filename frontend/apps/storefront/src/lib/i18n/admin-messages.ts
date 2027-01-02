@@ -137,7 +137,7 @@ export const adminTr = {
   system: {
     title: "Sistem durumu",
     intro: "Veritabanı erişimi ve şema geçişleri. Yalnızca okunur.",
-    healthy: "Sistem hazır",
+    healthy: "Veritabanı ve geçişler hazır",
     attention: "Dikkat gerekiyor",
     database: "Veritabanı",
     reachable: "Erişilebilir",
@@ -295,7 +295,7 @@ export const adminEn: AdminMessages = {
   system: {
     title: "System status",
     intro: "Database reachability and schema migrations. Read only.",
-    healthy: "System ready",
+    healthy: "Database and migrations ready",
     attention: "Needs attention",
     database: "Database",
     reachable: "Reachable",
@@ -456,7 +456,7 @@ export const adminAz: AdminMessages = {
   system: {
     title: "Sistem vəziyyəti",
     intro: "Verilənlər bazasına çıxış və sxem miqrasiyaları. Yalnız oxumaq üçün.",
-    healthy: "Sistem hazırdır",
+    healthy: "Verilənlər bazası və miqrasiyalar hazırdır",
     attention: "Diqqət tələb olunur",
     database: "Verilənlər bazası",
     reachable: "Əlçatandır",

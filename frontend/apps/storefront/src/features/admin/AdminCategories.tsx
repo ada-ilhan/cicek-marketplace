@@ -131,6 +131,7 @@ function CategoryCreator({ parents }: { parents: Category[] }) {
   const guard = useSingleFlight();
   const session = sessionBoundWrites(queryClient);
   const create = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
       bffFetch<Category>("/api/bff/v1/admin/categories", {
         method: "POST",
@@ -218,6 +219,7 @@ function CategoryEditor({ category, onDone }: { category: Category; onDone: (sav
   const guard = useSingleFlight();
   const session = sessionBoundWrites(queryClient);
   const save = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: () =>
       bffFetch<Category>(`/api/bff/v1/admin/categories/${category.id}`, {
         method: "PUT",

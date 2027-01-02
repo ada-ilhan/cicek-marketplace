@@ -187,7 +187,7 @@ describe("order management", () => {
     expect(api.count("POST", /record-payment/)).toBe(1);
   });
 
-  it("a refused payment is not reported as done, keeps the reference and reloads the order", async () => {
+  it("a refused payment is not reported as done and the order is reloaded", async () => {
     let loads = 0;
     const api = fetchRouter([
       {

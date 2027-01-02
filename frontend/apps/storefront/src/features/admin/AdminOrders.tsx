@@ -79,10 +79,12 @@ function AdminOrderDetailView({ orderNumber }: { orderNumber: string }) {
       setOutcome(kind);
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
       await queryClient.invalidateQueries({ queryKey: adminKeys.overview });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "recent-orders"] });
     };
   // A refused intervention is never shown as done: load the order as the server now holds it.
   const onError = () => void queryClient.invalidateQueries({ queryKey });
   const pay = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: (paymentReference: string) =>
       bffFetch<OrderDetail>(`${path}/record-payment`, {
         method: "POST",
@@ -94,6 +96,7 @@ function AdminOrderDetailView({ orderNumber }: { orderNumber: string }) {
     onSettled: guard.release,
   });
   const cancel = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: (reason: string) =>
       bffFetch<OrderDetail>(`${path}/cancel`, { method: "POST", body: { reason } }),
     onMutate: session.onMutate,
@@ -110,8 +113,10 @@ function AdminOrderDetailView({ orderNumber }: { orderNumber: string }) {
     );
   }
 
-  if (order.isError) {
-    return order.error instanceof ApiError && order.error.kind === "not_found" ? (
+  // A failed background reload keeps the page (and what was typed); only a missing record or no data at all replaces it.
+  const missing = order.error instanceof ApiError && order.error.kind === "not_found";
+  if (order.isError && (missing || order.data === undefined)) {
+    return missing ? (
       <EmptyState title={messages.market.orders.notFoundTitle} />
     ) : (
       <ErrorState

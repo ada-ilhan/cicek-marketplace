@@ -79,6 +79,7 @@ const PAGES: readonly PageRule[] = [
   page(ADMIN, true, "/admin/orders/:key"),
   page(ADMIN, true, "/admin/shops"),
   page(ADMIN, true, "/admin/shops/:guid"),
+  page(ADMIN, true, "/admin/system"),
   page(ADMIN, true, "/admin/users"),
 ];
 
@@ -96,7 +97,7 @@ const operation = (portals: readonly SinglePortal[], methods: string, path: stri
 
 /**
  * The only operations the BFF forwards, matched on the validated path (after /api/bff/) and the exact HTTP method.
- * Deliberately absent: the token endpoints (dedicated routes), GET admin/system/status (diagnostic, no screen uses it),
+ * Deliberately absent: the token endpoints (dedicated routes),
  * GET media/{id} (served by /media/{id}), PATCH and HEAD (no operation uses them).
  */
 const BFF_OPERATIONS: readonly OperationRule[] = [
@@ -139,6 +140,7 @@ const BFF_OPERATIONS: readonly OperationRule[] = [
   // Administrator
   operation(ADMIN, "GET", "/v1/admin/overview"),
   operation(ADMIN, "GET", "/v1/admin/users"),
+  operation(ADMIN, "GET", "/v1/admin/system/status"), // read-only status screen; the API still requires system.status.read
   operation(ADMIN, "GET|POST", "/v1/admin/categories"),
   operation(ADMIN, "PUT", "/v1/admin/categories/:guid"),
   operation(ADMIN, "GET", "/v1/admin/shops"),

@@ -189,6 +189,7 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
   };
 
   const act = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: ({ action, reason }: { action: ShopAction; reason: string }) =>
       bffFetch<ShopManagement>(`${adminShopPath(shopId)}/${action}`, {
         method: "POST",
@@ -208,8 +209,10 @@ function AdminShopDetailView({ shopId }: { shopId: string }) {
   });
 
   if (detail.isPending) return <Spinner label={messages.market.common.loading} />;
-  if (detail.isError) {
-    return detail.error instanceof ApiError && detail.error.kind === "not_found" ? (
+  // A failed background reload keeps the page (and what was typed); only a missing record or no data at all replaces it.
+  const missing = detail.error instanceof ApiError && detail.error.kind === "not_found";
+  if (detail.isError && (missing || detail.data === undefined)) {
+    return missing ? (
       <EmptyState title={t.none} />
     ) : (
       <ErrorState
@@ -331,6 +334,7 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
   const guard = useSingleFlight();
   const session = sessionBoundWrites(queryClient);
   const save = useMutation({
+    networkMode: "always", // a consequential action fails at once when offline; it is never queued to fire later
     mutationFn: (commissionRateBps: number | null) =>
       bffFetch<ShopManagement>(`${adminShopPath(shopId)}/commission`, {
         method: "PUT",
@@ -351,7 +355,7 @@ function CommissionForm({ shopId, current }: { shopId: string; current: number |
     setSaved(false);
     const trimmed = value.trim();
     const rate = trimmed === "" ? null : Number(trimmed);
-    if (rate !== null && (!Number.isInteger(rate) || rate < 0 || rate > 10_000)) {
+    if (rate !== null && (!/^\d{1,5}$/.test(trimmed) || rate > 10_000)) {
       setError(t.commissionInvalid);
       return;
     }

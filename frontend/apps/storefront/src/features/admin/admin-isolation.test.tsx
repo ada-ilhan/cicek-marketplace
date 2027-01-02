@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getMessages } from "@/lib/i18n/messages";
 import { createAppQueryClient, endClientSession } from "@/lib/query-client";
@@ -17,8 +17,6 @@ import {
   json,
   me,
   order,
-  paged,
-  problem,
   wrapWith,
 } from "./admin-test-support";
 
@@ -278,6 +276,3 @@ describe("an ordinary refresh is not a session change", () => {
     expect(screen.getByLabelText(t.confirm.reasonLabel)).toHaveValue("Still typing");
   });
 });
-
-// Keeps the helpers referenced in every branch of the suite above.
-void [fireEvent, paged, problem];

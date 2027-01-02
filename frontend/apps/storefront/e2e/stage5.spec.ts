@@ -409,6 +409,14 @@ const SCREENSHOT_PAGES: ReadonlySet<string> = new Set([
   "admin-pending-shop-detail",
 ]);
 
+test("the administrator system status page is served and reports a ready database on the fresh stack", async () => {
+  const admin = world.admin;
+  await admin.goto("/admin/system");
+  await expect(admin.getByRole("heading", { level: 1, name: "System status" })).toBeVisible();
+  await expect(admin.getByText("Database and migrations ready")).toBeVisible();
+  await expect(admin.getByText("Needs attention")).toHaveCount(0);
+});
+
 test("no page overflows horizontally at 390, 430, 768 and 1280 px (customer, florist, administrator)", async () => {
   test.setTimeout(240_000);
   const overflowing: string[] = [];
